@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { presignedSource } from '@/lib/images';
 
 interface PhotoTileProps {
@@ -10,19 +11,30 @@ interface PhotoTileProps {
   image?: MediaImage;
   onError: (mediaId: string) => void;
   onPress: (mediaId: string) => void;
+  // Home's selection for download (S-28, D-184). While it is on, a tap picks the photo instead of
+  // opening it, and the tile carries a circle at its bottom-trailing corner.
+  selecting: boolean;
+  selected: boolean;
+  onToggle: (mediaId: string) => void;
+  onLongPress: (mediaId: string) => void;
 }
 
 // 300px WebP thumbnail, center-cropped to square on purpose (spec §4.13, D-105).
 // Uniform square height allows FlashList v2 to compute content height without measuring (hb §16).
 // The app caches under cacheKey ({objectKey}#v{variant_version}), never url (root invariant 2, D-86).
 // A tile the serving endpoint left out never reaches here: sections.ts drops it (D-148).
-// A tap opens the single photo view, where Blur a region now lives (spec §2.5.6, D-179). Home's grid
-// has no long press (D-160).
+// A tap opens the single photo view, where Blur a region now lives (spec §2.5.6, D-179). A long
+// press starts a selection for Save, and a tap in that selection picks or unpicks the photo
+// (spec §2.5.2, D-184).
 export const PhotoTile = memo(function PhotoTile({
   mediaId,
   image,
   onError,
   onPress,
+  selecting,
+  selected,
+  onToggle,
+  onLongPress,
 }: PhotoTileProps) {
   if (!image) {
     return <View className="aspect-square w-full bg-surfaceMuted" />;
@@ -30,10 +42,17 @@ export const PhotoTile = memo(function PhotoTile({
 
   return (
     <Pressable
-      onPress={() => onPress(mediaId)}
+      onPress={() => (selecting ? onToggle(mediaId) : onPress(mediaId))}
+      onLongPress={selecting ? undefined : () => onLongPress(mediaId)}
+      delayLongPress={350}
       accessibilityRole="button"
       accessibilityLabel="Event photo"
-      accessibilityHint="Opens the photo"
+      accessibilityHint={
+        selecting
+          ? 'Adds the photo to what you save, or takes it out'
+          : 'Opens the photo. Press and hold to select photos to save.'
+      }
+      accessibilityState={selecting ? { selected } : undefined}
       className="aspect-square w-full overflow-hidden bg-surfaceMuted active:opacity-80">
       <Image
         source={presignedSource(image)}
@@ -43,6 +62,14 @@ export const PhotoTile = memo(function PhotoTile({
         accessibilityIgnoresInvertColors
         style={StyleSheet.absoluteFill}
       />
+      {selecting ? (
+        <View
+          className={`absolute bottom-2 right-2 h-7 w-7 items-center justify-center rounded-full border-2 ${
+            selected ? 'border-accent bg-accent' : 'border-onPhoto bg-scrim/30'
+          }`}>
+          {selected ? <Glyph name={GLYPH.check} size={14} tone="scrim" /> : null}
+        </View>
+      ) : null}
     </Pressable>
   );
 });

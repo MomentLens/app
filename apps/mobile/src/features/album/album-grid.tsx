@@ -27,6 +27,11 @@ interface AlbumGridProps {
   onImageError: (mediaId: string) => void;
   // A tap on a photo opens the single photo view (spec §2.5.6).
   onPressPhoto: (mediaId: string) => void;
+  // Home's selection for Save (D-184). While `selecting` is on, a tap picks the photo instead.
+  selecting: boolean;
+  selected: ReadonlySet<string>;
+  onTogglePhoto: (mediaId: string) => void;
+  onLongPressPhoto: (mediaId: string) => void;
   ListEmptyComponent?: React.ReactElement;
 }
 
@@ -45,6 +50,10 @@ export function AlbumGrid({
   onRefresh,
   onImageError,
   onPressPhoto,
+  selecting,
+  selected,
+  onTogglePhoto,
+  onLongPressPhoto,
   ListEmptyComponent,
 }: AlbumGridProps) {
   const data = useMemo<GridItem[]>(
@@ -99,11 +108,25 @@ export function AlbumGrid({
             image={images[item.media.id]}
             onError={onImageError}
             onPress={onPressPhoto}
+            selecting={selecting}
+            selected={selected.has(item.media.id)}
+            onToggle={onTogglePhoto}
+            onLongPress={onLongPressPhoto}
           />
         </View>
       );
     },
-    [images, header, ListEmptyComponent, onImageError, onPressPhoto],
+    [
+      images,
+      header,
+      ListEmptyComponent,
+      onImageError,
+      onPressPhoto,
+      selecting,
+      selected,
+      onTogglePhoto,
+      onLongPressPhoto,
+    ],
   );
 
   return (
@@ -122,6 +145,8 @@ export function AlbumGrid({
       }}
       stickyHeaderIndices={sticky}
       renderItem={renderItem}
+      // A tile's tick changes with the selection, not with its row's data.
+      extraData={selected}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
       refreshing={refreshing}
