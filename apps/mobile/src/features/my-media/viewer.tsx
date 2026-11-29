@@ -11,6 +11,7 @@ import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { useCaptureDrafts } from '@/features/capture/runtime';
 import { tabHref } from '@/features/event-shell/tabs';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
+import { getQueue } from '@/features/upload-queue/queue';
 import { useQueue } from '@/features/upload-queue/use-queue';
 import { getMediaImages } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
@@ -50,10 +51,30 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
     else router.replace(tabHref(eventId, 'media'));
   }
   useEffect(() => {
-    if (accountChanged || missing) close();
+    if (accountChanged) close();
     // close() reads only the router and the event id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountChanged, missing]);
+  }, [accountChanged]);
+  // The two lists reload apart, so a draft handed to the queue can be missing from both for one
+  // render. The queue database decides, since the handoff writes the queue row and the journal change in
+  // one transaction.
+  useEffect(() => {
+    if (!missing || owner === null) return undefined;
+    let active = true;
+    void getQueue()
+      .then((store) => store.stateOf(owner, itemId))
+      .then((state) => {
+        if (active && state === null) close();
+      })
+      .catch(() => {
+        if (active) close();
+      });
+    return () => {
+      active = false;
+    };
+    // close() reads only the router and the event id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missing, owner, itemId]);
 
   const source = item && !accountChanged ? viewerSource(item) : undefined;
   const mediaId = source?.kind === 'remote' ? source.mediaId : null;
