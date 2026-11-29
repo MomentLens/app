@@ -25,7 +25,6 @@ export function LargeTitleScreen({
   subtitle,
   back,
   leading,
-  compact = false,
   actions = [],
   trailing,
   refreshControl,
@@ -93,7 +92,7 @@ export function LargeTitleScreen({
           ) : (
             <View className="w-3" />
           )}
-          <Animated.View style={compact ? { flex: 1 } : [{ flex: 1 }, smallTitleStyle]}>
+          <Animated.View style={[{ flex: 1 }, smallTitleStyle]}>
             <Text numberOfLines={1} className="font-h2 text-h2 text-textPrimary">
               {title}
             </Text>
@@ -122,7 +121,7 @@ export function LargeTitleScreen({
             scrollEventThrottle: 16,
             contentContainerStyle: { paddingBottom: bottomInset + 24 },
           },
-          header: compact ? null : largeTitle,
+          header: largeTitle,
         })
       ) : (
         <Animated.ScrollView
@@ -130,7 +129,7 @@ export function LargeTitleScreen({
           scrollEventThrottle={16}
           refreshControl={refreshControl}
           contentContainerStyle={{ paddingBottom: bottomInset + 24 }}>
-          {compact ? null : largeTitle}
+          {largeTitle}
           <View className={contentClassName}>{children}</View>
         </Animated.ScrollView>
       )}
