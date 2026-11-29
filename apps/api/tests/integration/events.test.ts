@@ -178,6 +178,8 @@ class FakeEvents implements EventStore {
       endsAt: event.endsAt,
       archivedAt: event.archivedAt,
       albumOpen: event.albumOpen,
+      // The fake lists no deleted event, so every record it returns is live.
+      deletedAt: null,
       qrSecret: event.qrSecret,
     } as EventRecord;
   }
@@ -1120,6 +1122,7 @@ describe('GET /events/{eventId}', () => {
         endsAt: event.endsAt,
         archivedAt: null,
         albumOpen: false,
+        deletedAt: null,
       },
       verification: { everySubEvent: role !== 'guest', subEventIds: [] },
       dnpActivatedAt: null,

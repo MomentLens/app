@@ -61,6 +61,7 @@ const EVENT: GetEventResponse = {
     endsAt: '2026-10-30T22:00:00.000Z',
     archivedAt: null,
     albumOpen: false,
+    deletedAt: null,
   },
 };
 

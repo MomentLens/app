@@ -51,6 +51,7 @@ export interface EventRecord {
   endsAt: string;
   archivedAt: string | null;
   albumOpen: boolean;
+  deletedAt: string | null;
 }
 
 // What create_event did (supabase/migrations/..._create_event_venue_sub_event_membership.sql).
@@ -107,7 +108,8 @@ export type ActivateDnpResult =
 // functions below do.
 export interface EventStore {
   create(userId: string, request: CreateEventRequest): Promise<CreateEventResult>;
-  // Every event where the user's membership is active, soft-deleted events left out (D-110).
+  // Every event where the user's membership is active. A deleted event stays while
+  // deleted_event_readable holds, for its Admin and Guests only (D-110, D-185).
   listForMember(userId: string): Promise<EventRecord[]>;
   // Every one of the user's own pending memberships, soft-deleted events left out (D-115).
   listJoinRequests(userId: string): Promise<JoinRequest[]>;
@@ -156,6 +158,7 @@ const EventRow = z.object({
   ends_at: z.string().transform(toTimestamp),
   archived_at: z.string().transform(toTimestamp).nullable(),
   album_open: z.boolean(),
+  deleted_at: z.string().transform(toTimestamp).nullable(),
 });
 
 function toRecord(row: z.infer<typeof EventRow>): EventRecord {
@@ -169,6 +172,7 @@ function toRecord(row: z.infer<typeof EventRow>): EventRecord {
     endsAt: row.ends_at,
     archivedAt: row.archived_at,
     albumOpen: row.album_open,
+    deletedAt: row.deleted_at,
   };
 }
 
@@ -516,6 +520,7 @@ async function toSummary(record: EventRecord, presignGet: PresignGet): Promise<E
     endsAt: record.endsAt,
     archivedAt: record.archivedAt,
     albumOpen: record.albumOpen,
+    deletedAt: record.deletedAt,
   };
 }
 

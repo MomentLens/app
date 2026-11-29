@@ -9,6 +9,13 @@ export const MAX_SUB_EVENTS = 15;
 export const MAX_EVENT_SPAN_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
+ * How long a deleted event stays readable to its Admin and its active Guests, counted from
+ * `deletedAt` (spec §4.21, D-184, D-185). The SQL function `deleted_event_readable` holds the same
+ * 14 days and decides; this copy is for the app's banner and the date saving ends.
+ */
+export const DELETED_EVENT_WINDOW_DAYS = 14;
+
+/**
  * A sub-event's verification radius in metres. Each sub-event has its own and the event has
  * none (spec §4.3, D-111).
  */
@@ -194,6 +201,10 @@ export type CreateEventRequest = z.infer<typeof CreateEventRequest>;
  * PUT /events/{eventId}/album. A Realtime change on `event` makes the app refetch the event and
  * never patches this field, because only an answer from the API releases `waiting_album` photos
  * (D-161).
+ *
+ * `deletedAt` is null for a live event. Set, the event is deleted and readable to this caller
+ * until `deletedAt` plus DELETED_EVENT_WINDOW_DAYS, its Admin and active Guests only (D-185). The
+ * Events tab lists it under Past, marked deleted, and the Event shell shows Home alone.
  */
 export const EventSummary = z.object({
   id: z.uuid(),
@@ -205,6 +216,7 @@ export const EventSummary = z.object({
   endsAt: Timestamp,
   archivedAt: Timestamp.nullable(),
   albumOpen: z.boolean(),
+  deletedAt: Timestamp.nullable(),
 });
 export type EventSummary = z.infer<typeof EventSummary>;
 
@@ -228,10 +240,12 @@ export const JoinRequest = z.object({
 export type JoinRequest = z.infer<typeof JoinRequest>;
 
 /**
- * GET /events. Soft-deleted events are left out of both lists.
+ * GET /events.
  *
- * - `events` holds every event where the caller's membership is `active` (D-110). No order is
- *   promised; the app groups them by `eventTiming` and sorts within each tab.
+ * - `events` holds every event where the caller's membership is `active` (D-110). A deleted event
+ *   stays in it for DELETED_EVENT_WINDOW_DAYS for its Admin and its Guests, with `deletedAt` set,
+ *   and leaves it at deletion for a Photographer (D-185). No order is promised; the app groups
+ *   them by `eventTiming` and sorts within each tab.
  * - `joinRequests` holds the caller's own `pending` rows and nobody else's (D-115). Pending
  *   Approval polls this list: an event that moves to `events` opens Event Home, and one that
  *   leaves both lists sends the app back to the Events list.
@@ -263,7 +277,10 @@ export type VerificationState = z.infer<typeof VerificationState>;
  * - A caller whose membership is not `active` gets 403 `not_member`: pending, removed, blocked or
  *   never a member. The app tells a pending caller apart by the event's id in GET /events'
  *   `joinRequests`, and sends them to Pending Approval instead (D-118).
- * - A soft-deleted or unknown event is 404 `not_found`, the Admin's own included.
+ * - An unknown event is 404 `not_found`. So is a deleted one, except to its Admin and its active
+ *   Guests for DELETED_EVENT_WINDOW_DAYS after `deletedAt`, who get the event with `deletedAt` set
+ *   (D-184, D-185). A Photographer gets 404 from the moment of deletion, and from day 15 so does
+ *   everyone.
  * - `verification` is the caller's state, computed by the server. `everySubEvent` covers a manual
  *   check-in or an exempt role, Admin or Photographer. `subEventIds` names only this caller's
  *   check-ins in this event (D-155).
@@ -332,19 +349,55 @@ export const SetEventCoverResponse = z.object({
 });
 export type SetEventCoverResponse = z.infer<typeof SetEventCoverResponse>;
 
+/**
+ * POST /events/{eventId}/delete, for the event's Admin only, with no request body (spec §4.21,
+ * D-185). One update filtered on `deleted_at is null` sets `deleted_at`.
+ *
+ * - `deletedAt` is the time set. A repeat answers the time already set and changes nothing.
+ * - An archived event can be deleted. Deletion mid-event is allowed (spec §5.6).
+ * - The app sends it only with a connection and never queues it. S-27 sends the Album Lifecycle
+ *   push from it.
+ *
+ * Refusals, in order: 401 `no_session`; 400 `invalid_request` for a path id that is not a uuid;
+ * 404 `not_found` for an unknown event or one already outside the window; 403 `not_member` for a
+ * caller who is not active; 403 `wrong_role` for an active Guest or Photographer.
+ */
+export const DeleteEventResponse = z.object({
+  deletedAt: Timestamp,
+});
+export type DeleteEventResponse = z.infer<typeof DeleteEventResponse>;
+
+/**
+ * POST /events/{eventId}/archive, for the event's Admin only, with no request body (spec §4.21,
+ * D-185). One update filtered on `deleted_at is null` sets `archived_at`.
+ *
+ * - `archivedAt` is the time set. A repeat answers the time already set and changes nothing.
+ * - Archive is final: no endpoint clears `archived_at`. It leaves `album_open` as it is, so an
+ *   archived event takes uploads while its album is open (D-122).
+ * - A deleted event answers 404 `not_found`, inside the window too.
+ * - The app sends it only with a connection and never queues it. S-27 sends the Album Lifecycle
+ *   push from it.
+ *
+ * Refusals as for POST /events/{eventId}/delete.
+ */
+export const ArchiveEventResponse = z.object({
+  archivedAt: Timestamp,
+});
+export type ArchiveEventResponse = z.infer<typeof ArchiveEventResponse>;
+
 export type EventTiming = 'upcoming' | 'active' | 'past';
 
 /**
  * Which Events tab an event goes in at `now` (D-110). Upcoming before the span starts, Active
  * from the start until the end, gaps between sub-events included, Past from the end. An
- * archived event is Past whatever its span. The bounds match the sub-event status table in
- * spec §4.3: the start is inside, the end is not.
+ * archived or deleted event is Past whatever its span (D-185). The bounds match the sub-event
+ * status table in spec §4.3: the start is inside, the end is not.
  */
 export function eventTiming(
-  event: Pick<EventSummary, 'startsAt' | 'endsAt' | 'archivedAt'>,
+  event: Pick<EventSummary, 'startsAt' | 'endsAt' | 'archivedAt' | 'deletedAt'>,
   now: Date,
 ): EventTiming {
-  if (event.archivedAt !== null) return 'past';
+  if (event.archivedAt !== null || event.deletedAt !== null) return 'past';
   const at = now.getTime();
   if (at < Date.parse(event.startsAt)) return 'upcoming';
   if (at < Date.parse(event.endsAt)) return 'active';
