@@ -71,6 +71,11 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
   const [loggingOut, setLoggingOut] = useState(false);
   const [settingPhoto, setSettingPhoto] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
+  // The value just tapped, shown until PATCH /profiles/me answers, so the switch does not snap back.
+  const [pendingNotification, setPendingNotification] = useState<{
+    field: 'notifyApproval' | 'notifyAlbum';
+    value: boolean;
+  } | null>(null);
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [storageLabel, setStorageLabel] = useState<string | undefined>(undefined);
 
@@ -121,6 +126,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
   async function updateNotification(field: 'notifyApproval' | 'notifyAlbum', value: boolean) {
     if (owner === null || savingNotifications) return;
     setSavingNotifications(true);
+    setPendingNotification({ field, value });
     setNotificationError(null);
     try {
       await saveNotificationPreference(
@@ -131,6 +137,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
       setNotificationError(notificationProblem(error));
     } finally {
       setSavingNotifications(false);
+      setPendingNotification(null);
     }
   }
 
@@ -264,7 +271,11 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
           trailing={
             <Toggle
               accessibilityLabel={byPlatform('Approval Alerts', 'Approval alerts')}
-              value={profile.data?.notifyApproval ?? true}
+              value={
+                pendingNotification?.field === 'notifyApproval'
+                  ? pendingNotification.value
+                  : (profile.data?.notifyApproval ?? true)
+              }
               disabled={!profileLoaded || savingNotifications}
               onValueChange={(value) => void updateNotification('notifyApproval', value)}
             />
@@ -276,7 +287,11 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
           trailing={
             <Toggle
               accessibilityLabel={byPlatform('Album Opens and Closes', 'Album opens and closes')}
-              value={profile.data?.notifyAlbum ?? true}
+              value={
+                pendingNotification?.field === 'notifyAlbum'
+                  ? pendingNotification.value
+                  : (profile.data?.notifyAlbum ?? true)
+              }
               disabled={!profileLoaded || savingNotifications}
               onValueChange={(value) => void updateNotification('notifyAlbum', value)}
             />
