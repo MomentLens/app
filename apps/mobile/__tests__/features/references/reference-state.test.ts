@@ -4,6 +4,7 @@ import type { Reference } from '@momentlens/shared-types';
 import {
   REJECT_MESSAGE,
   isChecking,
+  isProtectedLastReference,
   referenceProblem,
   statusLabel,
   summarize,
@@ -117,5 +118,26 @@ describe('referenceProblem', () => {
 
   it('falls back to the action when nothing more is known', () => {
     expect(referenceProblem(new Error('offline'), 'delete')).toMatch(/could not be deleted/);
+  });
+
+  it('explains last_accepted_reference when Do Not Publish blocks deletion', () => {
+    expect(referenceProblem({ status: 409, code: 'last_accepted_reference' }, 'delete')).toMatch(
+      /Do Not Publish/i,
+    );
+  });
+});
+
+describe('isProtectedLastReference (root invariant 8)', () => {
+  it('protects only the last accepted reference while Do Not Publish is active in this event', () => {
+    const accepted1 = reference('accepted');
+    const accepted2 = reference('accepted');
+    const pending = reference('pending');
+    const rejected = reference('rejected', 'no_face');
+
+    expect(isProtectedLastReference(accepted1, [accepted1, pending, rejected], true)).toBe(true);
+    expect(isProtectedLastReference(accepted1, [accepted1, accepted2], true)).toBe(false);
+    expect(isProtectedLastReference(pending, [accepted1, pending], true)).toBe(false);
+    expect(isProtectedLastReference(rejected, [accepted1, rejected], true)).toBe(false);
+    expect(isProtectedLastReference(accepted1, [accepted1], false)).toBe(false);
   });
 });
