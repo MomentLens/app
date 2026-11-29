@@ -13,6 +13,10 @@ import { sharePhoto, type ShareResult } from './share';
 
 const OFFLINE_TITLE = byPlatform('No Connection', 'No connection');
 const OFFLINE_DETAIL = 'Connect to the internet and try again.';
+const SAVE_FAILED_TITLE = byPlatform('Could Not Save', 'Could not save');
+const SAVE_FAILED_DETAIL = 'Something went wrong on this phone. Try again.';
+const SHARE_FAILED_TITLE = 'Could not share the photo';
+const SHARE_FAILED_DETAIL = 'Check your connection and try again.';
 
 function permissionAlert(): void {
   Alert.alert(
@@ -41,6 +45,10 @@ export function useSavePhotos(eventId: string) {
           result = await savePhotos(downloadDeps, eventId, ids, (done, total) =>
             setProgress({ done, total }),
           );
+        } catch {
+          // A network check or permission request that threw: the photos saved so far stay.
+          Alert.alert(SAVE_FAILED_TITLE, SAVE_FAILED_DETAIL);
+          return null;
         } finally {
           running.current = false;
           setProgress(null);
@@ -86,6 +94,9 @@ export function useSharePhoto(eventId: string) {
       let result: ShareResult;
       try {
         result = await sharePhoto(downloadDeps, eventId, mediaId);
+      } catch {
+        Alert.alert(SHARE_FAILED_TITLE, SHARE_FAILED_DETAIL);
+        return null;
       } finally {
         running.current = false;
         setSharing(false);
@@ -97,7 +108,7 @@ export function useSharePhoto(eventId: string) {
           'It was deleted, or you can no longer see it.',
         );
       } else if (result === 'failed') {
-        Alert.alert('Could not share the photo', 'Check your connection and try again.');
+        Alert.alert(SHARE_FAILED_TITLE, SHARE_FAILED_DETAIL);
       }
       return result;
     },
