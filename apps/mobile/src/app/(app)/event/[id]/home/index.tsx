@@ -385,15 +385,9 @@ function HomeContent({
     <>
       <EventTabScreen
         actions={selecting ? selectActions : browseActions}
-        {...(selecting
-          ? {
-              title: selectTitle,
-              subtitle: null,
-              leading: selectLeading,
-              compact: true,
-              hideAvatar: true,
-            }
-          : {})}
+        // A selection changes only the bar. Everything under it stays where it was, so the tile
+        // under the finger that started the selection does not move.
+        {...(selecting ? { title: selectTitle, leading: selectLeading, hideAvatar: true } : {})}
         bottomInset={selecting && IOS ? SELECTION_BAR_CLEARANCE : undefined}
         overlay={
           selecting && IOS ? (
@@ -428,24 +422,19 @@ function HomeContent({
             header={
               <View>
                 {header}
-                {/* Subtitle with live status and count, and the album-state banner under it
-                    (spec §2.5.2, D-161). A selection hides both, as design 16 draws it. */}
-                {selecting ? null : (
-                  <>
-                    <View className="flex-row items-center gap-1.5 px-5 pb-1 android:px-4">
-                      {liveSubEvent ? (
-                        <View
-                          accessibilityLabel="Live"
-                          className="h-2 w-2 rounded-full bg-danger"
-                        />
-                      ) : null}
-                      <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
-                        {subtitle}
-                      </Text>
-                    </View>
-                    {event ? <AlbumBanner eventId={eventId} role={event.role} /> : null}
-                  </>
-                )}
+                {/* Subtitle with live status and count */}
+                <View className="flex-row items-center gap-1.5 px-5 pb-1 android:px-4">
+                  {liveSubEvent ? (
+                    <View accessibilityLabel="Live" className="h-2 w-2 rounded-full bg-danger" />
+                  ) : null}
+                  <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
+                    {subtitle}
+                  </Text>
+                </View>
+
+                {/* The album-state banner, under the status (spec §2.5.2, D-161). A selection
+                    keeps it and the line above, unlike design 16, so the grid does not jump. */}
+                {event ? <AlbumBanner eventId={eventId} role={event.role} /> : null}
 
                 {/* Sub-event chips row */}
                 <SubEventChips
