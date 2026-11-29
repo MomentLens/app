@@ -71,7 +71,16 @@ export async function applyMediaChange(
   );
   for (const item of items) {
     if (!isCurrent()) return;
+    // A Local Only photo has left the server, even when its old media id comes back.
+    if (item.state === 'local_only') continue;
     const finished = item.state === 'uploaded' || item.state === 'published';
+    const gone = change.row === null || change.row.deletedAt !== null;
+    // A published row holding a file is a move to Local Only waiting on its DELETE. The delete it
+    // asked for completes the move, and nothing else touches the download (D-160).
+    if (item.state === 'published' && Boolean(item.photoPath)) {
+      if (gone) await store.finishMove(userId, item.id);
+      continue;
+    }
     if (change.row === null || change.row.deletedAt !== null) {
       if (finished) await store.remove(userId, item.id);
     } else if (change.row.processedAt !== null) {

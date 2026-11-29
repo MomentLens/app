@@ -22,10 +22,12 @@ function fake(rows: QueueItem[]) {
   const remove = jest.fn(async () => true);
   const listForEvent = jest.fn(async () => rows);
   const reconcileMedia = jest.fn<QueueStore['reconcileMedia']>(async () => undefined);
+  const finishMove = jest.fn(async () => true);
   return {
-    store: { update, remove, listForEvent, reconcileMedia } as unknown as QueueStore,
+    store: { update, remove, listForEvent, reconcileMedia, finishMove } as unknown as QueueStore,
     update,
     remove,
+    finishMove,
     listForEvent,
     reconcileMedia,
   };
@@ -226,6 +228,60 @@ describe('Realtime changes to My Media (D-145, D-148)', () => {
       () => true,
     );
     expect(cascaded.remove.mock.calls).toEqual([['A', 'local-0']]);
+  });
+
+  // S-30 (D-160). A published row holding a file is a move to Local Only waiting on its DELETE.
+  const moving = () => {
+    const rows = items(1);
+    rows[0]!.state = 'published';
+    rows[0]!.photoPath = 'A/local-0/moved.jpg';
+    return rows;
+  };
+  it('completes a move in progress on a delete, never removing its download', async () => {
+    for (const change of [
+      { mediaId: media(0), row: row({ deletedAt: '2026-11-29T10:00:00+00:00' }) },
+      { mediaId: media(0), row: null },
+    ]) {
+      const { store, remove, finishMove } = fake(moving());
+      await applyMediaChange(store, 'A', 'event', change, () => true);
+      expect(remove).not.toHaveBeenCalled();
+      expect(finishMove.mock.calls).toEqual([['A', 'local-0']]);
+    }
+  });
+  it('leaves a move in progress alone when the worker unpublishes it', async () => {
+    const { store, update, remove } = fake(moving());
+    await applyMediaChange(
+      store,
+      'A',
+      'event',
+      { mediaId: media(0), row: row({ processedAt: null }) },
+      () => true,
+    );
+    expect(update).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+  it('never changes a Local Only photo', async () => {
+    const rows = items(1);
+    rows[0]!.state = 'local_only';
+    for (const change of [
+      { mediaId: media(0), row: row() },
+      { mediaId: media(0), row: row({ processedAt: null }) },
+      { mediaId: media(0), row: null },
+    ]) {
+      const { store, update, remove, finishMove } = fake(rows);
+      await applyMediaChange(store, 'A', 'event', change, () => true);
+      expect(update).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      expect(finishMove).not.toHaveBeenCalled();
+    }
+  });
+  it('never asks the status endpoint about a Local Only photo', async () => {
+    const rows = items(1);
+    rows[0]!.state = 'local_only';
+    const { store } = fake(rows);
+    const read = jest.fn(async (_ids: string[]) => ({ statuses: [] }));
+    await refreshMediaStatus(store, 'A', 'event', true, read, () => true);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('writes nothing once the account has signed out', async () => {
