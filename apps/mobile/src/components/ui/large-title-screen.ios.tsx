@@ -26,7 +26,6 @@ export function LargeTitleScreen({
   subtitle,
   back,
   leading,
-  compact = false,
   actions = [],
   trailing,
   refreshControl,
@@ -47,7 +46,7 @@ export function LargeTitleScreen({
   const options: NativeStackNavigationOptions = {
     headerShown: true,
     title,
-    headerLargeTitleEnabled: !compact,
+    headerLargeTitleEnabled: true,
     headerTransparent: true,
     headerShadowVisible: false,
     headerLargeTitleShadowVisible: false,

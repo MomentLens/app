@@ -22,10 +22,7 @@ interface EventTabScreenProps {
   // The bar's title while the screen replaces the event's own, such as Home's selection count
   // (S-28). Left out, it is the event's name.
   title?: string;
-  // The line under the large title. `null` hides it, which selection does.
-  subtitle?: string | null;
   leading?: BarAction;
-  compact?: boolean;
   hideAvatar?: boolean;
   refreshControl?: ReactElement<RefreshControlProps>;
   bottomInset?: number;
@@ -43,30 +40,24 @@ export function EventTabScreen({
   children,
   actions,
   title,
-  subtitle,
   leading,
-  compact,
   hideAvatar,
   ...screen
 }: EventTabScreenProps) {
   const router = useRouter();
   const eventId = useEventId();
   const event = useEvent(eventId).data?.event;
-  const line =
-    subtitle === undefined
-      ? event
-        ? `${formatEventDates(new Date(event.startsAt), new Date(event.endsAt))} · ${ROLE_LINE[event.role]}`
-        : undefined
-      : (subtitle ?? undefined);
+  const subtitle = event
+    ? `${formatEventDates(new Date(event.startsAt), new Date(event.endsAt))} · ${ROLE_LINE[event.role]}`
+    : undefined;
 
   return (
     <LargeTitleScreen
       title={title ?? event?.name ?? ''}
-      subtitle={line}
+      subtitle={subtitle}
       // router.back() inside the tabs would step back through them first on Android.
       back={leading ? undefined : { label: 'Back to Events', onPress: () => router.dismissTo('/') }}
       leading={leading}
-      compact={compact}
       actions={actions}
       trailing={
         hideAvatar ? undefined : (

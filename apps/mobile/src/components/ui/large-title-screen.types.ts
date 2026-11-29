@@ -23,9 +23,6 @@ export interface LargeTitleScreenProps {
   // Drawn at the bar's leading end in place of the back button, such as Home's Select All while
   // it is selecting photos to save (S-28, D-184).
   leading?: BarAction;
-  // No large title: the bar shows `title` at bar size and the content starts under it. Home's
-  // selection shows the count in its place (S-28).
-  compact?: boolean;
   actions?: BarAction[];
   // Drawn at the bar's trailing end after the actions, such as the avatar S-29 adds.
   trailing?: ReactElement;
