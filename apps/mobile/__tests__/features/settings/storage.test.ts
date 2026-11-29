@@ -1,0 +1,74 @@
+import { describe, expect, it, jest } from '@jest/globals';
+
+const mockClearMemoryCache = jest.fn(() => Promise.resolve(true));
+const mockClearDiskCache = jest.fn(() => Promise.resolve(true));
+
+jest.mock('expo-image', () => ({
+  Image: {
+    clearMemoryCache: mockClearMemoryCache,
+    clearDiskCache: mockClearDiskCache,
+  },
+}));
+
+jest.mock('expo-file-system', () => ({
+  Directory: class {},
+  File: class {},
+  Paths: { cache: {}, document: {} },
+}));
+
+describe('storage measurement & cache clear (S-29)', () => {
+  function loadStorage() {
+    let mod: typeof import('@/features/settings/storage');
+    jest.isolateModules(() => {
+      mod = jest.requireActual('@/features/settings/storage');
+    });
+    return mod!;
+  }
+
+  it('formats byte counts cleanly', () => {
+    const { formatBytes } = loadStorage();
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(1024 * 4)).toBe('4 KB');
+    expect(formatBytes(1024 * 1024 * 86)).toBe('86 MB');
+    expect(formatBytes(1024 * 1024 * 1024 * 1.5)).toBe('1.5 GB');
+  });
+
+  it('sums cache and local queue/Local Only files without binary app size', async () => {
+    const { measureStorage } = loadStorage();
+    const fakeTree = (bytes: number | null) => ({
+      exists: bytes !== null,
+      size: bytes,
+      list: () => [],
+    });
+
+    const result = await measureStorage({
+      cacheDir: () => fakeTree(86_000_000) as never,
+      localDir: () => fakeTree(312_000_000) as never,
+    });
+    expect(result).toEqual({
+      imageCacheBytes: 86_000_000,
+      localFilesBytes: 312_000_000,
+      totalBytes: 398_000_000,
+    });
+
+    const missing = await measureStorage({
+      cacheDir: () => fakeTree(null) as never,
+      localDir: () => fakeTree(null) as never,
+    });
+    expect(missing).toEqual({
+      imageCacheBytes: 0,
+      localFilesBytes: 0,
+      totalBytes: 0,
+    });
+  });
+
+  it('clears expo-image memory and disk caches', async () => {
+    mockClearMemoryCache.mockClear();
+    mockClearDiskCache.mockClear();
+    const { clearImageCache } = loadStorage();
+    await clearImageCache();
+    expect(mockClearMemoryCache).toHaveBeenCalledTimes(1);
+    expect(mockClearDiskCache).toHaveBeenCalledTimes(1);
+  });
+});
