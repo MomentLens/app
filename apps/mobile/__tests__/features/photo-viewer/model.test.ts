@@ -84,20 +84,46 @@ describe('shouldLoadMore', () => {
 
 describe('viewerActions', () => {
   it('gives a Guest Blur and Flag on somebody else’s photo, and no Delete', () => {
-    expect(viewerActions('guest', false)).toEqual({ blur: true, flag: true, delete: false });
+    expect(viewerActions('guest', false)).toEqual({
+      save: true,
+      share: true,
+      blur: true,
+      flag: true,
+      delete: false,
+    });
   });
 
   it('gives a Guest Delete in place of Flag on their own photo', () => {
-    expect(viewerActions('guest', true)).toEqual({ blur: true, flag: false, delete: true });
+    expect(viewerActions('guest', true)).toEqual({
+      save: true,
+      share: true,
+      blur: true,
+      flag: false,
+      delete: true,
+    });
   });
 
   it('gives the Admin Blur and Delete on every photo, and never Flag', () => {
-    expect(viewerActions('admin', false)).toEqual({ blur: true, flag: false, delete: true });
-    expect(viewerActions('admin', true)).toEqual({ blur: true, flag: false, delete: true });
+    expect(viewerActions('admin', false)).toEqual({
+      save: true,
+      share: true,
+      blur: true,
+      flag: false,
+      delete: true,
+    });
+    expect(viewerActions('admin', true)).toEqual({
+      save: true,
+      share: true,
+      blur: true,
+      flag: false,
+      delete: true,
+    });
   });
 
-  it('gives a Photographer nothing', () => {
+  it('gives a Photographer nothing, Save and Share included (spec §4.10, spec §4.15)', () => {
     expect(viewerActions('photographer', true)).toEqual({
+      save: false,
+      share: false,
       blur: false,
       flag: false,
       delete: false,
