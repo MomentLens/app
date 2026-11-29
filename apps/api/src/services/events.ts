@@ -23,6 +23,7 @@ import type {
   GetEventSettingsResponse,
   JoinRequest,
   ListEventsResponse,
+  MarkEventViewedResponse,
   PresignedImage,
   SetAlbumRequest,
   SetAlbumResponse,
@@ -36,6 +37,7 @@ import type { Sql } from '../db/sql';
 import { coverKey } from '../lib/keys';
 import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
+import type { Notifier } from './push';
 
 // At most 150 active Guests in one event. The Admin and Photographers do not count (spec §4.17,
 // D-102). join_event and update_event_settings enforce it under the event's lock, with this number.
@@ -109,8 +111,18 @@ export type AlbumStatusRecord = AlbumStatusResponse;
 
 // What update_event_settings did (supabase/migrations/..._update_event_settings.sql). not_found is
 // an event soft-deleted after the service's check, and then nothing was written.
+// admittedUserIds names each person a switch to auto made active, Photographers first, so each
+// gets an Approval Alert (D-142, D-186).
 export type UpdateSettingsResult =
-  { outcome: 'updated'; admitted: number; settings: SettingsRecord } | { outcome: 'not_found' };
+  | { outcome: 'updated'; admitted: number; admittedUserIds: string[]; settings: SettingsRecord }
+  | { outcome: 'not_found' };
+
+// What the album write set, and whether album_open was different before it. Only a write that
+// changed it sends Album Lifecycle, so a repeat or a second phone's same tap sends nothing (D-186).
+export interface AlbumWrite {
+  albumOpen: boolean;
+  changed: boolean;
+}
 
 // What activate_dnp did (supabase/migrations/20261129111119_dnp_activation_and_avatars.sql).
 export type ActivateDnpResult =
@@ -143,9 +155,13 @@ export interface EventStore {
   ): Promise<UpdateSettingsResult>;
   // Null when the event does not exist or is soft-deleted.
   albumStatus(eventId: string): Promise<AlbumStatusRecord | null>;
-  // Sets album_open and returns the state it set. Null when the event does not exist or is
-  // soft-deleted, and then nothing was written.
-  setAlbum(eventId: string, open: boolean): Promise<boolean | null>;
+  // Sets album_open and returns the state it set and whether that changed it. Null when the event
+  // does not exist or is soft-deleted, and then nothing was written.
+  setAlbum(eventId: string, open: boolean): Promise<AlbumWrite | null>;
+  // Sets the caller's last_viewed_at to the later of its stored value and now(), and returns it.
+  // Null when the caller is not an active member of an event that is not deleted, and then
+  // nothing was written (D-186).
+  markViewed(eventId: string, userId: string): Promise<string | null>;
   // Activates Do Not Publish for the caller in this event in one transaction (D-183).
   activateDoNotPublish(eventId: string, userId: string): Promise<ActivateDnpResult>;
   // Sets deleted_at where it is null and returns it, or returns the deleted_at already set. Null
@@ -270,9 +286,29 @@ const SettingsRow = z
 
 // update_event_settings' one row. An outcome not named here fails the parse.
 const UpdateSettingsRow = z.union([
-  z.object({ outcome: z.literal('updated'), admitted: z.int().min(0), settings: SettingsRow }),
   z
-    .object({ outcome: z.literal('not_found'), admitted: z.literal(0), settings: z.null() })
+    .object({
+      outcome: z.literal('updated'),
+      admitted: z.int().min(0),
+      admitted_user_ids: z.array(z.uuid()),
+      settings: SettingsRow,
+    })
+    .refine((row) => row.admitted === row.admitted_user_ids.length, {
+      message: 'admitted does not match admitted_user_ids',
+    })
+    .transform((row) => ({
+      outcome: 'updated' as const,
+      admitted: row.admitted,
+      admittedUserIds: row.admitted_user_ids,
+      settings: row.settings,
+    })),
+  z
+    .object({
+      outcome: z.literal('not_found'),
+      admitted: z.literal(0),
+      admitted_user_ids: z.array(z.uuid()).length(0),
+      settings: z.null(),
+    })
     .transform(() => ({ outcome: 'not_found' as const })),
 ]);
 
@@ -508,17 +544,48 @@ export function createEventStore(sql: Sql): EventStore {
     },
 
     async setAlbum(eventId, open) {
-      // One update by primary key. The deleted_at filter makes it refuse an event deleted since
+      // One statement by primary key. The deleted_at filter makes it refuse an event deleted since
       // findAccess read it, as setCover's does. Two writes resolve as last write wins (D-142).
+      // The subquery locks the row before it reads the old value, so of two writes racing to the
+      // same state the second waits, reads the first's value and reports no change: one push.
       const rows = await sql`
-        update public.event set album_open = ${open}
-        where id = ${eventId} and deleted_at is null
-        returning album_open`;
-      const parsed = z.array(z.object({ album_open: z.boolean() })).parse(rows);
+        update public.event e set album_open = ${open}
+        from (
+          select id, album_open from public.event
+          where id = ${eventId} and deleted_at is null
+          for no key update
+        ) old_row
+        where e.id = old_row.id
+        returning e.album_open, old_row.album_open is distinct from e.album_open as changed`;
+      const parsed = z
+        .array(z.object({ album_open: z.boolean(), changed: z.boolean() }))
+        .parse(rows);
       if (parsed.length > 1) {
         throw new Error(`The album write changed ${parsed.length} events, expected at most 1`);
       }
-      return parsed[0]?.album_open ?? null;
+      const [row] = parsed;
+      return row === undefined ? null : { albumOpen: row.album_open, changed: row.changed };
+    },
+
+    async markViewed(eventId, userId) {
+      // greatest skips a null, so the first visit stores now(), and a request that arrives late
+      // never moves the stored value back (D-186). The joins refuse a caller who is not active
+      // and an event deleted since the service's check.
+      const rows = await sql`
+        update public.membership m
+        set last_viewed_at = greatest(m.last_viewed_at, now())
+        from public.event e
+        where e.id = m.event_id
+          and e.id = ${eventId}
+          and e.deleted_at is null
+          and m.user_id = ${userId}
+          and m.status = 'active'
+        returning m.last_viewed_at`;
+      const parsed = z
+        .array(z.object({ last_viewed_at: z.string().transform(toTimestamp) }))
+        .max(1)
+        .parse(rows);
+      return parsed[0]?.last_viewed_at ?? null;
     },
 
     async updateSettings(eventId, request, maxGuests) {
@@ -855,6 +922,7 @@ export async function getEventSettings(
 export async function updateEventSettings(
   store: EventStore,
   presignGet: PresignGet,
+  notifier: Notifier,
   userId: string,
   eventId: string,
   request: UpdateEventSettingsRequest,
@@ -863,6 +931,10 @@ export async function updateEventSettings(
   const result = await store.updateSettings(eventId, request, MAX_ACTIVE_GUESTS);
   if (result.outcome === 'not_found') {
     throw new ApiError('not_found', 'No such event');
+  }
+  // After the commit, and not awaited: the notifier never rejects (D-186).
+  if (result.admittedUserIds.length > 0) {
+    void notifier.requestsDecided(eventId, userId, 'approved', result.admittedUserIds);
   }
   return {
     settings: await toSettings(result.settings, presignGet),
@@ -893,19 +965,43 @@ export async function getAlbumStatus(
 // the check, so a refused caller changes nothing. A repeat sets the same state again, and an
 // archived event takes it (D-142). Each write reaches open phones through Realtime on event, which
 // makes them refetch the event; pre-flight reads the state on every call (D-122).
+//
+// Album Lifecycle goes to every active member but the Admin, and only when the write changed the
+// state, an archived event included (arch:event, D-186).
 export async function setAlbumOpen(
   store: EventStore,
+  notifier: Notifier,
   userId: string,
   eventId: string,
   request: SetAlbumRequest,
 ): Promise<SetAlbumResponse> {
   await requireAdmin(store, eventId, userId, ALBUM_REFUSAL);
-  const albumOpen = await store.setAlbum(eventId, request.open);
-  if (albumOpen === null) {
+  const written = await store.setAlbum(eventId, request.open);
+  if (written === null) {
     // Soft-deleted after the check.
     throw new ApiError('not_found', 'No such event');
   }
-  return { albumOpen };
+  if (written.changed) {
+    void notifier.albumChanged(eventId, userId, written.albumOpen);
+  }
+  return { albumOpen: written.albumOpen };
+}
+
+// POST /events/{eventId}/viewed, for any active member, an archived event included (D-186). The
+// check comes first so a refused caller learns the same 404 or 403 as every event endpoint gives.
+export async function markEventViewed(
+  store: EventStore,
+  userId: string,
+  eventId: string,
+): Promise<MarkEventViewedResponse> {
+  await requireActiveMember(store, eventId, userId);
+  const lastViewedAt = await store.markViewed(eventId, userId);
+  if (lastViewedAt === null) {
+    // Removed, blocked or deleted between the check and the write.
+    await requireActiveMember(store, eventId, userId);
+    throw new ApiError('not_member', 'Not an active member of this event');
+  }
+  return { lastViewedAt };
 }
 
 // POST /events/{eventId}/do-not-publish, for any active member with at least one accepted

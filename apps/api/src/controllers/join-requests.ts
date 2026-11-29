@@ -17,6 +17,7 @@ import { parseInput, PathId } from '../middleware/body';
 import type { EventStore } from '../services/events';
 import { actOnRequests, blockRequest, listPendingRequests } from '../services/join-requests';
 import type { JoinRequestStore } from '../services/join-requests';
+import type { Notifier } from '../services/push';
 
 export function listPendingRequestsController(
   events: EventStore,
@@ -42,6 +43,7 @@ export function listPendingRequestsController(
 export function requestBatchController(
   events: EventStore,
   joinRequests: JoinRequestStore,
+  notifier: Notifier,
   action: 'approve' | 'reject',
 ) {
   return async (req: Request, res: Response): Promise<void> => {
@@ -51,7 +53,15 @@ export function requestBatchController(
       action === 'approve' ? ApproveRequestsRequest : RejectRequestsRequest,
       req.body,
     );
-    const result = await actOnRequests(events, joinRequests, eventId, id, action, request.targets);
+    const result = await actOnRequests(
+      events,
+      joinRequests,
+      notifier,
+      eventId,
+      id,
+      action,
+      request.targets,
+    );
     const response = action === 'approve' ? ApproveRequestsResponse : RejectRequestsResponse;
     res.set('Cache-Control', 'no-store').json(response.parse(result));
   };

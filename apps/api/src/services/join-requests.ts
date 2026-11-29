@@ -15,6 +15,7 @@ import { accessVersion, decode, encode, Version } from './attendees';
 import { presignAvatar } from './avatar';
 import { MAX_ACTIVE_GUESTS, requireAdmin, toTimestamp } from './events';
 import type { EventStore } from './events';
+import type { Notifier } from './push';
 
 // requested_at as list_pending_requests prints it: UTC, to the microsecond Postgres keeps. The
 // cursor carries it unchanged, because a millisecond cursor would skip a request made later in the
@@ -262,15 +263,29 @@ async function act(
 }
 
 // POST /events/{eventId}/join-requests/approve and /reject. One call, all or nothing (D-144).
+// After it commits, each person it moved gets an Approval Alert: an approve names those it made
+// active, a reject those it made removed. A refused call wrote nothing and sends nothing (D-186).
 export async function actOnRequests(
   events: EventStore,
   store: JoinRequestStore,
+  notifier: Notifier,
   eventId: string,
   actorId: string,
   action: 'approve' | 'reject',
   targets: PendingRequestTarget[],
 ): Promise<{ memberships: AttendeeMembership[] }> {
-  return { memberships: await act(events, store, eventId, actorId, action, targets) };
+  const memberships = await act(events, store, eventId, actorId, action, targets);
+  const moved = action === 'approve' ? 'active' : 'removed';
+  const userIds = memberships.filter((m) => m.status === moved).map((m) => m.userId);
+  if (userIds.length > 0) {
+    void notifier.requestsDecided(
+      eventId,
+      actorId,
+      action === 'approve' ? 'approved' : 'rejected',
+      userIds,
+    );
+  }
+  return { memberships };
 }
 
 // POST /events/{eventId}/join-requests/{userId}/block. One target, named by the path (D-144).

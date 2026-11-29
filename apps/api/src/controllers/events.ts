@@ -11,6 +11,7 @@ import {
   GetEventResponse,
   GetEventSettingsResponse,
   ListEventsResponse,
+  MarkEventViewedResponse,
   SetAlbumRequest,
   SetAlbumResponse,
   SetEventCoverRequest,
@@ -31,12 +32,14 @@ import {
   getEvent,
   getEventSettings,
   listEvents,
+  markEventViewed,
   setAlbumOpen,
   setEventCover,
   startCoverUpload,
   updateEventSettings,
 } from '../services/events';
 import type { EventStore } from '../services/events';
+import type { Notifier } from '../services/push';
 
 // Every response is parsed with its contract before sending, so a stored row the contract rejects
 // is a 500, not a bad body. Each carries URLs signed for this caller, so no cache may keep it.
@@ -112,12 +115,16 @@ export function getEventSettingsController(events: EventStore, presignGet: Presi
 // PATCH /events/{eventId}/settings, for the event's Admin (D-142). The path and the body are
 // parsed before the caller is checked, so a bad request is 400 whoever sends it, as the contract
 // says. The strict body refuses a type, a cover or albumOpen rather than drop it.
-export function updateEventSettingsController(events: EventStore, presignGet: PresignGet) {
+export function updateEventSettingsController(
+  events: EventStore,
+  presignGet: PresignGet,
+  notifier: Notifier,
+) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
     const request = parseInput(UpdateEventSettingsRequest, req.body);
-    const result = await updateEventSettings(events, presignGet, id, eventId, request);
+    const result = await updateEventSettings(events, presignGet, notifier, id, eventId, request);
     res.set('Cache-Control', 'no-store').json(UpdateEventSettingsResponse.parse(result));
   };
 }
@@ -134,13 +141,23 @@ export function getAlbumStatusController(events: EventStore) {
 
 // PUT /events/{eventId}/album, for the event's Admin (D-161). The path and the body are parsed
 // before the caller is checked, so a bad request is 400 whoever sends it, as the contract says.
-export function setAlbumController(events: EventStore) {
+export function setAlbumController(events: EventStore, notifier: Notifier) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
     const request = parseInput(SetAlbumRequest, req.body);
-    const result = await setAlbumOpen(events, id, eventId, request);
+    const result = await setAlbumOpen(events, notifier, id, eventId, request);
     res.set('Cache-Control', 'no-store').json(SetAlbumResponse.parse(result));
+  };
+}
+
+// POST /events/{eventId}/viewed, for any active member (D-186). The request has no body.
+export function markEventViewedController(events: EventStore) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const { id } = authenticatedUser(req);
+    const eventId = parseInput(PathId, req.params.eventId);
+    const result = await markEventViewed(events, id, eventId);
+    res.set('Cache-Control', 'no-store').json(MarkEventViewedResponse.parse(result));
   };
 }
 
