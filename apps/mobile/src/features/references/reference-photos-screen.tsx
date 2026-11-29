@@ -21,21 +21,28 @@ import { GlassButton } from '@/components/ui/glass-button';
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Row, Section } from '@/components/ui/grouped';
 import { Icon } from '@/components/ui/icon';
-import { useEvent } from '@/features/event-shell/use-event';
+import { eventQueryKey, useEvent } from '@/features/event-shell/use-event';
 import { useTokenColor } from '@/hooks/use-token-color';
-import { AccountChangedError } from '@/lib/api';
+import { AccountChangedError, ApiError } from '@/lib/api';
 import { byPlatform } from '@/lib/copy';
 import { choosePhotoSource, pickPhoto, type PhotoSource } from '@/lib/pick-photo';
 import { presignedSource } from '@/lib/images';
+import { queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 import {
   REJECT_MESSAGE,
+  isProtectedLastReference,
   referenceProblem,
   statusLabel,
   summarize,
   type ReferenceAction,
 } from './reference-state';
-import { addReferencePhoto, removeReferencePhoto, useReferences } from './use-references';
+import {
+  addReferencePhoto,
+  referencesQueryKey,
+  removeReferencePhoto,
+  useReferences,
+} from './use-references';
 
 const IOS = Platform.OS === 'ios';
 const COLUMNS = 3;
@@ -135,8 +142,9 @@ function AddTile({ size, busy, onPress }: { size: number; busy: boolean; onPress
 // puts it in Event Preferences, a debug-only button in the Event shell header opens it.
 //
 // The worker's answer arrives a few seconds after the upload, so the list polls while any photo
-// is Checking (use-references.ts). Deleting asks first and offers no Undo. Until S-29 nothing
-// stops the last accepted one being deleted, because nobody can turn Do Not Publish on yet (D-172).
+// is Checking (use-references.ts). Deleting asks first and offers no Undo. While Do Not Publish is
+// active in this event, the last accepted reference cannot be deleted (root invariant 8, D-172,
+// D-183).
 export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -152,6 +160,7 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
 
   const references = query.data?.references ?? [];
   const summary = summarize(references);
+  const dnpActive = event.data?.dnpActivatedAt != null;
   const size = Math.floor((width - MARGIN * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
   // A cached list keeps Add working after a failed background refetch, which TanStack Query
   // reports as an error with the data kept; POST still refuses a sixth with 422.
@@ -193,6 +202,10 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
     try {
       await removeReferencePhoto(eventId, owner, referenceId);
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'last_accepted_reference') {
+        void queryClient.invalidateQueries({ queryKey: eventQueryKey(eventId), exact: true });
+        void queryClient.invalidateQueries({ queryKey: referencesQueryKey(eventId, owner) });
+      }
       setProblem(problemFor(error, 'delete'));
     } finally {
       setDeleting((current) => {
@@ -204,6 +217,14 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
   }
 
   function confirmDelete(reference: Reference) {
+    if (isProtectedLastReference(reference, references, dnpActive)) {
+      Alert.alert(
+        byPlatform('You Need This Photo', 'You need this photo'),
+        `Do Not Publish is on in ${eventName ?? 'this event'}, and this is your last reference photo. Add another before you delete this one.`,
+        [{ text: 'OK' }],
+      );
+      return;
+    }
     const message = reference.rejectReason
       ? REJECT_MESSAGE[reference.rejectReason]
       : 'This photo is removed from this event for good.';
