@@ -69,10 +69,12 @@ import {
   createEventParams,
   createEventStore,
   getAlbumStatus,
+  markEventViewed,
   MAX_ACTIVE_GUESTS,
   setAlbumOpen,
   updateEventSettingsParams,
 } from '../../src/services/events';
+import { createPushStore, silentNotifier } from '../../src/services/push';
 import {
   accessVersion,
   attendeeMutationParams,
@@ -106,9 +108,12 @@ import {
   acceptConsent,
   createConsentStore,
   createFindProfile,
+  createPushTokenStore,
   createSetAvatar,
   createUpdateProfile,
+  deletePushToken,
   getOwnProfile,
+  registerPushToken,
   updateOwnProfile,
 } from '../../src/services/profiles';
 import {
@@ -782,14 +787,18 @@ if (project === null) {
         .update({ status: 'active' })
         .eq('event_id', event.id)
         .eq('user_id', b.id);
-      await expect(store.listForMember(b.id)).resolves.toEqual([{ ...event, role: 'guest' }]);
+      await expect(store.listForMember(b.id)).resolves.toEqual([
+        { ...event, role: 'guest', lastViewedAt: null, latestActivityAt: null },
+      ]);
 
       // Inside the 14-day window the Admin and a Guest still find it, marked deleted (D-185).
       const deletedAt = new Date().toISOString();
       await admin.from('event').update({ deleted_at: deletedAt }).eq('id', event.id);
-      await expect(store.listForMember(a.id)).resolves.toEqual([{ ...event, deletedAt }]);
+      await expect(store.listForMember(a.id)).resolves.toEqual([
+        { ...event, deletedAt, lastViewedAt: null, latestActivityAt: null },
+      ]);
       await expect(store.listForMember(b.id)).resolves.toEqual([
-        { ...event, role: 'guest', deletedAt },
+        { ...event, role: 'guest', deletedAt, lastViewedAt: null, latestActivityAt: null },
       ]);
       // A retry of the create that made it finds it gone, rather than returning a deleted event,
       // although list_my_events still lists it to the Admin (arch:event).
@@ -1015,8 +1024,10 @@ if (project === null) {
         .eq('user_id', b.id);
       const forB = await store.findForCaller(event.id, b.id);
       expect(forB?.event).toEqual({ ...event, role: 'photographer' });
-      // The same event, span included, that GET /events lists.
-      await expect(store.listForMember(b.id)).resolves.toEqual([forB?.event]);
+      // The same event, span included, that GET /events lists, plus the dot's two timestamps.
+      await expect(store.listForMember(b.id)).resolves.toEqual([
+        { ...forB!.event!, lastViewedAt: null, latestActivityAt: null },
+      ]);
 
       const deletedAt = new Date().toISOString();
       await admin.from('event').update({ deleted_at: deletedAt }).eq('id', event.id);
@@ -1138,7 +1149,9 @@ if (project === null) {
       const event = await createdEvent(a.id);
       const archivedAt = '2026-12-20T09:30:00.123Z';
       await admin.from('event').update({ archived_at: archivedAt }).eq('id', event.id);
-      await expect(store.listForMember(a.id)).resolves.toEqual([{ ...event, archivedAt }]);
+      await expect(store.listForMember(a.id)).resolves.toEqual([
+        { ...event, archivedAt, lastViewedAt: null, latestActivityAt: null },
+      ]);
     });
 
     it.each([
@@ -1481,7 +1494,9 @@ if (project === null) {
         expect(shortcodeCall.error).not.toBeNull();
       }
 
-      await expect(store.listForMember(a.id)).resolves.toEqual([event]);
+      await expect(store.listForMember(a.id)).resolves.toEqual([
+        { ...event, lastViewedAt: null, latestActivityAt: null },
+      ]);
       const counts = await Promise.all(
         (['venue', 'sub_event', 'membership'] as const).map((table) =>
           admin.from(table).select('id', { count: 'exact', head: true }).eq('event_id', event.id),
@@ -2017,7 +2032,9 @@ if (project === null) {
         const requestedAt = Date.parse(row?.requested_at ?? '');
         expect(Math.abs(requestedAt - Date.now())).toBeLessThan(5 * 60 * 1000);
 
-        await expect(store.listForMember(g.id)).resolves.toEqual([{ ...auto, role: 'guest' }]);
+        await expect(store.listForMember(g.id)).resolves.toEqual([
+          { ...auto, role: 'guest', lastViewedAt: null, latestActivityAt: null },
+        ]);
         await expect(store.listJoinRequests(g.id)).resolves.toEqual([
           {
             eventId: manual.id,
@@ -2789,7 +2806,10 @@ if (project === null) {
       // pre-flight reaches the checks after the album's (D-161).
       async function eventWithSchedule(adminId: string) {
         const event = await createdEvent(adminId);
-        await expect(store.setAlbum(event.id, true)).resolves.toBe(true);
+        await expect(store.setAlbum(event.id, true)).resolves.toEqual({
+          albumOpen: true,
+          changed: true,
+        });
         const schedule = (await subEvents.schedule(event.id)) ?? [];
         const id = (name: string) => {
           const found = schedule.find((s) => s.name === name);
@@ -5191,11 +5211,11 @@ if (project === null) {
         await addRequest(other.id, x1.id, 'guest', iso(T0));
 
         // A cap of 3 with one Guest active leaves two places, for x1 and x2.
-        await expect(
-          store.updateSettings(event.id, { approvalMode: 'auto' }, CAP),
-        ).resolves.toEqual({
+        const admittedSwitch = await store.updateSettings(event.id, { approvalMode: 'auto' }, CAP);
+        expect(admittedSwitch).toEqual({
           outcome: 'updated',
           admitted: 4,
+          admittedUserIds: expect.arrayContaining([p1.id, p2.id, x1.id, x2.id]),
           settings: {
             name: 'RLS Test Wedding',
             description: null,
@@ -5205,6 +5225,10 @@ if (project === null) {
             pendingPhotographers: [],
           },
         });
+        if (admittedSwitch.outcome === 'updated') {
+          expect(admittedSwitch.admittedUserIds.slice(0, 2).sort()).toEqual([p1.id, p2.id].sort());
+          expect(admittedSwitch.admittedUserIds.slice(2).sort()).toEqual([x1.id, x2.id].sort());
+        }
         await expect(
           statuses(event.id, [a, g, x1, x2, x3, p1, p2, blocked, removed]),
         ).resolves.toEqual([
@@ -5251,6 +5275,7 @@ if (project === null) {
         await expect(store.updateSettings(event.id, { name: 'Renamed' }, CAP)).resolves.toEqual({
           outcome: 'updated',
           admitted: 0,
+          admittedUserIds: [],
           settings: expect.objectContaining({
             name: 'Renamed',
             approvalMode: 'manual',
@@ -7738,7 +7763,10 @@ if (project === null) {
           let open = false;
           for (let attempt = 0; attempt < 5 && member.received.length === 0; attempt += 1) {
             open = !open;
-            await expect(store.setAlbum(event.id, open)).resolves.toBe(open);
+            await expect(store.setAlbum(event.id, open)).resolves.toEqual({
+              albumOpen: open,
+              changed: true,
+            });
             await waitFor(() => member.received.length > 0, 4_000);
           }
           expect(member.received[0]).toMatchObject({ id: event.id });
@@ -7822,15 +7850,19 @@ if (project === null) {
         await addMember(event.id, pending.id, 'guest', 'pending');
 
         // A Guest is refused before the write.
-        await expect(setAlbumOpen(store, g.id, event.id, { open: true })).rejects.toMatchObject({
+        await expect(
+          setAlbumOpen(store, silentNotifier, g.id, event.id, { open: true }),
+        ).rejects.toMatchObject({
           code: 'wrong_role',
         });
         await expect(
-          setAlbumOpen(store, pending.id, event.id, { open: true }),
+          setAlbumOpen(store, silentNotifier, pending.id, event.id, { open: true }),
         ).rejects.toMatchObject({ code: 'not_member' });
         await expect(eventColumns(event.id)).resolves.toMatchObject({ album_open: false });
 
-        await expect(setAlbumOpen(store, a.id, event.id, { open: true })).resolves.toEqual({
+        await expect(
+          setAlbumOpen(store, silentNotifier, a.id, event.id, { open: true }),
+        ).resolves.toEqual({
           albumOpen: true,
         });
         await expect(store.findAccess(event.id, g.id)).resolves.toMatchObject({ albumOpen: true });
@@ -7844,14 +7876,24 @@ if (project === null) {
           event: { ...event, albumOpen: true },
         });
 
-        // A repeat sets the same state again, and the last of two writes stays (D-142).
-        await expect(store.setAlbum(event.id, true)).resolves.toBe(true);
-        await expect(store.setAlbum(event.id, false)).resolves.toBe(false);
+        // A repeat sets the same state again and reports no change, so it pushes nothing, and the
+        // last of two writes stays (D-142, D-185).
+        await expect(store.setAlbum(event.id, true)).resolves.toEqual({
+          albumOpen: true,
+          changed: false,
+        });
+        await expect(store.setAlbum(event.id, false)).resolves.toEqual({
+          albumOpen: false,
+          changed: true,
+        });
         await expect(eventColumns(event.id)).resolves.toMatchObject({ album_open: false });
 
         // An archived event takes it. A deleted one is refused and keeps its state.
         await setEventColumns(event.id, { archived_at: new Date().toISOString() });
-        await expect(store.setAlbum(event.id, true)).resolves.toBe(true);
+        await expect(store.setAlbum(event.id, true)).resolves.toEqual({
+          albumOpen: true,
+          changed: true,
+        });
         await setEventColumns(event.id, { deleted_at: new Date().toISOString() });
         await expect(store.setAlbum(event.id, false)).resolves.toBeNull();
         await expect(eventColumns(event.id)).resolves.toMatchObject({ album_open: true });
@@ -7969,6 +8011,233 @@ if (project === null) {
         const gone = await admin.from('consent').select('user_id').eq('user_id', a.id);
         expect(gone.data).toEqual([]);
         await expect(consent.accept(a.id, PRIVACY_POLICY_VERSION)).resolves.toBe('no_account');
+      });
+
+      it("moves a push token to the caller, deletes only the caller's own, and shows clients none of it", async () => {
+        const [a, b] = await Promise.all([createNamedUser('Ayesha'), createNamedUser('Bilal')]);
+        const tokens = createPushTokenStore(db);
+        const phone = `ExponentPushToken[${randomUUID()}]`;
+        const rowOf = async () =>
+          (await admin.from('push_token').select('user_id').eq('expo_push_token', phone)).data;
+
+        await expect(registerPushToken(tokens, a.id, { token: phone })).resolves.toEqual({
+          updatedAt: expect.any(String),
+        });
+        await expect(rowOf()).resolves.toEqual([{ user_id: a.id }]);
+        // B signs in on the same phone: the row moves to B, and the answer names nobody.
+        await expect(registerPushToken(tokens, b.id, { token: phone })).resolves.toEqual({
+          updatedAt: expect.any(String),
+        });
+        await expect(rowOf()).resolves.toEqual([{ user_id: b.id }]);
+        // A's late sign-out deletes nothing of B's.
+        await expect(deletePushToken(tokens, a.id, { token: phone })).resolves.toEqual({
+          deleted: false,
+        });
+        await expect(rowOf()).resolves.toEqual([{ user_id: b.id }]);
+
+        // RLS is on with no policy: a client reads nothing and writes nothing, the holder included.
+        for (const client of [anon, await signedInClient(a), await signedInClient(b)]) {
+          const read = await client.from('push_token').select('*');
+          expect(read.error).toBeNull();
+          expect(read.data).toEqual([]);
+          const insert = await client
+            .from('push_token')
+            .insert({ expo_push_token: `ExpoPushToken[${randomUUID()}]`, user_id: a.id });
+          expect(insert.error).not.toBeNull();
+          await client.from('push_token').update({ user_id: a.id }).eq('expo_push_token', phone);
+          await client.from('push_token').delete().eq('expo_push_token', phone);
+        }
+        await expect(rowOf()).resolves.toEqual([{ user_id: b.id }]);
+
+        // The table refuses what ExpoPushToken refuses.
+        const bad = await admin
+          .from('push_token')
+          .insert({ expo_push_token: 'fcm:1', user_id: a.id });
+        expect(bad.error?.code).toBe('23514');
+
+        await expect(deletePushToken(tokens, b.id, { token: phone })).resolves.toEqual({
+          deleted: true,
+        });
+        await expect(rowOf()).resolves.toEqual([]);
+        // An account deleted since its token was issued cannot register, and its tokens go with it.
+        await registerPushToken(tokens, a.id, { token: phone });
+        expect((await admin.auth.admin.deleteUser(a.id)).error).toBeNull();
+        await expect(rowOf()).resolves.toEqual([]);
+        await expect(registerPushToken(tokens, a.id, { token: phone })).rejects.toMatchObject({
+          code: 'no_session',
+        });
+      });
+
+      it('computes dot timestamps per role, advances last_viewed_at forward only, and serves push lookups (D-186)', async () => {
+        const [a, g, p, pen, blk, rem, out] = await Promise.all([
+          createNamedUser('Dot Admin'),
+          createNamedUser('Dot Guest'),
+          createNamedUser('Dot Photographer'),
+          createNamedUser('Dot Pending'),
+          createNamedUser('Dot Blocked'),
+          createNamedUser('Dot Removed'),
+          createNamedUser('Dot Outsider'),
+        ]);
+        const event = await createdEvent(
+          a.id,
+          request({ name: 'Dot Wedding', approvalMode: 'manual' }),
+        );
+        const other = await createdEvent(out.id, request({ name: 'Other Wedding' }));
+        await Promise.all([
+          addMember(event.id, g.id, 'guest', 'active'),
+          addMember(event.id, p.id, 'photographer', 'active'),
+          addMember(event.id, blk.id, 'guest', 'blocked'),
+          addMember(event.id, rem.id, 'guest', 'removed'),
+        ]);
+        const subId = await firstSubEvent(event.id);
+        const pushStore = createPushStore(db);
+        const tokens = createPushTokenStore(db);
+
+        const tPhotoPhotographer = '2026-12-10T11:00:00.000Z';
+        const tPhotoGuest = '2026-12-10T12:00:00.000Z';
+        const tDeletedPhoto = '2026-12-10T14:00:00.000Z';
+        const insertMedia = async (
+          uploaderId: string,
+          role: 'guest' | 'photographer',
+          processedAt: string | null,
+          deletedAt: string | null = null,
+        ) => {
+          const id = randomUUID();
+          const res = await admin.from('media').insert({
+            id,
+            event_id: event.id,
+            sub_event_id: subId,
+            uploader_user_id: uploaderId,
+            uploader_role_at_upload: role,
+            captured_at: tPhotoPhotographer,
+            content_hash: hash(),
+            size_bytes: 100,
+            upload_key: `${id}/upload.jpg`,
+            upload_thumb_key: `${id}/upload_thumb.webp`,
+            public_key: processedAt ? `${id}/upload.jpg` : null,
+            public_thumb_key: processedAt ? `${id}/upload_thumb.webp` : null,
+            variant_version: processedAt ? 1 : 0,
+            uploaded_at: tPhotoPhotographer,
+            processed_at: processedAt,
+            deleted_at: deletedAt,
+          });
+          expect(res.error).toBeNull();
+        };
+        await Promise.all([
+          insertMedia(p.id, 'photographer', tPhotoPhotographer),
+          insertMedia(g.id, 'guest', tPhotoGuest),
+          // Unprocessed and soft-deleted photos never light the dot.
+          insertMedia(g.id, 'guest', null),
+          insertMedia(p.id, 'photographer', tDeletedPhoto, tDeletedPhoto),
+        ]);
+
+        const pendingAt = '2026-12-10T13:00:00.000Z';
+        expect(
+          (
+            await admin.from('membership').insert({
+              event_id: event.id,
+              user_id: pen.id,
+              role: 'guest',
+              status: 'pending',
+              requested_at: pendingAt,
+            })
+          ).error,
+        ).toBeNull();
+
+        const dotFor = async (userId: string) =>
+          (await store.listForMember(userId)).find((e) => e.id === event.id);
+
+        // Photographer sees only own published photo; Guest sees newest published photo; Admin sees
+        // the later pending request.
+        await expect(dotFor(p.id)).resolves.toMatchObject({
+          lastViewedAt: null,
+          latestActivityAt: tPhotoPhotographer,
+        });
+        await expect(dotFor(g.id)).resolves.toMatchObject({
+          lastViewedAt: null,
+          latestActivityAt: tPhotoGuest,
+        });
+        await expect(dotFor(a.id)).resolves.toMatchObject({
+          lastViewedAt: null,
+          latestActivityAt: pendingAt,
+        });
+
+        // markEventViewed updates Admin and Guest without changing access_version, never moves back,
+        // and refuses non-active callers and other events.
+        const adminViewed = await markEventViewed(store, a.id, event.id);
+        expect(adminViewed.lastViewedAt).toMatch(/Z$/);
+        const adminRow = await admin
+          .from('membership')
+          .select('access_version, last_viewed_at')
+          .eq('event_id', event.id)
+          .eq('user_id', a.id)
+          .single();
+        expect(adminRow.data).toMatchObject({ access_version: 1 });
+        await expect(dotFor(a.id)).resolves.toMatchObject({
+          lastViewedAt: adminViewed.lastViewedAt,
+        });
+
+        const futureVisit = new Date(Date.now() + HOUR).toISOString();
+        await admin
+          .from('membership')
+          .update({ last_viewed_at: futureVisit })
+          .eq('event_id', event.id)
+          .eq('user_id', g.id);
+        await expect(markEventViewed(store, g.id, event.id)).resolves.toEqual({
+          lastViewedAt: futureVisit,
+        });
+
+        // Clients cannot write membership.last_viewed_at directly.
+        for (const client of [anon, await signedInClient(p), await signedInClient(a)]) {
+          await client
+            .from('membership')
+            .update({ last_viewed_at: futureVisit })
+            .eq('event_id', event.id)
+            .eq('user_id', p.id);
+        }
+        await expect(dotFor(p.id)).resolves.toMatchObject({ lastViewedAt: null });
+
+        for (const refusedId of [pen.id, blk.id, rem.id, out.id]) {
+          await expect(markEventViewed(store, refusedId, event.id)).rejects.toMatchObject({
+            code: 'not_member',
+          });
+        }
+        await expect(markEventViewed(store, a.id, other.id)).rejects.toMatchObject({
+          code: 'not_member',
+        });
+
+        // PushStore queries read tokens, toggles, event, full_name and invite event_id accurately.
+        const adminToken = `ExponentPushToken[${randomUUID()}]`;
+        const guestToken = `ExpoPushToken[${randomUUID()}]`;
+        await registerPushToken(tokens, a.id, { token: adminToken });
+        await registerPushToken(tokens, g.id, { token: guestToken });
+        await admin.from('profile').update({ notify_album: false }).eq('user_id', g.id);
+
+        const liveInvite = await admin
+          .from('invite')
+          .select('token, shortcode')
+          .eq('event_id', event.id)
+          .eq('role', 'guest')
+          .is('revoked_at', null)
+          .single();
+        const inv = liveInvite.data as { token: string; shortcode: string };
+        await expect(pushStore.eventForInvite({ token: inv.token })).resolves.toBe(event.id);
+        await expect(pushStore.eventForInvite({ code: inv.shortcode })).resolves.toBe(event.id);
+        await expect(pushStore.fullName(pen.id)).resolves.toBe('Dot Pending');
+        await expect(pushStore.event(event.id)).resolves.toEqual({
+          name: 'Dot Wedding',
+          deleted: false,
+        });
+        await expect(pushStore.admins(event.id)).resolves.toEqual([
+          { userId: a.id, token: adminToken, notifyApproval: true, notifyAlbum: true },
+        ]);
+        await expect(pushStore.recipients([g.id, pen.id])).resolves.toEqual([
+          { userId: g.id, token: guestToken, notifyApproval: true, notifyAlbum: false },
+        ]);
+        const activeUserIds = (await pushStore.activeMembers(event.id)).map((r) => r.userId).sort();
+        expect(activeUserIds).toEqual([a.id, g.id].sort());
+        await pushStore.deleteTokens([adminToken, guestToken]);
+        await expect(pushStore.recipients([a.id, g.id])).resolves.toEqual([]);
       });
     });
 

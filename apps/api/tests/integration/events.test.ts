@@ -20,6 +20,7 @@ import {
   GetEventResponse,
   GetEventSettingsResponse,
   ListEventsResponse,
+  MarkEventViewedResponse,
   MAX_EVENT_SPAN_MS,
   SetAlbumResponse,
   SetEventCoverResponse,
@@ -49,10 +50,12 @@ import type {
   EventStore,
   SettingsRecord,
   UpdateSettingsResult,
+  AlbumWrite,
 } from '../../src/services/events';
 import { startApp, TEST_R2, testDeps } from '../support/app';
 import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
+import { recordingNotifier } from '../support/fake-push';
 
 const A = randomUUID();
 const B = randomUUID();
@@ -139,6 +142,11 @@ class FakeEvents implements EventStore {
     maxGuests: number;
   }[] = [];
   readonly albumWrites: { eventId: string; open: boolean }[] = [];
+  // Each caller's membership.last_viewed_at, by `${eventId}:${userId}`, and every viewed write.
+  readonly viewedAt = new Map<string, string>();
+  readonly viewedWrites: { eventId: string; userId: string }[] = [];
+  // What the next viewed write stores as now().
+  now = '2026-12-10T15:00:00.000Z';
   readonly dnpActivations: { eventId: string; userId: string }[] = [];
   readonly lifecycleWrites: { eventId: string; kind: 'delete' | 'archive' }[] = [];
   failWith: Error | null = null;
@@ -338,12 +346,12 @@ class FakeEvents implements EventStore {
     if (this.failWith) return Promise.reject(this.failWith);
     const event = this.events.get(eventId);
     if (event === undefined || event.deleted) return Promise.resolve({ outcome: 'not_found' });
-    let admitted = 0;
+    const admittedUserIds: string[] = [];
     if (request.approvalMode === 'auto' && event.approvalMode === 'manual') {
-      for (const member of event.members.values()) {
+      for (const [userId, member] of event.members) {
         if (member.status === 'pending') {
           member.status = 'active';
-          admitted += 1;
+          admittedUserIds.push(userId);
         }
       }
     }
@@ -352,7 +360,12 @@ class FakeEvents implements EventStore {
       event.description = request.description === '' ? null : request.description;
     }
     event.approvalMode = request.approvalMode ?? event.approvalMode;
-    return Promise.resolve({ outcome: 'updated', admitted, settings: this.settingsOf(event) });
+    return Promise.resolve({
+      outcome: 'updated',
+      admitted: admittedUserIds.length,
+      admittedUserIds,
+      settings: this.settingsOf(event),
+    });
   }
 
   // As album_status: null for a deleted event, and every active Photographer with no finished
@@ -373,14 +386,31 @@ class FakeEvents implements EventStore {
     });
   }
 
-  // As the album write: one update that skips a deleted event, answering the state it set.
-  setAlbum(eventId: string, open: boolean): Promise<boolean | null> {
+  // As the album write: one update that skips a deleted event, answering the state it set and
+  // whether that changed it.
+  setAlbum(eventId: string, open: boolean): Promise<AlbumWrite | null> {
     this.albumWrites.push({ eventId, open });
     if (this.failWith) return Promise.reject(this.failWith);
     const event = this.events.get(eventId);
     if (event === undefined || event.deleted) return Promise.resolve(null);
+    const changed = event.albumOpen !== open;
     event.albumOpen = open;
-    return Promise.resolve(open);
+    return Promise.resolve({ albumOpen: open, changed });
+  }
+
+  // As the viewed write: the later of the stored value and now, for an active member of an event
+  // not deleted, and null for anyone else.
+  markViewed(eventId: string, userId: string): Promise<string | null> {
+    this.viewedWrites.push({ eventId, userId });
+    if (this.failWith) return Promise.reject(this.failWith);
+    const event = this.events.get(eventId);
+    if (event === undefined || event.deleted) return Promise.resolve(null);
+    if (event.members.get(userId)?.status !== 'active') return Promise.resolve(null);
+    const key = `${eventId}:${userId}`;
+    const stored = this.viewedAt.get(key);
+    const next = stored !== undefined && stored > this.now ? stored : this.now;
+    this.viewedAt.set(key, next);
+    return Promise.resolve(next);
   }
 
   activateDoNotPublish(eventId: string, userId: string): Promise<ActivateDnpResult> {
@@ -418,6 +448,7 @@ class FakeEvents implements EventStore {
 }
 
 let store: FakeEvents;
+const pushes = recordingNotifier();
 // Keys the fake R2 has an object at, and every key it was asked about.
 let uploaded: Set<string>;
 let heads: string[];
@@ -427,6 +458,7 @@ function deps(overrides: Partial<AppDeps> = {}): AppDeps {
   return testDeps({
     verifyToken,
     events: store,
+    notifier: pushes.notifier,
     objectExists: (key) => {
       heads.push(key);
       return Promise.resolve(uploaded.has(key));
@@ -453,6 +485,10 @@ beforeEach(() => {
   store.settingsWrites.length = 0;
   store.albumWrites.length = 0;
   store.lifecycleWrites.length = 0;
+  store.viewedAt.clear();
+  store.viewedWrites.length = 0;
+  store.now = '2026-12-10T15:00:00.000Z';
+  pushes.calls.length = 0;
   store.failWith = null;
   store.unknownUsers.clear();
   uploaded.clear();
@@ -1865,6 +1901,35 @@ describe('the settings endpoints', () => {
       });
     });
 
+    it('sends an Approval Alert to each person a switch to auto admitted, after the write', async () => {
+      const response = await patch({ approvalMode: 'auto' });
+      expect(response.status).toBe(200);
+      expect(pushes.calls).toEqual([
+        {
+          method: 'requestsDecided',
+          eventId: event.id,
+          actorId: A,
+          outcome: 'approved',
+          userIds: [PENDING, PENDING_PHOTOGRAPHER],
+        },
+      ]);
+    });
+
+    it('sends nothing for a change that admits nobody, a repeat switch to auto included', async () => {
+      expect((await patch({ name: 'Mehndi & Dholki' })).status).toBe(200);
+      expect((await patch({ approvalMode: 'auto' })).status).toBe(200);
+      pushes.calls.length = 0;
+      expect((await patch({ approvalMode: 'auto' })).status).toBe(200);
+      expect(pushes.calls).toEqual([]);
+    });
+
+    it('sends nothing when a caller other than the Admin switches to auto', async () => {
+      for (const token of ['token-guest', 'token-photographer', 'token-pending', 'token-b']) {
+        expect((await patch({ approvalMode: 'auto' }, token)).status).toBe(403);
+      }
+      expect(pushes.calls).toEqual([]);
+    });
+
     it('passes an empty description to the store, which clears it', async () => {
       const response = await patch({ description: '' });
       expect(response.status).toBe(200);
@@ -1897,6 +1962,7 @@ describe('the settings endpoints', () => {
         });
         expect(response.status).toBe(404);
         expect(await errorCode(response)).toBe('not_found');
+        expect(pushes.calls).toEqual([]);
       } finally {
         await racing.close();
       }
@@ -2150,6 +2216,42 @@ describe('the album endpoints', () => {
       expect(event.albumOpen).toBe(true);
     });
 
+    it('sends Album Lifecycle once for the write that opened the album, never for a repeat', async () => {
+      await put({ open: true });
+      await put({ open: true });
+      expect(pushes.calls).toEqual([
+        { method: 'albumChanged', eventId: event.id, actorId: A, open: true },
+      ]);
+    });
+
+    it('sends Album Lifecycle when the album closes', async () => {
+      event.albumOpen = true;
+      await put({ open: false });
+      expect(pushes.calls).toEqual([
+        { method: 'albumChanged', eventId: event.id, actorId: A, open: false },
+      ]);
+    });
+
+    it('sends nothing for a closed album closed again', async () => {
+      expect((await put({ open: false })).status).toBe(200);
+      expect(pushes.calls).toEqual([]);
+    });
+
+    it('sends Album Lifecycle for an archived event', async () => {
+      event.archivedAt = '2026-12-20T09:30:00.123Z';
+      await put({ open: true });
+      expect(pushes.calls).toHaveLength(1);
+    });
+
+    it('sends nothing for a refused write or a deleted event', async () => {
+      for (const token of ['token-guest', 'token-photographer', 'token-b', 'token-pending']) {
+        expect((await put({ open: true }, token)).status).toBe(403);
+      }
+      event.deleted = true;
+      expect((await put({ open: true })).status).toBe(404);
+      expect(pushes.calls).toEqual([]);
+    });
+
     it("keeps the last of two writes, as two of the Admin's phones would send them (D-142)", async () => {
       await put({ open: true });
       await put({ open: false });
@@ -2168,7 +2270,7 @@ describe('the album endpoints', () => {
       const racing = await startApp(
         deps({
           events: Object.assign(Object.create(store) as FakeEvents, {
-            setAlbum: (): Promise<boolean | null> => Promise.resolve(null),
+            setAlbum: (): Promise<AlbumWrite | null> => Promise.resolve(null),
           }),
         }),
       );
@@ -2180,10 +2282,122 @@ describe('the album endpoints', () => {
         });
         expect(response.status).toBe(404);
         expect(await errorCode(response)).toBe('not_found');
+        expect(pushes.calls).toEqual([]);
       } finally {
         await racing.close();
       }
     });
+  });
+});
+
+// The Events list's "new since last visit" dot (spec §2.5.10, D-126, D-186). The app sends this when
+// the Event shell opens and when it returns to the foreground inside it.
+describe('POST /events/{eventId}/viewed', () => {
+  let event: FakeEvent;
+
+  beforeEach(() => {
+    event = store.seed(
+      {
+        [A]: ['admin', 'active'],
+        [G]: ['guest', 'active'],
+        [P]: ['photographer', 'active'],
+        [PENDING]: ['guest', 'pending'],
+        [BLOCKED]: ['guest', 'blocked'],
+        [REMOVED]: ['guest', 'removed'],
+      },
+      { name: 'Mehndi Night' },
+    );
+  });
+
+  const view = (token?: string, eventId = event.id) =>
+    send('POST', `/events/${eventId}/viewed`, token);
+
+  it.each([
+    ['the Admin', 'token-a', A],
+    ['a Guest', 'token-guest', G],
+    ['a Photographer', 'token-photographer', P],
+  ])('stores the visit for %s, and only for them', async (_who, token, userId) => {
+    const response = await view(token);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(MarkEventViewedResponse.parse(await response.json())).toEqual({
+      lastViewedAt: '2026-12-10T15:00:00.000Z',
+    });
+    expect(store.viewedWrites).toEqual([{ eventId: event.id, userId }]);
+    expect([...store.viewedAt.keys()]).toEqual([`${event.id}:${userId}`]);
+  });
+
+  it('never moves a visit back, so a late request leaves the later value', async () => {
+    store.viewedAt.set(`${event.id}:${G}`, '2026-12-10T16:00:00.000Z');
+    const response = await view('token-guest');
+    expect(MarkEventViewedResponse.parse(await response.json()).lastViewedAt).toBe(
+      '2026-12-10T16:00:00.000Z',
+    );
+  });
+
+  it('stores a visit to an archived event', async () => {
+    event.archivedAt = '2026-12-20T09:30:00.123Z';
+    expect((await view('token-guest')).status).toBe(200);
+  });
+
+  it('answers 401 no_session with no token, and writes nothing', async () => {
+    const response = await view();
+    expect(response.status).toBe(401);
+    expect(await errorCode(response)).toBe('no_session');
+    expect(store.viewedWrites).toEqual([]);
+  });
+
+  it.each([
+    ['another user, in no role', 'token-b'],
+    ['a pending Guest', 'token-pending'],
+    ['a blocked member', 'token-blocked'],
+    ['a removed member', 'token-removed'],
+  ])('refuses %s with 403 not_member, and writes nothing', async (_who, token) => {
+    const response = await view(token);
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe('not_member');
+    expect(store.viewedAt.size).toBe(0);
+  });
+
+  it("refuses A for another event, and never writes A's visit there", async () => {
+    const other = store.seed({ [B]: ['admin', 'active'] }, { name: 'Only B' });
+    const response = await view('token-a', other.id);
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe('not_member');
+    expect(store.viewedAt.size).toBe(0);
+  });
+
+  it('answers 404 not_found for a deleted event or one that does not exist', async () => {
+    event.deleted = true;
+    expect(await errorCode(await view('token-a'))).toBe('not_found');
+    expect(await errorCode(await view('token-a', randomUUID()))).toBe('not_found');
+    expect(store.viewedAt.size).toBe(0);
+  });
+
+  it('answers 400 invalid_request for an event id that is not a uuid', async () => {
+    const response = await view('token-a', 'not-a-uuid');
+    expect(response.status).toBe(400);
+    expect(store.viewedWrites).toEqual([]);
+  });
+
+  it('answers 403 not_member when the membership ends between the check and the write', async () => {
+    const racing = await startApp(
+      deps({
+        events: Object.assign(Object.create(store) as FakeEvents, {
+          markViewed: (): Promise<string | null> => Promise.resolve(null),
+        }),
+      }),
+    );
+    try {
+      const response = await fetch(`${racing.baseUrl}/events/${event.id}/viewed`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token-guest' },
+      });
+      expect(response.status).toBe(403);
+      expect(await errorCode(response)).toBe('not_member');
+    } finally {
+      await racing.close();
+    }
   });
 });
 

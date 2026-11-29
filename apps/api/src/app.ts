@@ -19,6 +19,7 @@ import {
   getEventController,
   getEventSettingsController,
   listEventsController,
+  markEventViewedController,
   setAlbumController,
   setEventCoverController,
   updateEventSettingsController,
@@ -57,7 +58,9 @@ import {
 import {
   acceptConsentController,
   createAvatarUploadController,
+  deletePushTokenController,
   getMyProfileController,
+  registerPushTokenController,
   setAvatarController,
   updateMyProfileController,
 } from './controllers/profiles';
@@ -107,7 +110,14 @@ import type { JoinRequestStore } from './services/join-requests';
 import type { MediaStore } from './services/media';
 import type { MediaImagesStore } from './services/media-images';
 import type { PhotoFlagStore } from './services/photo-flags';
-import type { ConsentStore, FindProfile, SetAvatar, UpdateProfile } from './services/profiles';
+import type {
+  ConsentStore,
+  FindProfile,
+  PushTokenStore,
+  SetAvatar,
+  UpdateProfile,
+} from './services/profiles';
+import type { Notifier } from './services/push';
 import type { ReferenceStore } from './services/references';
 import type { ReviewQueueStore } from './services/review-queue';
 import type { SubEventStore } from './services/sub-events';
@@ -123,6 +133,9 @@ export interface AppDeps {
   updateProfile: UpdateProfile;
   setAvatar: SetAvatar;
   consent: ConsentStore;
+  pushTokens: PushTokenStore;
+  // Sends every push, after the write that caused it commits (D-186).
+  notifier: Notifier;
   events: EventStore;
   attendees: AttendeeStore;
   joinRequests: JoinRequestStore;
@@ -160,6 +173,8 @@ export function createApp(deps: AppDeps): Express {
       acceptConsent: acceptConsentController(deps.consent),
       createAvatarUpload: createAvatarUploadController(deps.presignPut),
       setAvatar: setAvatarController(deps.setAvatar, deps.objectExists, deps.presignGet),
+      registerPushToken: registerPushTokenController(deps.pushTokens),
+      deletePushToken: deletePushTokenController(deps.pushTokens),
     }),
   );
   app.use(
@@ -170,9 +185,10 @@ export function createApp(deps: AppDeps): Express {
       createCoverUpload: createCoverUploadController(deps.events, deps.presignPut),
       setCover: setEventCoverController(deps.events, deps.objectExists, deps.presignGet),
       getSettings: getEventSettingsController(deps.events, deps.presignGet),
-      updateSettings: updateEventSettingsController(deps.events, deps.presignGet),
+      updateSettings: updateEventSettingsController(deps.events, deps.presignGet, deps.notifier),
       getAlbum: getAlbumStatusController(deps.events),
-      setAlbum: setAlbumController(deps.events),
+      setAlbum: setAlbumController(deps.events, deps.notifier),
+      markViewed: markEventViewedController(deps.events),
       cancelJoinRequest: cancelJoinRequestController(deps.invites),
       activateDoNotPublish: activateDoNotPublishController(deps.events),
       delete: deleteEventController(deps.events),
@@ -199,8 +215,8 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     joinRequestsRouter(auth, {
       list: listPendingRequestsController(deps.events, deps.joinRequests, deps.presignGet),
-      approve: requestBatchController(deps.events, deps.joinRequests, 'approve'),
-      reject: requestBatchController(deps.events, deps.joinRequests, 'reject'),
+      approve: requestBatchController(deps.events, deps.joinRequests, deps.notifier, 'approve'),
+      reject: requestBatchController(deps.events, deps.joinRequests, deps.notifier, 'reject'),
       block: blockRequestController(deps.events, deps.joinRequests),
     }),
   );
@@ -267,7 +283,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     invitesRouter(optionalAuth(deps.verifyToken), auth, {
       resolve: resolveInviteController(deps.invites, deps.presignGet),
-      join: joinEventController(deps.invites),
+      join: joinEventController(deps.invites, deps.notifier),
       list: listEventInvitesController(deps.inviteManagement),
       regenerate: regenerateEventInviteController(deps.inviteManagement),
     }),

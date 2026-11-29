@@ -27,6 +27,8 @@ import { createDatabaseCheck } from '../../src/services/health';
 import { createInviteManagementStore, createInviteStore } from '../../src/services/invites';
 import { createMediaStore, UPLOAD_LIMITS } from '../../src/services/media';
 import { createMediaImagesStore } from '../../src/services/media-images';
+import { createPushTokenStore } from '../../src/services/profiles';
+import { createPushStore } from '../../src/services/push';
 import { createSubEventStore } from '../../src/services/sub-events';
 import { createVenueQrStore } from '../../src/services/venue-qrs';
 
@@ -157,9 +159,10 @@ describeDb('the API stores against Postgres', () => {
     expect(updated.outcome).toBe('updated');
     expect((await events.settings(eventId))?.name).toBe('Renamed Wedding');
 
-    expect(await events.setAlbum(eventId, true)).toBe(true);
+    expect(await events.setAlbum(eventId, true)).toEqual({ albumOpen: true, changed: true });
     expect((await events.albumStatus(eventId))?.albumOpen).toBe(true);
-    expect(await events.setAlbum(eventId, false)).toBe(false);
+    expect(await events.setAlbum(eventId, true)).toEqual({ albumOpen: true, changed: false });
+    expect(await events.setAlbum(eventId, false)).toEqual({ albumOpen: false, changed: true });
   });
 
   it('adds, changes and removes a sub-event', async () => {
@@ -327,5 +330,98 @@ describeDb('the API stores against Postgres', () => {
     expect(admin.venueQrs).toHaveLength(1);
 
     expect((await createVenueQrStore(sql).list(eventId, guestId)).outcome).toBe('wrong_role');
+  });
+
+  // S-27 (arch:push_token, D-186). Its own accounts and event, so it reads no other test's rows.
+  it('moves, reads and deletes push tokens, and stores each visit once forward', async () => {
+    const tokens = createPushTokenStore(sql);
+    const push = createPushStore(sql);
+    const events = createEventStore(sql);
+    const [owner, guest, other] = await Promise.all([
+      makeUser(admin, 'Push Admin'),
+      makeUser(admin, 'Push Guest'),
+      makeUser(admin, 'Push Other'),
+    ]);
+    const created = await events.create(
+      owner,
+      request({ name: 'Push Wedding', approvalMode: 'manual' }),
+    );
+    if (created.outcome !== 'created') throw new Error(`expected created, got ${created.outcome}`);
+    const event = created.event.id;
+    const listed = await createInviteManagementStore(sql).list(event, owner);
+    if (listed.outcome !== 'listed') throw new Error(`expected listed, got ${listed.outcome}`);
+    const invite = listed.invites.find((i) => i.role === 'guest');
+    if (invite === undefined) throw new Error('the event has no guest invite');
+
+    const phone = `ExponentPushToken[${randomUUID()}]`;
+    const adminPhone = `ExpoPushToken[${randomUUID()}]`;
+    expect(await tokens.register(other, phone)).toMatch(/Z$/);
+    expect(await tokens.register(owner, adminPhone)).toMatch(/Z$/);
+    // The phone signs in to the guest's account: the token moves, and the old account loses it.
+    expect(await tokens.register(guest, phone)).toMatch(/Z$/);
+    expect(await push.recipients([other])).toEqual([]);
+    expect(await push.recipients([guest])).toEqual([
+      { userId: guest, token: phone, notifyApproval: true, notifyAlbum: true },
+    ]);
+    // Another account's delete leaves the row; the holder's own delete removes it.
+    expect(await tokens.remove(other, phone)).toBe(false);
+    expect(await push.recipients([guest])).toHaveLength(1);
+    expect(await tokens.register(randomUUID(), phone)).toBeNull();
+
+    // A pending request: the Admin gets the alert, found through the invite; the guest is not active.
+    const joined = await createInviteStore(sql).join(
+      guest,
+      { token: invite.token },
+      MAX_ACTIVE_GUESTS,
+    );
+    expect(joined).toMatchObject({ outcome: 'created', membership: { status: 'pending' } });
+    expect(await push.eventForInvite({ token: invite.token })).toBe(event);
+    expect(await push.eventForInvite({ code: invite.code })).toBe(event);
+    expect(await push.fullName(guest)).toBe('Push Guest');
+    expect(await push.admins(event)).toEqual([
+      { userId: owner, token: adminPhone, notifyApproval: true, notifyAlbum: true },
+    ]);
+    expect((await push.activeMembers(event)).map((r) => r.userId)).toEqual([owner]);
+    expect(await events.markViewed(event, guest)).toBeNull();
+
+    // The switch to auto names the person it admitted, and they become a member to push to.
+    const switched = await events.updateSettings(
+      event,
+      { approvalMode: 'auto' },
+      MAX_ACTIVE_GUESTS,
+    );
+    expect(switched).toMatchObject({ outcome: 'updated', admitted: 1, admittedUserIds: [guest] });
+    expect((await push.activeMembers(event)).map((r) => r.userId).sort()).toEqual(
+      [owner, guest].sort(),
+    );
+    await admin`update public.profile set notify_album = false where user_id = ${guest}`;
+    expect(await push.recipients([guest])).toEqual([
+      { userId: guest, token: phone, notifyApproval: true, notifyAlbum: false },
+    ]);
+
+    // A visit stores now(), and a stored value later than now() is never moved back.
+    const first = await events.markViewed(event, guest);
+    expect(first).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    await admin`
+      update public.membership set last_viewed_at = ${later}
+      where event_id = ${event} and user_id = ${guest}`;
+    expect(await events.markViewed(event, guest)).toBe(later);
+    expect(await events.markViewed(event, other)).toBeNull();
+
+    // The album reports a change once, and two racing writes to the same state report one.
+    const writes = await Promise.all([events.setAlbum(event, true), events.setAlbum(event, true)]);
+    expect(writes.map((w) => w?.changed).sort()).toEqual([false, true]);
+
+    // Deleted: the sender sees it, the visit and the album are refused.
+    await admin`update public.event set deleted_at = now() where id = ${event}`;
+    expect(await push.event(event)).toEqual({ name: 'Push Wedding', deleted: true });
+    expect(await events.markViewed(event, guest)).toBeNull();
+    expect(await events.setAlbum(event, false)).toBeNull();
+    expect(await push.event(randomUUID())).toBeNull();
+
+    expect(await tokens.remove(guest, phone)).toBe(true);
+    await push.deleteTokens([adminPhone]);
+    expect(await push.recipients([guest, owner])).toEqual([]);
   });
 });

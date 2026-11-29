@@ -15,6 +15,7 @@ import type { PresignGet } from '../../src/lib/r2';
 import { accessVersion } from '../../src/services/attendees';
 import type { JoinRequestStore, PendingRecord } from '../../src/services/join-requests';
 import { startApp, testDeps } from '../support/app';
+import { recordingNotifier } from '../support/fake-push';
 import type { RunningApp } from '../support/app';
 
 const EVENT = randomUUID();
@@ -45,6 +46,7 @@ let deleted = false;
 const presignGet = jest.fn<PresignGet>(() => Promise.resolve('https://example.com/private'));
 const findProfile = jest.fn(() => Promise.resolve(null));
 let running: RunningApp;
+const pushes = recordingNotifier();
 
 function pending(index: number, userId = randomUUID()): PendingRecord {
   return {
@@ -84,12 +86,14 @@ beforeAll(async () => {
       joinRequests: { list, act },
       presignGet,
       findProfile,
+      notifier: pushes.notifier,
     }),
   );
 });
 afterAll(async () => running.close());
 beforeEach(() => {
   jest.clearAllMocks();
+  pushes.calls.length = 0;
   deleted = false;
   list.mockReset().mockResolvedValue({
     outcome: 'listed',
@@ -456,4 +460,69 @@ it('reports an RPC outage as internal_error', async () => {
   await refusal(await send(listing, 'admin'), 500, 'internal_error');
   act.mockRejectedValueOnce(new Error('database unavailable'));
   await refusal(await send(approve, 'admin'), 500, 'internal_error');
+});
+
+// Approval Alerts for the Admin's decisions (spec §4.16, D-186). Only a write that committed sends,
+// to each person it moved, and never the Admin who acted. A block sends nothing (D-102).
+describe('Approval Alerts', () => {
+  it('tells each approved person, after the approve commits', async () => {
+    const targets = [target, { userId: SECOND, expectedVersion: version('7', SECOND) }];
+    expect((await send(approve, 'admin', EVENT, { targets })).status).toBe(200);
+    expect(pushes.calls).toEqual([
+      {
+        method: 'requestsDecided',
+        eventId: EVENT,
+        actorId: ADMIN,
+        outcome: 'approved',
+        userIds: [TARGET, SECOND],
+      },
+    ]);
+  });
+
+  it('tells each rejected person', async () => {
+    expect((await send(reject, 'admin')).status).toBe(200);
+    expect(pushes.calls).toEqual([
+      {
+        method: 'requestsDecided',
+        eventId: EVENT,
+        actorId: ADMIN,
+        outcome: 'rejected',
+        userIds: [TARGET],
+      },
+    ]);
+  });
+
+  it('sends nothing for a block', async () => {
+    expect((await send(block, 'admin')).status).toBe(200);
+    expect(pushes.calls).toEqual([]);
+  });
+
+  it.each(['membership_changed', 'event_full', 'not_found', 'not_member'] as const)(
+    'sends nothing when the write is refused with %s, a stale approve or a full event among them',
+    async (outcome) => {
+      act.mockResolvedValueOnce({ outcome });
+      expect((await send(approve, 'admin')).status).toBeGreaterThanOrEqual(400);
+      act.mockResolvedValueOnce({ outcome });
+      expect((await send(reject, 'admin')).status).toBeGreaterThanOrEqual(400);
+      expect(pushes.calls).toEqual([]);
+    },
+  );
+
+  it('sends nothing when a caller other than the Admin is refused before the write', async () => {
+    for (const actor of ['guest', 'photographer', 'pending', 'outsider']) {
+      expect((await send(approve, actor)).status).toBe(403);
+    }
+    expect(pushes.calls).toEqual([]);
+  });
+
+  it('sends nothing for a membership the store answers in the wrong state', async () => {
+    act.mockResolvedValueOnce({
+      outcome: 'updated',
+      memberships: [
+        { userId: TARGET, role: 'guest', status: 'pending', accessVersion: version('2') },
+      ],
+    });
+    await refusal(await send(approve, 'admin'), 500, 'internal_error');
+    expect(pushes.calls).toEqual([]);
+  });
 });
