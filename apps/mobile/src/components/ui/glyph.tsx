@@ -43,6 +43,10 @@ export const GLYPH = {
   blur: { ios: 'person.and.background.dotted', android: 'blur_on' },
   info: { ios: 'info.circle', android: 'info' },
   ownVariant: { ios: 'lock.fill', android: 'lock' },
+  // Save and Share in the single photo view, and Save in Home's selection (S-28, design 18).
+  save: { ios: 'tray.and.arrow.down', android: 'download' },
+  share: { ios: 'square.and.arrow.up', android: 'share' },
+  select: { ios: 'checkmark.circle', android: 'checklist' },
   // My Media's Move to Local Only and gallery Retry (S-30, design 19).
   localOnly: { ios: 'lock', android: 'lock' },
   retry: { ios: 'arrow.clockwise', android: 'refresh' },
