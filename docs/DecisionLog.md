@@ -981,6 +981,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Reopen if.** A tester reports stale tabs after a role change.
 **Amended (see D-119).** The Event header shows no cover. The persister is `@tanstack/query-async-storage-persister`, and the `GET /events` list survives a restart along with the event.
 **Amended (see D-132).** The avatar S-29 adds opens that event's Event Preferences, not Account Settings.
+**Amended (see D-184).** For 14 days after an event's deletion, `GET /events/{eventId}` answers its active Guests and Admin with the event marked deleted, instead of 404 `not_found`. S-31a builds it.
 
 ### D-119: S-08's mobile build rulings
 **Decision.** Amends D-118. Ukasha ruled on these on 2026-10-01, during S-08's mobile build.
@@ -1456,6 +1457,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Amended (see D-148).** The album's keyset pages follow D-137's sections, so the cursor runs over the sub-event's start, the sub-event's id, `captured_at` and `id`, and S-13's index is `media (event_id, sub_event_id, captured_at desc, id desc)`.
 
 ### D-148: Album rulings from S-13's read-back
+**Amended (see D-184).** For 14 days after an event's deletion, `GET /events/{eventId}/media` and the image-serving endpoint answer its active Guests and Admin as for a live event, instead of 404 `not_found`. S-31a builds it.
 **Amended (see D-179).** `list_album` joins `profile` so `AlbumMediaItem` also carries `uploaderUserId` and `uploaderName` for S-22's metadata overlay and Delete ownership check.
 **Decision.** Amends D-108, D-138, D-147, hb §5.3 and spec §2.5.2. Ukasha ruled on each of these on 2026-10-05, at S-13's read-back, and let the routine calls stand.
 - Home's sections follow the schedule, oldest sub-event first (D-137). Within a section, and under every chip and filter, photos sort newest capture first, then by id (D-147). `GET /events/{eventId}/media` pages in that order with an opaque cursor over the sub-event's start, the sub-event's id, `captured_at` and `id`. S-13's index is `media (event_id, sub_event_id, captured_at desc, id desc)`, in place of D-147's.
@@ -1950,6 +1952,22 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Leaving `uploaders` and `people` returning `avatar: null` after S-29. Adding a native module solely to read app binary size. Letting `activate_dnp` and `delete_face_reference` run without a shared `membership` lock. Allowing password change on an unlocked shared phone without re-verifying the current password.
 **Cost.** One small SQL migration (dropping `subject.dnp_activated_at`, adding `activate_dnp`, adding the guard to `delete_face_reference`, and updating `get_my_event` and the four list RPCs), two new API endpoints, and two new 409 codes. App binary size is omitted from Storage breakdown.
 **Reopen if.** Testers expect binary app size in Storage, or `MediaItem` adds an uploader avatar later.
+
+### D-184: Download rulings from S-28's read-back
+**Decision.** Amends D-118, D-148, spec §2.5.2 and spec §4.21. Ukasha ruled on these on 2026-11-30, at S-28's read-back, and let the routine calls stand.
+- A deleted event keeps the 14-day download window that spec §4.21 and spec §5.6 promise. For 14 days after `event.deleted_at`, `GET /events/{eventId}`, `GET /events/{eventId}/media` and `POST /events/{eventId}/media/images` answer the event's active Guests and its Admin as they answer for a live event, with the event marked deleted. A Photographer keeps getting 404 `not_found`, and so does every other event endpoint, every write included. From day 15 all of them answer 404. S-31a builds this with the delete it depends on, and the serving endpoint's change gets the human read that check always gets (D-68). S-28 builds download for events that are not deleted.
+- A multi-select save holds at most 50 photos, the serving endpoint's batch (D-148). At 50 the app says "You can save up to 50 at a time."
+- Routine calls:
+  - Select sits in Home's header for a Guest and the Admin whenever the grid shows, and a long-press on a tile also starts selection. Spec §2.5.2's "post-event" header download is this button.
+  - Share sends one photo, from the single photo view, because `expo-sharing` shares one file.
+  - S-30's My Media viewer gets no Download.
+  - A save signs its photos when it starts and never reuses a URL a screen cached, because a regeneration deletes the object an older URL names (arch §3). A file R2 refuses is signed again once.
+  - Nothing is queued. Offline, the buttons say there is no connection. A partial save reports how many it saved, with Try Again for the rest. A killed app keeps what it saved and resumes nothing.
+  - The downloaded file goes to the cache folder and is deleted after the gallery save or the share.
+**Why.** S-28's read-back found spec §4.21 and spec §5.6 keeping download open after deletion, while D-118 and D-148 answer a deleted event 404 on every endpoint a download needs, and the delete itself is S-31a's, which comes after S-28. Spec §2.5.2 named a "post-event" header without saying when post-event begins. No doc capped a selection.
+**Rejected.** Ending attendees' access at deletion and keeping the rows 14 days for recovery by hand, which costs less and breaks spec §4.21's promise. Building the window in S-28, which has no delete to test it against. No selection cap, signing in chunks of 50.
+**Cost.** S-31a changes `get_my_event`, `list_album` and the serving endpoint's lookup in `apps/api/src/services/media-images.ts`, the most sensitive authorization check, with negative tests for day 15, for a Photographer and for each write. The Event shell needs a deleted-event state. Saving more than 50 photos takes more than one pass.
+**Reopen if.** S-31a finds the window costs more than the slice can carry. Then the cheaper rule under Rejected comes back.
 
 ## Open items that are not decisions yet
 

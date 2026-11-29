@@ -218,12 +218,12 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-28 | Download and Share: multi-select, save to gallery, the share sheet, through the image-serving endpoint with no separate path (D-57) | §4.15, §4.13, §4.10, §2.5.6 | C | S-21, S-22 |
+| S-28 | Download and Share: multi-select, save to gallery, the share sheet, through the image-serving endpoint with no separate path (D-57) | §4.15, §4.13, §4.10, §2.5.6, D-184 | C | S-21, S-22 |
 | S-29 | Account Settings with its groups, theme, Event Preferences from the avatar, the **per-event Do Not Publish activation flow**, and the migration that drops `subject.dnp_activated_at` now that S-21 has put the column on `membership`. Reference photo management is S-20's | §4.19, §2.5.9, §2.5.11, D-35, D-56, D-87, D-129, D-132, D-140, arch:membership, arch:subject, D-141, D-143, D-144, D-146, D-183 | B | S-01, S-06, S-20, S-25 |
 | S-30 | My Media viewer for every photo, Delete for every photo of the account, and Move to Local Only for queued, draft and published photos, reusing S-09's storage and backup exclusions and S-22's `DELETE /media/{mediaId}` | §4.12, §2.5.3, D-34, D-130, D-145, D-153, D-160 | C | S-09, S-22, S-22a |
 | S-31 | The §2.5.8 screens no earlier slice builds (Access Removed, Consent re-gate, Supabase unavailable), consent screens, the Manage live status card, the album open/close **toggle** with its confirm dialog and the Realtime event that flips the banner, and switching on pre-flight's album-open check | §2.5.8, §4.18, §4.9, §2.5.2, §2.1.4 Phase D, arch §1, D-82, arch:event, arch:consent, arch §4.1, arch §4.3, D-146, D-161 | B | S-08, S-13, S-12, S-07a, S-11 |
 | S-27 | Push notifications, two channels only, deep links | §4.16, §2.5.10, arch:push_token, arch:profile, D-142 | C | S-07, S-31 |
-| S-31a | Delete and archive event from Event Settings' Danger Zone, with the Album Lifecycle push each sends | §4.3, §4.21, §4.16, §2.5.7 | C | S-27, S-07a |
+| S-31a | Delete and archive event from Event Settings' Danger Zone, with the Album Lifecycle push each sends | §4.3, §4.21, §4.16, §2.5.7, §5.6, D-184, D-118, D-148 | C | S-27, S-07a |
 
 **S-31 writes the `event` SELECT policy** for the Realtime event that flips the album banner, the same way S-13 wrote the one on `media` (arch §1). A human reads it before it merges.
 
@@ -245,7 +245,9 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 
 **S-31 adds the album state to the event response** when it switches the album check on, and moves `waiting_album` photos back to queued through the release S-11 exports once it shows the album open (D-146). It also draws the Album Closed banner on Home, which S-13 leaves out (D-148), and the album-closed row in My Media's status banner, because a Photographer never sees Home (D-161).
 
-**S-28 has to settle download from a deleted event.** Spec §4.21 and spec §5.6 keep download available for 14 days after the Admin deletes an event, while every event endpoint answers a deleted event 404 `not_found` (hb §5.3, D-118), the image-serving endpoint included (D-148). S-28's read-back proposes the rule.
+**S-28 builds download for events that are not deleted.** Multi-select saves at most 50 photos, and Share sends one (D-184).
+
+**S-31a keeps a deleted event readable for 14 days.** Its active Guests and Admin still get `GET /events/{eventId}`, the album list and the image-serving endpoint, with the event marked deleted, so they can save photos. A Photographer, every write and every other event endpoint get 404, and from day 15 so does everything (D-184). The serving endpoint's change is a human-read surface.
 
 **S-27 writes `membership.last_viewed_at`** when someone opens an event, because the "new since last visit" dot reads it (arch:membership) and no earlier slice writes it (D-118).
 
