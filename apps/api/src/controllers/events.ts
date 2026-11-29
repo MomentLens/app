@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 
 import {
+  ActivateDoNotPublishResponse,
   AlbumStatusResponse,
   CreateCoverUploadResponse,
   CreateEventRequest,
@@ -20,6 +21,7 @@ import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
 import { authenticatedUser } from '../middleware/auth';
 import { parseInput, PathId } from '../middleware/body';
 import {
+  activateDoNotPublish,
   createEvent,
   getAlbumStatus,
   getEvent,
@@ -135,5 +137,15 @@ export function setAlbumController(events: EventStore) {
     const request = parseInput(SetAlbumRequest, req.body);
     const result = await setAlbumOpen(events, id, eventId, request);
     res.set('Cache-Control', 'no-store').json(SetAlbumResponse.parse(result));
+  };
+}
+
+// POST /events/{eventId}/do-not-publish (spec §4.11, D-183).
+export function activateDoNotPublishController(events: EventStore) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const { id } = authenticatedUser(req);
+    const eventId = parseInput(PathId, req.params.eventId);
+    const result = await activateDoNotPublish(events, id, eventId);
+    res.set('Cache-Control', 'no-store').json(ActivateDoNotPublishResponse.parse(result));
   };
 }

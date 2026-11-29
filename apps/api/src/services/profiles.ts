@@ -9,6 +9,8 @@ import type {
   CreateAvatarUploadResponse,
   ProfileResponse,
   SetAvatarResponse,
+  UpdateProfileRequest,
+  UpdateProfileResponse,
 } from '@momentlens/shared-types';
 
 import { isForeignKeyViolation } from '../db/sql';
@@ -21,37 +23,69 @@ import type { AvatarOwner } from './avatar';
 
 export interface ProfileRecord extends AvatarOwner {
   fullName: string;
+  notifyApproval: boolean;
+  notifyAlbum: boolean;
 }
 
-// Reads one user's profile and whether their subject has Do Not Publish active. Null when the
-// user has no profile row.
+// Reads one user's profile. Null when the user has no profile row.
 export type FindProfile = (userId: string) => Promise<ProfileRecord | null>;
+
+// Updates one user's notification toggles on public.profile. Null when the user has no profile row.
+export type UpdateProfile = (
+  userId: string,
+  patch: UpdateProfileRequest,
+) => Promise<UpdateProfileResponse | null>;
 
 // The rows as selected below. Parsed rather than cast, so a renamed column fails here loudly
 // instead of reaching a response as undefined.
-const ProfileRow = z.object({ full_name: z.string(), avatar_key: z.string().nullable() });
-const SubjectRow = z.object({ dnp_activated_at: z.string().nullable() });
+const ProfileRow = z.object({
+  full_name: z.string(),
+  avatar_key: z.string().nullable(),
+  notify_approval: z.boolean(),
+  notify_album: z.boolean(),
+});
 
 export function createFindProfile(sql: Sql): FindProfile {
   return async (userId) => {
-    // Two indexed reads by primary key and unique key. profile and subject each reference
-    // auth.users, not each other (D-109), so no foreign key joins them.
-    const [profile, subject] = await Promise.all([
-      sql`select full_name, avatar_key from public.profile where user_id = ${userId}`,
-      sql`select dnp_activated_at from public.subject where user_id = ${userId}`,
-    ]);
-    const [profileRow] = profile;
+    const [profileRow] = await sql`
+      select full_name, avatar_key, notify_approval, notify_album
+      from public.profile
+      where user_id = ${userId}`;
     if (profileRow === undefined) {
       return null;
     }
     const row = ProfileRow.parse(profileRow);
-    const [subjectRow] = subject;
     return {
       userId,
       fullName: row.full_name,
       avatarKey: row.avatar_key,
-      // Set once and never cleared (D-31). A user with no subject has never had Do Not Publish.
-      dnpActive: subjectRow !== undefined && SubjectRow.parse(subjectRow).dnp_activated_at !== null,
+      // ProfileResponse is always the caller's own profile, never event-scoped (D-129, D-183).
+      dnpActive: false,
+      notifyApproval: row.notify_approval,
+      notifyAlbum: row.notify_album,
+    };
+  };
+}
+
+const NotifyRow = z.object({ notify_approval: z.boolean(), notify_album: z.boolean() });
+
+export function createUpdateProfile(sql: Sql): UpdateProfile {
+  return async (userId, patch) => {
+    const rows = await sql`
+      update public.profile
+      set
+        notify_approval = coalesce(${patch.notifyApproval ?? null}, notify_approval),
+        notify_album = coalesce(${patch.notifyAlbum ?? null}, notify_album)
+      where user_id = ${userId}
+      returning notify_approval, notify_album`;
+    const [row] = rows;
+    if (row === undefined) {
+      return null;
+    }
+    const parsed = NotifyRow.parse(row);
+    return {
+      notifyApproval: parsed.notify_approval,
+      notifyAlbum: parsed.notify_album,
     };
   };
 }
@@ -126,10 +160,23 @@ export async function getOwnProfile(
     fullName: record.fullName,
     avatar: await presignAvatar(record, userId, presignGet),
     consentRequired: !accepted,
-    // S-29's api build reads profile.notify_approval and profile.notify_album here.
-    notifyApproval: true,
-    notifyAlbum: true,
+    notifyApproval: record.notifyApproval,
+    notifyAlbum: record.notifyAlbum,
   };
+}
+
+// PATCH /profiles/me. Updates the caller's notification toggles on profile (spec §4.19, D-105,
+// D-140, D-183).
+export async function updateOwnProfile(
+  updateProfile: UpdateProfile,
+  userId: string,
+  request: UpdateProfileRequest,
+): Promise<UpdateProfileResponse> {
+  const updated = await updateProfile(userId, request);
+  if (updated === null) {
+    throw new ApiError('no_session', 'No profile for this account');
+  }
+  return updated;
 }
 
 // POST /profiles/me/consent (D-161). The contract has already refused any version but the current

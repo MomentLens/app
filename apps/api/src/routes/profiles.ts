@@ -5,6 +5,7 @@ import { jsonBody } from '../middleware/body';
 
 export interface ProfileHandlers {
   getMine: RequestHandler;
+  updateMine: RequestHandler;
   acceptConsent: RequestHandler;
   createAvatarUpload: RequestHandler;
   setAvatar: RequestHandler;
@@ -16,6 +17,7 @@ export interface ProfileHandlers {
 export function profilesRouter(auth: RequestHandler, handlers: ProfileHandlers): Router {
   const router = Router();
   router.get('/profiles/me', auth, handlers.getMine);
+  router.patch('/profiles/me', auth, jsonBody, handlers.updateMine);
   router.post('/profiles/me/consent', auth, jsonBody, handlers.acceptConsent);
   router.post('/profiles/me/avatar-upload', auth, handlers.createAvatarUpload);
   router.put('/profiles/me/avatar', auth, jsonBody, handlers.setAvatar);
