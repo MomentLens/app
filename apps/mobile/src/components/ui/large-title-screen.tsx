@@ -24,6 +24,8 @@ export function LargeTitleScreen({
   title,
   subtitle,
   back,
+  leading,
+  compact = false,
   actions = [],
   trailing,
   refreshControl,
@@ -79,12 +81,19 @@ export function LargeTitleScreen({
     <View className="flex-1 bg-background">
       <Animated.View style={[{ paddingTop: insets.top, zIndex: 1 }, barStyle]}>
         <View className="h-16 flex-row items-center gap-1 px-1">
-          {back ? (
+          {leading ? (
+            <BarIconButton
+              glyph={leading.glyph ?? GLYPH.back}
+              label={leading.label}
+              onPress={leading.onPress}
+              disabled={leading.disabled}
+            />
+          ) : back ? (
             <BarIconButton glyph={GLYPH.back} label={back.label} onPress={back.onPress} />
           ) : (
             <View className="w-3" />
           )}
-          <Animated.View style={[{ flex: 1 }, smallTitleStyle]}>
+          <Animated.View style={compact ? { flex: 1 } : [{ flex: 1 }, smallTitleStyle]}>
             <Text numberOfLines={1} className="font-h2 text-h2 text-textPrimary">
               {title}
             </Text>
@@ -113,7 +122,7 @@ export function LargeTitleScreen({
             scrollEventThrottle: 16,
             contentContainerStyle: { paddingBottom: bottomInset + 24 },
           },
-          header: largeTitle,
+          header: compact ? null : largeTitle,
         })
       ) : (
         <Animated.ScrollView
@@ -121,7 +130,7 @@ export function LargeTitleScreen({
           scrollEventThrottle={16}
           refreshControl={refreshControl}
           contentContainerStyle={{ paddingBottom: bottomInset + 24 }}>
-          {largeTitle}
+          {compact ? null : largeTitle}
           <View className={contentClassName}>{children}</View>
         </Animated.ScrollView>
       )}

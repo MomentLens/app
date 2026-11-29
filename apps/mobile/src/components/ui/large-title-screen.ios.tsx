@@ -25,6 +25,8 @@ export function LargeTitleScreen({
   title,
   subtitle,
   back,
+  leading,
+  compact = false,
   actions = [],
   trailing,
   refreshControl,
@@ -45,7 +47,7 @@ export function LargeTitleScreen({
   const options: NativeStackNavigationOptions = {
     headerShown: true,
     title,
-    headerLargeTitleEnabled: true,
+    headerLargeTitleEnabled: !compact,
     headerTransparent: true,
     headerShadowVisible: false,
     headerLargeTitleShadowVisible: false,
@@ -53,17 +55,19 @@ export function LargeTitleScreen({
     headerTitleStyle: { color: text },
     headerTintColor: text,
     contentStyle: { backgroundColor: background },
-    unstable_headerLeftItems: back
-      ? () => [
-          {
-            type: 'button',
-            label: back.label,
-            accessibilityLabel: back.label,
-            icon: { type: 'sfSymbol', name: 'chevron.backward' },
-            onPress: back.onPress,
-          },
-        ]
-      : undefined,
+    unstable_headerLeftItems: leading
+      ? () => [barItem(leading)]
+      : back
+        ? () => [
+            {
+              type: 'button',
+              label: back.label,
+              accessibilityLabel: back.label,
+              icon: { type: 'sfSymbol', name: 'chevron.backward' },
+              onPress: back.onPress,
+            },
+          ]
+        : undefined,
     unstable_headerRightItems: right.length > 0 ? () => right : undefined,
   };
 
