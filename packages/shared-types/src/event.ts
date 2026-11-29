@@ -240,6 +240,36 @@ export const JoinRequest = z.object({
 export type JoinRequest = z.infer<typeof JoinRequest>;
 
 /**
+ * One event in GET /events: its summary and the two timestamps the card's "new since last visit"
+ * dot compares (spec §2.5.10, D-126, D-186).
+ *
+ * `lastViewedAt` is the caller's `membership.last_viewed_at`, null until the caller first opens
+ * the event. `latestActivityAt` is the newest published photo in the event that is not deleted,
+ * counting only the caller's own uploads for a Photographer, and for the Admin the later of that
+ * and the newest pending request. It is null when there is neither. The card shows the dot when
+ * `latestActivityAt` is later than `lastViewedAt`, or when `lastViewedAt` is null and
+ * `latestActivityAt` is not.
+ */
+export const EventListItem = EventSummary.extend({
+  lastViewedAt: Timestamp.nullable(),
+  latestActivityAt: Timestamp.nullable(),
+});
+export type EventListItem = z.infer<typeof EventListItem>;
+
+/**
+ * POST /events/{eventId}/viewed, with no body, for an active member of the event. The app sends
+ * it when the Event shell opens and when the app returns to the foreground inside it (D-186). It
+ * sets `last_viewed_at` to the later of its stored value and `now()`, so a late request never
+ * moves it back, and answers 200 with the stored value. An archived event is allowed. A deleted or
+ * unknown event is 404 `not_found`, and a caller whose membership is not `active` is 403
+ * `not_member`.
+ */
+export const MarkEventViewedResponse = z.object({
+  lastViewedAt: Timestamp,
+});
+export type MarkEventViewedResponse = z.infer<typeof MarkEventViewedResponse>;
+
+/**
  * GET /events.
  *
  * - `events` holds every event where the caller's membership is `active` (D-110). A deleted event
@@ -252,7 +282,7 @@ export type JoinRequest = z.infer<typeof JoinRequest>;
  * - A blocked or removed membership lists nothing in either.
  */
 export const ListEventsResponse = z.object({
-  events: z.array(EventSummary),
+  events: z.array(EventListItem),
   joinRequests: z.array(JoinRequest),
 });
 export type ListEventsResponse = z.infer<typeof ListEventsResponse>;
