@@ -23,7 +23,14 @@ import type { FakeAuth, TestKey } from '../support/fake-auth';
 
 // Answers every user with a profile, so the response says which user requireAuth attached.
 const echoProfile: FindProfile = (userId) =>
-  Promise.resolve({ userId, fullName: 'Test User', avatarKey: null, dnpActive: false });
+  Promise.resolve({
+    userId,
+    fullName: 'Test User',
+    avatarKey: null,
+    dnpActive: false,
+    notifyApproval: true,
+    notifyAlbum: true,
+  });
 
 function startAppAgainst(auth: FakeAuth): Promise<RunningApp> {
   // auth-js caches the JWKS in a module-level map keyed by the client's storage key, which every

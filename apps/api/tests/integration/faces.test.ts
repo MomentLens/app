@@ -67,6 +67,7 @@ class FakeEvents implements EventStore {
   updateSettings = () => Promise.reject(new Error('not used here'));
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
+  activateDoNotPublish = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
@@ -203,21 +204,77 @@ for (const [name, path] of endpoints) {
 }
 
 describe('GET /events/:eventId/media/people', () => {
-  it('passes the caller from the session as the viewer and lists people with a null avatar', async () => {
+  it('passes the caller from the session as the viewer and presigns event-scoped avatars', async () => {
+    const guestAvatar = `users/${GUEST}/avatar_${randomUUID()}.jpg`;
+    const adminAvatar = `users/${ADMIN}/avatar_${randomUUID()}.jpg`;
+    const dnpAvatar = `users/${OUTSIDER}/avatar_${randomUUID()}.jpg`;
     faces.people_ = [
-      { userId: GUEST, fullName: 'Ayesha Khan', photoCount: 4 },
-      { userId: ADMIN, fullName: 'Bilal Ahmed', photoCount: 1 },
+      {
+        userId: GUEST,
+        fullName: 'Ayesha Khan',
+        photoCount: 4,
+        avatarKey: guestAvatar,
+        dnpActive: true,
+      },
+      {
+        userId: ADMIN,
+        fullName: 'Bilal Ahmed',
+        photoCount: 2,
+        avatarKey: adminAvatar,
+        dnpActive: false,
+      },
+      {
+        userId: OUTSIDER,
+        fullName: 'DNP Hidden',
+        photoCount: 1,
+        avatarKey: dnpAvatar,
+        dnpActive: true,
+      },
     ];
     const res = await get(`/events/${eventId}/media/people`, 'token-guest');
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(ListPeopleResponse.parse(await res.json())).toEqual({
       people: [
-        { userId: GUEST, fullName: 'Ayesha Khan', photoCount: 4, avatar: null },
-        { userId: ADMIN, fullName: 'Bilal Ahmed', photoCount: 1, avatar: null },
+        {
+          userId: GUEST,
+          fullName: 'Ayesha Khan',
+          photoCount: 4,
+          avatar: { url: expect.any(String), cacheKey: guestAvatar },
+        },
+        {
+          userId: ADMIN,
+          fullName: 'Bilal Ahmed',
+          photoCount: 2,
+          avatar: { url: expect.any(String), cacheKey: adminAvatar },
+        },
+        {
+          userId: OUTSIDER,
+          fullName: 'DNP Hidden',
+          photoCount: 1,
+          avatar: null,
+        },
       ],
     });
     expect(faces.calls).toEqual([{ fn: 'people', eventId, viewerId: GUEST }]);
+  });
+
+  it('hides a DNP subject avatar from the Admin too', async () => {
+    const guestAvatar = `users/${GUEST}/avatar_${randomUUID()}.jpg`;
+    faces.people_ = [
+      {
+        userId: GUEST,
+        fullName: 'Ayesha Khan',
+        photoCount: 4,
+        avatarKey: guestAvatar,
+        dnpActive: true,
+      },
+    ];
+    const res = await get(`/events/${eventId}/media/people`, 'token-admin');
+    expect(res.status).toBe(200);
+    expect(ListPeopleResponse.parse(await res.json())).toEqual({
+      people: [{ userId: GUEST, fullName: 'Ayesha Khan', photoCount: 4, avatar: null }],
+    });
   });
 
   it('answers the Admin with an empty list when nobody is matched', async () => {

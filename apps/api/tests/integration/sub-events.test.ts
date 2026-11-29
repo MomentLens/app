@@ -86,6 +86,7 @@ class FakeEvents implements EventStore {
   updateSettings = () => Promise.reject(new Error('not used here'));
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
+  activateDoNotPublish = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
