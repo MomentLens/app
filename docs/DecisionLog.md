@@ -1196,6 +1196,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Amended (see D-143).** Until S-29 supplies event-scoped avatar privacy, S-06 returns no attendee avatar. S-29 replaces that staging rule with this event-scoped rule through the shared presigner.
 **Amended (see D-144).** Reject keeps the row as `removed`, so it keeps the flag too. S-29 makes Cancel Request retain the row with status set to `removed` instead of deleting it.
 **Amended (see D-141).** The accepted reference that turns Do Not Publish on in an event is one the person added to that event, and matching there uses only that event's references.
+**Amended (see D-183).** S-21 added `membership.dnp_activated_at` (D-174), and S-29 drops `subject.dnp_activated_at`. S-29 upgrades the four avatar-bearing event list endpoints (`attendees`, `join-requests`, `uploaders`, `people`); the photo uploader line (`MediaItem`) shows name only.
 
 ### D-130: Only the uploader or the Admin deletes a photo, and nobody restores it
 **Amended (see D-179).** `DELETE /media/{mediaId}` answers 200 with `{ mediaId, deletedAt }` for either authorized deleter (uploader or Admin) when `deleted_at` is already set without enqueueing a second `media_delete`, treats an unfinished row as 404 for the Admin while letting its uploader soft-delete it, and stays allowed while the album is closed or the event is archived.
@@ -1313,6 +1314,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Spec §4.19's Upload, Appearance and Storage groups, which mix device settings in among account ones by name only.
 **Cost.** None beyond the layout.
 **Reopen if.** A setting that follows the account joins "On This Phone".
+**Amended (see D-183).** Storage under "On This Phone" shows cache vs. Local Only and upload queue files and omits binary app size. Change Password re-verifies the current password first, and About & Legal reuses `CONSENT_SECTIONS`.
 
 ### D-141: Reference photos belong to one event, and Find My Photos searches one event
 **Decision.** Amends D-56, D-84, D-87, D-91, D-109 and D-129, and spec §4.2, §4.11.2, §4.11.3, §4.17 and §4.19.
@@ -1361,6 +1363,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Cost.** S-06 adds a version column, two update guards, SQL functions and a conflict code. Admins need connectivity and must refetch after a stale or uncertain result. Attendee avatars stay hidden until S-29. S-07 uses the same access-version machinery for pending actions, and S-29 upgrades attendee avatars.
 **Reopen if.** The Admin needs to review removed or blocked people, or testers need attendee management offline.
 **Amended (see D-144).** S-07's batch actions name their targets in the body, each with its `accessVersion`. Pending Approvals returns `avatar: null` under the same staging until S-29.
+**Amended (see D-183).** S-29 upgrades `GET /events/{eventId}/attendees` (along with `join-requests`, `uploaders`, and `people`) to return event-scoped presigned avatars using `membership.dnp_activated_at` (added in S-21, D-174).
 
 ### D-144: Pending Approvals rulings from S-07's read-back
 **Decision.** Amends D-129, D-139 and D-143, and specifies spec §2.1.3, §2.5.7 and §4.4. Ukasha ruled on the first three on 2026-10-04, at S-07's read-back, and let the routine calls stand.
@@ -1380,6 +1383,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Deleting the row on reject. Bulk block. A partial batch that admits the oldest Guests that fit, as D-142's switch does, because the Admin picked these people by hand. An endpoint that approves every pending request, which admits rows the Admin never loaded. A confirm on reject.
 **Cost.** One migration with four SQL functions. A `removed` row now also means "rejected", so the table cannot tell a rejected requester from a removed member, and nothing reads the difference yet. An Admin whose batch is refused deselects and taps again. S-29 changes Cancel Request.
 **Reopen if.** An Admin needs to see who was rejected, or testers find a batch refused at the cap confusing.
+**Amended (see D-183).** S-29 makes Cancel Request update a `pending` row to `removed` instead of deleting it and return the resulting `membership` (`removed`, `active`, `blocked`, or `null` if no row existed).
 
 ### D-145: My Media rulings from S-10's read-back
 **Amended (see D-160).** Tapping any My Media tile opens S-30's full-screen viewer. Delete covers every photo of the account, an uploaded one through `DELETE /media/{mediaId}`. Move to Local Only covers every photo local Delete covers, and published ones. A `deleted` status for a photo in the middle of a move completes the move instead of removing the photo.
@@ -1931,6 +1935,21 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Keeping the worker fail-closed until the photos exist, which blocks those slices. D-104 rejected a provisional number because nobody remembers to replace it; here the open issue, the word "provisional" in arch §6 and this entry are the reminder.
 **Cost.** The values come from typical `buffalo_l` scores, not this project's photos. 0.35 may still miss a subject in low light or profile, leaving that face unblurred with nothing to report it, and may blur and name a relative. 0.50 may split one guest into several Unknowns. No demo or real event runs on them. When calibration changes the match threshold, the dev project's photos are wiped again (D-180), because `reprocess` does not run on a threshold change.
 **Reopen if.** S-26's calibration has not run by the first real event; then that event waits for it.
+
+### D-183: Settings, Event Preferences, and Do Not Publish rulings from S-29's read-back
+**Decision.** Amends D-129, D-140, D-143, D-144, spec §4.19, hb §5.3, and arch:membership. Ukasha approved these recommendations on 2026-11-29, at S-29's read-back.
+- S-29 upgrades all four avatar-bearing event list endpoints (`GET /events/{eventId}/attendees`, `GET /events/{eventId}/join-requests`, `GET /events/{eventId}/uploaders`, `GET /events/{eventId}/people`) to return event-scoped presigned avatars via `presignAvatar` and renders them on mobile. `MediaItem` (the photo uploader line) and `PhotoFace` (the Recognized Faces strip) remain name-only.
+- `GET /profiles/me` adds `notifyApproval` and `notifyAlbum`, and `PATCH /profiles/me` updates either or both (rejecting an empty patch).
+- `GET /events/{eventId}` adds `dnpActivatedAt` (nullable timestamp). `POST /events/{eventId}/do-not-publish` calls `activate_dnp` in one transaction (`200 { dnpActivatedAt }`): idempotent on repeat without enqueuing a second `reprocess`, permitted on archived events, `404 not_found` on soft-deleted events, `403 not_member` for non-active members.
+- Two 409 error codes join hb §5.3 and `packages/shared-types/src/errors.ts`: `no_accepted_reference` (activating Do Not Publish without an accepted reference in that event) and `last_accepted_reference` (deleting the last accepted reference in an event where Do Not Publish is active). Both `activate_dnp` and `delete_face_reference` lock `event FOR SHARE` and then the caller's `membership` row `FOR UPDATE` so concurrent calls cannot leave Do Not Publish active with zero accepted references (root invariant 8).
+- Cancel Request (`DELETE /events/{eventId}/join-request`) updates a `pending` row to `removed` instead of deleting it, preserving `dnp_activated_at` and advancing `access_version`, and returns the resulting `membership` (`removed`, `active`, `blocked`, or `null` if no row existed).
+- Storage in Account Settings (`spec §4.19`) shows Image Cache (`Paths.cache`) and Local Only & Upload Queue files (`Paths.document/upload-queue`) plus Clear Image Cache, omitting installed binary App Size (which would require a new native module and rebuild).
+- Change Password verifies the current password with `supabase.auth.signInWithPassword` before calling `supabase.auth.updateUser({ password })` (minimum 8 characters, D-109). Delete My Account is a static screen explaining manual deletion (including events the user administers, arch:membership) with a copyable and `mailto:` contact (`support@momentlens.me`).
+- Account Settings uses D-140's "Album Opens and Closes" label in place of "Album Lifecycle" (`spec §4.19`). About & Legal reuses `CONSENT_SECTIONS` from `apps/mobile/src/features/consent/text.ts`, displays app version and build number from `expo-constants`, and includes a concise static Open Source Licenses screen.
+**Why.** S-29's read-back found `subject.dnp_activated_at` ownership stale after D-174, Cancel Request's contract still describing deletion, four `until S-29` avatar endpoints rather than two, missing 409 error codes in hb §5.3, a label mismatch on the album notification channel, and binary app size requiring an unapproved native dependency.
+**Rejected.** Leaving `uploaders` and `people` returning `avatar: null` after S-29. Adding a native module solely to read app binary size. Letting `activate_dnp` and `delete_face_reference` run without a shared `membership` lock. Allowing password change on an unlocked shared phone without re-verifying the current password.
+**Cost.** One small SQL migration (dropping `subject.dnp_activated_at`, adding `activate_dnp`, adding the guard to `delete_face_reference`, and updating `get_my_event` and the four list RPCs), two new API endpoints, and two new 409 codes. App binary size is omitted from Storage breakdown.
+**Reopen if.** Testers expect binary app size in Storage, or `MediaItem` adds an uploader avatar later.
 
 ## Open items that are not decisions yet
 

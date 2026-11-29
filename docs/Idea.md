@@ -807,11 +807,11 @@ These are safety rails against a runaway event, not a monetization mechanism. 15
 ### 4.19 Settings & preferences
 - **Account:** update profile photo, request account deletion (contacts support; no automated workflow yet), change password, log out.
 - **Appearance:** theme (Light / Dark / System Default).
-- **Notifications:** push toggles for **Approval Alerts** and **Album Lifecycle**, stored with the profile so the server checks them before sending (D-105). These are the only two channels that exist (§4.16); earlier versions of this document listed four toggles for two features.
+- **Notifications:** push toggles for **Approval Alerts** and **Album Opens and Closes**, stored with the profile so the server checks them before sending (D-105, D-140). These are the only two channels that exist (§4.16); earlier versions of this document listed four toggles for two features.
 - **Upload:** "Upload over Mobile Data" toggle (default on, D-146); default Viewfinder mode (start Public vs. start Local Only). Both live on the phone, since only the phone acts on them (D-105). S-09 reads MMKV store `device-preferences`, key `cameraStartsIn`, whose values are `public` and `local_only`, with Public as the default. Changing the mode during a camera session does not rewrite the starting preference; S-29's Camera Starts In control writes it (D-153).
 - **Privacy:** none here. Reference photos and Do Not Publish are set per event in Event Preferences (§2.5.11, D-129, D-141).
 - **Grouping** (D-140): the account row; Notifications; "On This Phone", holding Upload over Mobile Data, Camera Starts In, Appearance and Storage, with a footer saying they stay on this phone (D-105); Account, holding Change Password, About and Legal and Delete My Account; then Log Out.
-- **Storage:** clear local image cache; storage usage breakdown (app size vs. cache vs. Local Only files).
+- **Storage:** clear local image cache; storage usage breakdown (cache vs. Local Only and upload queue files, D-183).
 - **About & Legal:** Terms of Service, Privacy Policy, Open Source Licenses, app version and build number.
 
 ---
