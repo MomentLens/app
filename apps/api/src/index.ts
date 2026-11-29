@@ -17,7 +17,12 @@ import { createJoinRequestStore } from './services/join-requests';
 import { createMediaStore } from './services/media';
 import { createMediaImagesStore } from './services/media-images';
 import { createPhotoFlagStore } from './services/photo-flags';
-import { createConsentStore, createFindProfile, createSetAvatar } from './services/profiles';
+import {
+  createConsentStore,
+  createFindProfile,
+  createSetAvatar,
+  createUpdateProfile,
+} from './services/profiles';
 import { createReferenceStore } from './services/references';
 import { createReviewQueueStore } from './services/review-queue';
 import { createSubEventStore } from './services/sub-events';
@@ -68,6 +73,7 @@ createApp({
   checkDatabase: createDatabaseCheck(sql, logger),
   verifyToken: createTokenVerifier(authClient),
   findProfile: createFindProfile(sql),
+  updateProfile: createUpdateProfile(sql),
   setAvatar: createSetAvatar(sql),
   consent: createConsentStore(sql),
   events: createEventStore(sql),

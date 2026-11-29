@@ -58,8 +58,8 @@ export interface InviteStore {
   resolve(lookup: InviteLookup, userId: string | null): Promise<InvitePreviewRecord | null>;
   // One join_event call, with maxGuests as the cap on active Guests.
   join(userId: string, lookup: InviteLookup, maxGuests: number): Promise<JoinResult>;
-  // Deletes the user's row in this event only while it is pending, then returns the row the user
-  // holds there, if any.
+  // Marks the user's pending row as removed, keeping dnp_activated_at and advancing
+  // access_version, then returns the row the user holds there, if any (D-183).
   cancelJoinRequest(eventId: string, userId: string): Promise<Membership | null>;
 }
 
@@ -174,11 +174,13 @@ export function createInviteStore(sql: Sql): InviteStore {
     },
 
     async cancelJoinRequest(eventId, userId) {
-      // The status filter is the race guard. A delete that meets a row an approve is updating
-      // waits for it, then checks the filter again against the approved row and deletes nothing
-      // (arch:membership). The read after it reports whatever the caller holds now.
+      // The status filter is the race guard. An update that meets a row an approve is updating
+      // waits for it, then checks the filter again against the approved row and writes nothing
+      // (arch:membership). Retaining the row preserves membership.dnp_activated_at across
+      // cancel/rejoin (D-129, D-183). The read after it reports whatever the caller holds now.
       await sql`
-        delete from public.membership
+        update public.membership
+        set status = 'removed'
         where event_id = ${eventId} and user_id = ${userId} and status = 'pending'`;
       const [left] = await sql`
         select role, status from public.membership where event_id = ${eventId} and user_id = ${userId}`;

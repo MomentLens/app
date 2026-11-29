@@ -46,7 +46,8 @@ export type AddReferenceOutcome =
   'not_found' | 'not_member' | 'taken' | 'repeat' | 'too_many' | 'added';
 
 export type RemoveReferenceResult =
-  { outcome: 'not_found' | 'not_member' } | { outcome: 'removed'; photoKey: string };
+  | { outcome: 'not_found' | 'not_member' | 'last_accepted_reference' }
+  | { outcome: 'removed'; photoKey: string };
 
 export interface ReferenceStore {
   // The caller's references in this event, of every status, by created_at, then id.
@@ -82,7 +83,7 @@ const AddRow = z.object({
 });
 
 const RemoveRow = z.object({
-  outcome: z.enum(['not_found', 'not_member', 'removed']),
+  outcome: z.enum(['not_found', 'not_member', 'last_accepted_reference', 'removed']),
   photo_key: z.string().nullable(),
 });
 
@@ -273,8 +274,9 @@ export async function addReference(
 // DELETE /events/{eventId}/references/{referenceId}. The row goes first, with its embedding, so a
 // failed R2 delete leaves an object nothing points at rather than a row with no photo. The failure
 // is logged and changes nothing about the answer. delete_face_reference sends reprocess when the
-// deleted reference was accepted, so the faces it matched are matched again (D-178). Until S-29
-// the last accepted reference is not refused (D-172).
+// deleted reference was accepted, so the faces it matched are matched again (D-178), and refuses
+// the last accepted reference while Do Not Publish is active in this event (root invariant 8,
+// D-172, D-183).
 export async function removeReference(
   deps: ReferenceDeps,
   userId: string,
@@ -288,6 +290,11 @@ export async function removeReference(
       throw new ApiError('not_found', NOT_FOUND);
     case 'not_member':
       throw new ApiError('not_member', 'Not an active member of this event');
+    case 'last_accepted_reference':
+      throw new ApiError(
+        'last_accepted_reference',
+        'Cannot delete your last accepted reference photo while Do Not Publish is active in this event',
+      );
     case 'removed':
       break;
   }

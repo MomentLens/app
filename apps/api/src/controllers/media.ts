@@ -18,6 +18,7 @@ import {
   PreflightUploadResponse,
 } from '@momentlens/shared-types';
 
+import type { PresignGet } from '../lib/r2';
 import { authenticatedUser } from '../middleware/auth';
 import { parseInput, PathId } from '../middleware/body';
 import { listAlbum, listUploaders } from '../services/album';
@@ -88,21 +89,25 @@ export function listAlbumController(events: EventStore, album: AlbumStore) {
 }
 
 // GET /events/{eventId}/media/uploaders
-export function listUploadersController(events: EventStore, album: AlbumStore) {
+export function listUploadersController(
+  events: EventStore,
+  album: AlbumStore,
+  presignGet: PresignGet,
+) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const answer = await listUploaders(events, album, eventId, id);
+    const answer = await listUploaders(events, album, eventId, id, presignGet);
     res.set('Cache-Control', 'no-store').json(ListUploadersResponse.parse(answer));
   };
 }
 
 // GET /events/{eventId}/media/people. The viewer is the session's user; the query is not read.
-export function listPeopleController(events: EventStore, faces: FaceStore) {
+export function listPeopleController(events: EventStore, faces: FaceStore, presignGet: PresignGet) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const answer = await listPeople(events, faces, eventId, id);
+    const answer = await listPeople(events, faces, eventId, id, presignGet);
     res.set('Cache-Control', 'no-store').json(ListPeopleResponse.parse(answer));
   };
 }

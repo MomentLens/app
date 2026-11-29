@@ -11,6 +11,7 @@ import {
   MAX_SUB_EVENTS,
 } from '@momentlens/shared-types';
 import type {
+  ActivateDoNotPublishResponse,
   AlbumStatusResponse,
   CreateCoverUploadResponse,
   CreateEventRequest,
@@ -74,6 +75,7 @@ export interface MemberAccess extends EventAccess {
 export interface CallerEvent extends EventAccess {
   event: EventRecord | null;
   verification: NonNullable<GetEventResponse['verification']> | null;
+  dnpActivatedAt: string | null;
 }
 
 // The Event Settings form as event_settings reads it, before its cover is presigned (D-142).
@@ -94,6 +96,11 @@ export type AlbumStatusRecord = AlbumStatusResponse;
 // an event soft-deleted after the service's check, and then nothing was written.
 export type UpdateSettingsResult =
   { outcome: 'updated'; admitted: number; settings: SettingsRecord } | { outcome: 'not_found' };
+
+// What activate_dnp did (supabase/migrations/20261129111119_dnp_activation_and_avatars.sql).
+export type ActivateDnpResult =
+  | { outcome: 'not_found' | 'not_member' | 'no_accepted_reference' }
+  | { outcome: 'activated' | 'already_active'; dnpActivatedAt: string };
 
 // Every read and write of event, venue, sub_event and membership that S-02 makes, S-03's list of
 // join requests, S-07a's settings and S-31's album state. It checks nothing about who asks; the
@@ -123,6 +130,8 @@ export interface EventStore {
   // Sets album_open and returns the state it set. Null when the event does not exist or is
   // soft-deleted, and then nothing was written.
   setAlbum(eventId: string, open: boolean): Promise<boolean | null>;
+  // Activates Do Not Publish for the caller in this event in one transaction (D-183).
+  activateDoNotPublish(eventId: string, userId: string): Promise<ActivateDnpResult>;
 }
 
 // Postgres prints a timestamptz with microseconds and +00:00. The contract wants toISOString's
@@ -193,6 +202,21 @@ const VerificationRow = z
     everySubEvent: row.every_sub_event,
     subEventIds: row.verified_sub_event_ids,
   }));
+
+const DnpRow = z.object({
+  dnp_activated_at: z.string().transform(toTimestamp).nullable(),
+});
+
+const ActivateDnpRow = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.enum(['activated', 'already_active']),
+    dnp_activated_at: z.string().transform(toTimestamp),
+  }),
+  z.object({
+    outcome: z.enum(['not_found', 'not_member', 'no_accepted_reference']),
+    dnp_activated_at: z.null(),
+  }),
+]);
 
 // event_settings' object. Parsed rather than cast, so a renamed key fails here. So does a null in
 // pending_photographers, a Photographer with no profile, rather than drop them from the confirm.
@@ -356,6 +380,7 @@ export function createEventStore(sql: Sql): EventStore {
         membership,
         event: shown ? toRecord(EventRow.parse(row)) : null,
         verification: shown ? VerificationRow.parse(row) : null,
+        dnpActivatedAt: shown ? DnpRow.parse(row).dnp_activated_at : null,
       };
     },
 
@@ -453,6 +478,19 @@ export function createEventStore(sql: Sql): EventStore {
       }
       return row;
     },
+
+    async activateDoNotPublish(eventId, userId) {
+      const rows = await sql`
+        select * from public.activate_dnp(p_event_id => ${eventId}, p_user_id => ${userId})`;
+      const [row, ...rest] = z.array(ActivateDnpRow).parse(rows);
+      if (row === undefined || rest.length > 0) {
+        throw new Error(`activate_dnp returned ${rest.length + (row ? 1 : 0)} rows, expected 1`);
+      }
+      if (row.outcome === 'activated' || row.outcome === 'already_active') {
+        return { outcome: row.outcome, dnpActivatedAt: row.dnp_activated_at };
+      }
+      return { outcome: row.outcome };
+    },
   };
 }
 
@@ -545,7 +583,11 @@ export async function getEvent(
   if (found.event === null || found.verification === null) {
     throw new Error('The event store found an active member but no event or verification state');
   }
-  return { event: await toSummary(found.event, presignGet), verification: found.verification };
+  return {
+    event: await toSummary(found.event, presignGet),
+    verification: found.verification,
+    dnpActivatedAt: found.dnpActivatedAt,
+  };
 }
 
 // The check an endpoint on one event makes before anything else: the event exists and is not
@@ -716,4 +758,28 @@ export async function setAlbumOpen(
     throw new ApiError('not_found', 'No such event');
   }
   return { albumOpen };
+}
+
+// POST /events/{eventId}/do-not-publish, for any active member with at least one accepted
+// reference in this event (spec §4.11, D-56, D-87, D-129, D-183).
+export async function activateDoNotPublish(
+  store: EventStore,
+  userId: string,
+  eventId: string,
+): Promise<ActivateDoNotPublishResponse> {
+  const result = await store.activateDoNotPublish(eventId, userId);
+  switch (result.outcome) {
+    case 'not_found':
+      throw new ApiError('not_found', 'No such event');
+    case 'not_member':
+      throw new ApiError('not_member', 'Not an active member of this event');
+    case 'no_accepted_reference':
+      throw new ApiError(
+        'no_accepted_reference',
+        'Upload and wait for at least one accepted reference photo in this event first',
+      );
+    case 'activated':
+    case 'already_active':
+      return { dnpActivatedAt: result.dnpActivatedAt };
+  }
 }

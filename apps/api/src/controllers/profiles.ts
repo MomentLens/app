@@ -7,6 +7,8 @@ import {
   ProfileResponse,
   SetAvatarRequest,
   SetAvatarResponse,
+  UpdateProfileRequest,
+  UpdateProfileResponse,
 } from '@momentlens/shared-types';
 
 import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
@@ -18,8 +20,9 @@ import {
   getOwnProfile,
   setOwnAvatar,
   startAvatarUpload,
+  updateOwnProfile,
 } from '../services/profiles';
-import type { ConsentStore, FindProfile, SetAvatar } from '../services/profiles';
+import type { ConsentStore, FindProfile, SetAvatar, UpdateProfile } from '../services/profiles';
 
 // GET /profiles/me. The user comes from the verified token and nothing else, so no request can
 // name another user's profile (D-109).
@@ -43,6 +46,16 @@ export function getMyProfileController(
     // Parsed before sending, so a stored row the contract rejects is a 500, not a bad body. The
     // avatar URL is signed for this caller, so no cache may keep the response.
     res.set('Cache-Control', 'no-store').json(ProfileResponse.parse(profile));
+  };
+}
+
+// PATCH /profiles/me. The user comes from the verified token only (D-109, D-183).
+export function updateMyProfileController(updateProfile: UpdateProfile) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const { id } = authenticatedUser(req);
+    const request = parseInput(UpdateProfileRequest, req.body);
+    const updated = await updateOwnProfile(updateProfile, id, request);
+    res.set('Cache-Control', 'no-store').json(UpdateProfileResponse.parse(updated));
   };
 }
 

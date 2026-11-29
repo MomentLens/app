@@ -15,7 +15,9 @@ import type {
 } from '@momentlens/shared-types';
 
 import type { Sql } from '../db/sql';
+import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
+import { presignAvatar } from './avatar';
 import { MAX_ACTIVE_GUESTS, requireAdmin, toTimestamp } from './events';
 import type { EventStore } from './events';
 
@@ -65,6 +67,8 @@ export interface AttendeeRecord {
   role: MembershipRole;
   requestedAt: string;
   version: string;
+  avatarKey: string | null;
+  dnpActive: boolean;
   verification: VerificationState;
 }
 export interface AttendeePage {
@@ -118,6 +122,8 @@ const MemberRow = z.object({
 const AttendeeRow = MemberRow.omit({ status: true }).extend({
   full_name: FullName,
   requested_at: z.string().transform(toTimestamp),
+  avatar_key: z.string().nullable(),
+  dnp_active: z.boolean(),
   every_sub_event: z.boolean(),
   verified_sub_event_ids: VerificationState.shape.subEventIds,
 });
@@ -178,6 +184,8 @@ export function createAttendeeStore(sql: Sql): AttendeeStore {
           role: member.role,
           requestedAt: member.requested_at,
           version: member.access_version,
+          avatarKey: member.avatar_key,
+          dnpActive: member.dnp_active,
           verification: {
             everySubEvent: member.every_sub_event,
             subEventIds: member.verified_sub_event_ids,
@@ -263,6 +271,7 @@ export async function listAttendees(
   eventId: string,
   actorId: string,
   request: ListAttendeesRequest,
+  presignGet: PresignGet,
 ): Promise<ListAttendeesResponse> {
   const search = request.search ?? '';
   const role = request.role ?? null;
@@ -290,15 +299,21 @@ export async function listAttendees(
   const shown = result.rows.slice(0, 50);
   const last = shown.at(-1);
   return {
-    attendees: shown.map((row) => ({
-      userId: row.userId,
-      fullName: row.fullName,
-      role: row.role,
-      requestedAt: row.requestedAt,
-      accessVersion: accessVersion(row.id, row.version),
-      avatar: null,
-      verification: row.verification,
-    })),
+    attendees: await Promise.all(
+      shown.map(async (row) => ({
+        userId: row.userId,
+        fullName: row.fullName,
+        role: row.role,
+        requestedAt: row.requestedAt,
+        accessVersion: accessVersion(row.id, row.version),
+        avatar: await presignAvatar(
+          { userId: row.userId, avatarKey: row.avatarKey, dnpActive: row.dnpActive },
+          actorId,
+          presignGet,
+        ),
+        verification: row.verification,
+      })),
+    ),
     nextCursor:
       result.rows.length > 50 && last !== undefined
         ? encode({
