@@ -187,6 +187,38 @@ describe('moving a published photo to Local Only', () => {
     expect(row()).toMatchObject({ state: 'published', mediaId: MEDIA, photoPath: null });
     expect([...files]).toEqual(['A/item-1/thumb.webp']);
   });
+  it('reports the move done when Realtime finishes it before the DELETE answers', async () => {
+    const item = await published();
+    remove.mockImplementationOnce(async () => {
+      // The delete event for this DELETE lands first and completes the move.
+      await store.finishMove('A', 'item-1');
+    });
+    expect(await movePublished(deps, item)).toBe('moved');
+    expect(row()).toMatchObject({ state: 'local_only', photoPath: 'A/item-1/moved.jpg' });
+  });
+  it('completes the move and keeps the copy when the DELETE answers 404', async () => {
+    const item = await published();
+    remove.mockRejectedValueOnce(new ApiError('gone', 404, 'not_found'));
+    expect(await movePublished(deps, item)).toBe('moved');
+    expect(row()).toMatchObject({ state: 'local_only', photoPath: 'A/item-1/moved.jpg' });
+    expect([...files].sort()).toEqual(['A/item-1/moved.jpg', 'A/item-1/thumb.webp']);
+  });
+  it('answers busy, and sends nothing more, while a move of the same photo runs', async () => {
+    const item = await published();
+    let release!: () => void;
+    remove.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const first = movePublished(deps, item);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await movePublished(deps, item)).toBe('busy');
+    release();
+    expect(await first).toBe('moved');
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
   it('keeps the move for later when the account changes before the DELETE', async () => {
     const item = await published();
     remove.mockRejectedValueOnce(new AccountChangedError());

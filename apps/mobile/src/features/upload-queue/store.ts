@@ -410,6 +410,17 @@ export class QueueStore {
       return true;
     });
   }
+  // One photo's state, or null when the row is gone. A move whose own write changed nothing reads
+  // it to tell a move another path finished from one that never happened.
+  async stateOf(userId: string, id: string): Promise<QueueState | null> {
+    await this.initialize();
+    const [row] = await this.db.getAllAsync<Pick<StoredItem, 'state'>>(
+      'SELECT state FROM queue_item WHERE userId = ? AND id = ?',
+      userId,
+      id,
+    );
+    return row?.state ?? null;
+  }
   // Moves a kill or a lost answer left between the download and the DELETE, for the launch's resume.
   async movesInProgress(userId: string): Promise<QueueItem[]> {
     await this.initialize();
