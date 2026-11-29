@@ -2349,3 +2349,98 @@ describe('Blur region endpoints (S-19)', () => {
     ).rejects.toMatchObject({ status: 409, code: 'duplicate' });
   });
 });
+
+describe('Settings & Do Not Publish endpoints (S-29)', () => {
+  const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const eventId = '11111111-1111-4111-8111-111111111111';
+
+  function signInAs(userId = owner) {
+    mockAuth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'token', user: { id: userId } } } as SessionResult['data'],
+      error: null,
+    });
+  }
+
+  it('updateMyProfile sends PATCH /profiles/me for the owning account', async () => {
+    signInAs();
+    const fetched = answers(200, { notifyApproval: false, notifyAlbum: true });
+    globalThis.fetch = fetched;
+    const api = loadApi(BASE_URL);
+    await expect(api.updateMyProfile(owner, { notifyApproval: false })).resolves.toEqual({
+      notifyApproval: false,
+      notifyAlbum: true,
+    });
+    expect(fetched.mock.calls[0]?.[0]).toBe('https://api.example.test/profiles/me');
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('PATCH');
+    expect(JSON.parse(fetched.mock.calls[0]?.[1]?.body as string)).toEqual({
+      notifyApproval: false,
+    });
+  });
+
+  it('updateMyProfile refuses another account before sending', async () => {
+    signInAs(other);
+    const fetched = answers(200, { notifyApproval: false, notifyAlbum: true });
+    globalThis.fetch = fetched;
+    const api = loadApi(BASE_URL);
+    await expect(api.updateMyProfile(owner, { notifyAlbum: false })).rejects.toBeInstanceOf(
+      api.AccountChangedError,
+    );
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it.each<[number, string]>([
+    [400, 'invalid_request'],
+    [401, 'no_session'],
+  ])('updateMyProfile preserves %i %s', async (status, code) => {
+    signInAs();
+    mockAuth.refreshSession.mockResolvedValue({
+      data: { session: { access_token: 'token-2', user: { id: owner } } } as SessionResult['data'],
+      error: null,
+    });
+    globalThis.fetch = answers(status, { error: { code, message: 'refused' } });
+    await expect(
+      loadApi(BASE_URL).updateMyProfile(owner, { notifyApproval: true }),
+    ).rejects.toMatchObject({ status, code });
+  });
+
+  it('activateDoNotPublish sends bodyless POST /events/{eventId}/do-not-publish', async () => {
+    signInAs();
+    const dnpActivatedAt = '2026-11-29T12:00:00.000Z';
+    const fetched = answers(200, { dnpActivatedAt });
+    globalThis.fetch = fetched;
+    const api = loadApi(BASE_URL);
+    await expect(api.activateDoNotPublish(owner, eventId)).resolves.toEqual({ dnpActivatedAt });
+    expect(fetched.mock.calls[0]?.[0]).toBe(
+      `https://api.example.test/events/${eventId}/do-not-publish`,
+    );
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect(fetched.mock.calls[0]?.[1]?.body).toBeUndefined();
+  });
+
+  it('activateDoNotPublish refuses another account before sending', async () => {
+    signInAs(other);
+    const fetched = answers(200, { dnpActivatedAt: '2026-11-29T12:00:00.000Z' });
+    globalThis.fetch = fetched;
+    const api = loadApi(BASE_URL);
+    await expect(api.activateDoNotPublish(owner, eventId)).rejects.toBeInstanceOf(
+      api.AccountChangedError,
+    );
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it.each<[number, string]>([
+    [409, 'no_accepted_reference'],
+    [403, 'not_member'],
+    [404, 'not_found'],
+  ])('activateDoNotPublish preserves %i %s without retry', async (status, code) => {
+    signInAs();
+    const fetched = answers(status, { error: { code, message: 'refused' } });
+    globalThis.fetch = fetched;
+    await expect(loadApi(BASE_URL).activateDoNotPublish(owner, eventId)).rejects.toMatchObject({
+      status,
+      code,
+    });
+    expect(fetched).toHaveBeenCalledTimes(1);
+  });
+});
