@@ -1,9 +1,18 @@
 import { currentSubEvent, type SubEvent } from '@momentlens/shared-types';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Platform,
+  RefreshControl,
+  Text,
+  ToastAndroid,
+  View,
+} from 'react-native';
 
 import { GLYPH } from '@/components/ui/glyph';
+import type { BarAction } from '@/components/ui/large-title-screen.types';
 import { useEventId } from '@/features/event-shell/event-id';
 import { EventTabScreen } from '@/features/event-shell/event-tab-screen';
 import { tabHref } from '@/features/event-shell/tabs';
@@ -23,11 +32,15 @@ import { MoreSubEventsSheet } from '@/features/album/more-sub-events-sheet';
 import { isPreEvent as beforeFirstStart, nextCountdownChange } from '@/features/album/pre-event';
 import { PreEventView } from '@/features/album/pre-event-view';
 import { buildAlbumListItems } from '@/features/album/sections';
+import { SELECTION_BAR_CLEARANCE, SelectionBar } from '@/features/album/selection-bar';
+import { useSelection } from '@/features/album/selection-store';
 import { SubEventChips } from '@/features/album/sub-event-chips';
 import { peopleParams, useEventFilters, type PeopleFilter } from '@/features/album/filter-store';
 import { UploaderSheet } from '@/features/album/uploader-sheet';
 import { useAlbum, usePeople, useUploaders } from '@/features/album/use-album';
 import { useThumbnailMap } from '@/features/album/use-album-images';
+import { SAVE_LIMIT, SAVE_LIMIT_MESSAGE, canSaveShare } from '@/features/download/model';
+import { useSavePhotos } from '@/features/download/use-download';
 import { photoRouteParams } from '@/features/photo-viewer/model';
 import { nextStatusChange } from '@/features/schedule/schedule';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
@@ -36,6 +49,7 @@ import { byPlatform } from '@/lib/copy';
 import { queryClient } from '@/lib/query-client';
 
 const EMPTY_SCHEDULE: SubEvent[] = [];
+const IOS = Platform.OS === 'ios';
 
 // Home, a Guest's and the Admin's landing tab: the album and its filters in one screen (spec §2.5.2).
 // A Photographer is redirected to My Media (spec §4.10, D-118).
@@ -190,6 +204,78 @@ function HomeContent({
     if (unknownSubEvent) void refetchSchedule();
   }, [unknownSubEvent, refetchSchedule]);
 
+  // Selection for Save (spec §2.5.2, spec §4.15, D-184). Select in the header or a long-press on
+  // a tile starts it; a Photographer never reaches Home, and the role check covers a role change
+  // that has not redirected yet.
+  const selection = useSelection(eventId);
+  const canSave = event ? canSaveShare(event.role) : false;
+  const selectedSet = useMemo(() => new Set(selection.ids), [selection.ids]);
+  const saving = useSavePhotos(eventId);
+  const {
+    selecting,
+    stop: stopSelecting,
+    keep: keepSelected,
+    toggle: toggleSelected,
+    start: startSelecting,
+  } = selection;
+
+  // A photo that leaves what the grid shows, deleted or filtered out, leaves the selection, so Save
+  // takes only what is on screen (D-148). Only a settled album answers that: while a new filter
+  // loads, there is no data and nothing is dropped.
+  const albumSettled = albumQuery.data !== undefined && !albumQuery.isPlaceholderData;
+  useEffect(() => {
+    if (!selecting || !albumSettled) return;
+    const shown = new Set<string>();
+    for (const item of items) if (item.type === 'media') shown.add(item.media.id);
+    keepSelected(shown);
+  }, [selecting, albumSettled, items, keepSelected]);
+
+  // At the cap the iOS bar says so for as long as it lasts (D-184); Android has no bar, so a refused
+  // tap shows the same words in a toast.
+  const refuseOverLimit = useCallback(() => {
+    if (!IOS) ToastAndroid.show(SAVE_LIMIT_MESSAGE, ToastAndroid.SHORT);
+  }, []);
+
+  const togglePhoto = useCallback(
+    (mediaId: string) => {
+      if (toggleSelected(mediaId) === 'full') refuseOverLimit();
+    },
+    [toggleSelected, refuseOverLimit],
+  );
+  const startWith = useCallback(
+    (mediaId: string) => {
+      if (canSave) startSelecting(mediaId);
+    },
+    [canSave, startSelecting],
+  );
+  const selectAll = () => {
+    const shown = items.flatMap((item) => (item.type === 'media' ? [item.media.id] : []));
+    const missing = shown.filter((id) => !selectedSet.has(id)).length;
+    selection.selectAll(shown);
+    if (selectedSet.size + missing > SAVE_LIMIT) refuseOverLimit();
+  };
+  const saveSelected = async () => {
+    const result = await saving.save(selection.ids);
+    // Lost access: the shell takes over. Done: the gallery has what saved, and any Try Again is
+    // offered by the alert, so the grid goes back to browsing.
+    if (result?.status === 'done' || result?.status === 'lost') stopSelecting();
+  };
+
+  // Android's back button leaves the selection before it leaves the screen (Material 3).
+  useEffect(() => {
+    if (!selecting || IOS) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      stopSelecting();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting, stopSelecting]);
+
+  // A role change to Photographer mid-selection ends it.
+  useEffect(() => {
+    if (selecting && event && !canSave) stopSelecting();
+  }, [selecting, event, canSave, stopSelecting]);
+
   const refresh = async () => {
     if (pulling) return;
     setPulling(true);
@@ -233,19 +319,92 @@ function HomeContent({
     );
   }
 
-  const headerActions = [
-    {
-      key: 'filter',
-      label: 'Filter',
-      glyph: GLYPH.filter,
-      onPress: () => setFilterSheetOpen(true),
-    },
-  ];
+  const filterAction: BarAction = {
+    key: 'filter',
+    label: 'Filter',
+    glyph: GLYPH.filter,
+    onPress: () => setFilterSheetOpen(true),
+  };
+  const busy = saving.progress !== null;
+  const count = selection.count;
+
+  // Browsing: Select, for a Guest and the Admin whenever the grid shows (D-184), then Filter.
+  // Selecting, after design 16: on iOS, Select All leading, the count as the title and Done
+  // trailing, with Save in the floating bar; on Android, a close button, the count, then Select
+  // all and Save in the bar as Material 3's contextual top bar. Share is one photo, from the single
+  // photo view only (D-184), so neither selection offers it.
+  const browseActions: BarAction[] = canSave
+    ? [
+        {
+          key: 'select',
+          label: 'Select',
+          text: 'Select',
+          glyph: GLYPH.select,
+          disabled: !items.some((item) => item.type === 'media'),
+          onPress: () => startSelecting(),
+        },
+        filterAction,
+      ]
+    : [filterAction];
+  const selectActions: BarAction[] = IOS
+    ? [{ key: 'done', label: 'Done', text: 'Done', onPress: stopSelecting, disabled: busy }]
+    : [
+        {
+          key: 'select-all',
+          label: 'Select all',
+          glyph: GLYPH.select,
+          onPress: selectAll,
+          disabled: busy,
+        },
+        {
+          key: 'save',
+          label: 'Save',
+          glyph: GLYPH.save,
+          onPress: () => void saveSelected(),
+          disabled: busy || count === 0,
+        },
+      ];
+  const selectLeading: BarAction = IOS
+    ? {
+        key: 'select-all',
+        label: 'Select All',
+        text: 'Select All',
+        onPress: selectAll,
+        disabled: busy,
+      }
+    : { key: 'cancel', label: 'Cancel selection', glyph: GLYPH.close, onPress: stopSelecting };
+  const selectTitle = busy
+    ? `Saving ${saving.progress?.done ?? 0} of ${saving.progress?.total ?? count}`
+    : IOS
+      ? count === 0
+        ? 'Select Items'
+        : `${count} Selected`
+      : `${count} selected`;
 
   return (
     <>
       <EventTabScreen
-        actions={headerActions}
+        actions={selecting ? selectActions : browseActions}
+        {...(selecting
+          ? {
+              title: selectTitle,
+              subtitle: null,
+              leading: selectLeading,
+              compact: true,
+              hideAvatar: true,
+            }
+          : {})}
+        bottomInset={selecting && IOS ? SELECTION_BAR_CLEARANCE : undefined}
+        overlay={
+          selecting && IOS ? (
+            <SelectionBar
+              count={count}
+              saving={saving.progress}
+              limitReached={count >= SAVE_LIMIT}
+              onSave={() => void saveSelected()}
+            />
+          ) : undefined
+        }
         renderList={({ scroll, header }) => (
           <AlbumGrid
             scroll={scroll}
@@ -253,6 +412,10 @@ function HomeContent({
             onRefresh={() => void refresh()}
             onImageError={thumbnails.retry}
             onPressPhoto={openPhoto}
+            selecting={selecting}
+            selected={selectedSet}
+            onTogglePhoto={togglePhoto}
+            onLongPressPhoto={startWith}
             items={items}
             images={thumbnails.images}
             stickyIndices={stickyIndices}
@@ -265,18 +428,24 @@ function HomeContent({
             header={
               <View>
                 {header}
-                {/* Subtitle with live status and count */}
-                <View className="flex-row items-center gap-1.5 px-5 pb-1 android:px-4">
-                  {liveSubEvent ? (
-                    <View accessibilityLabel="Live" className="h-2 w-2 rounded-full bg-danger" />
-                  ) : null}
-                  <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
-                    {subtitle}
-                  </Text>
-                </View>
-
-                {/* The album-state banner, under the status (spec §2.5.2, D-161) */}
-                {event ? <AlbumBanner eventId={eventId} role={event.role} /> : null}
+                {/* Subtitle with live status and count, and the album-state banner under it
+                    (spec §2.5.2, D-161). A selection hides both, as design 16 draws it. */}
+                {selecting ? null : (
+                  <>
+                    <View className="flex-row items-center gap-1.5 px-5 pb-1 android:px-4">
+                      {liveSubEvent ? (
+                        <View
+                          accessibilityLabel="Live"
+                          className="h-2 w-2 rounded-full bg-danger"
+                        />
+                      ) : null}
+                      <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
+                        {subtitle}
+                      </Text>
+                    </View>
+                    {event ? <AlbumBanner eventId={eventId} role={event.role} /> : null}
+                  </>
+                )}
 
                 {/* Sub-event chips row */}
                 <SubEventChips

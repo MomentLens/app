@@ -49,6 +49,10 @@ it('forwards native scroll and refresh props and places the top content in a ful
     onRefresh,
     onImageError: jest.fn(),
     onPressPhoto: jest.fn(),
+    selecting: false,
+    selected: new Set<string>(),
+    onTogglePhoto: jest.fn(),
+    onLongPressPhoto: jest.fn(),
   };
   let tree: ReturnType<Renderer['create']>;
   await renderer.act(async () => {
@@ -67,8 +71,10 @@ it('forwards native scroll and refresh props and places the top content in a ful
   await renderer.act(async () => tree.unmount());
 });
 
-it('opens the single photo view on a tap and gives the tile no long press (S-22)', async () => {
+it('opens the single photo view on a tap, and starts a selection on a long press (S-22, D-184)', async () => {
   const onPressPhoto = jest.fn();
+  const onLongPressPhoto = jest.fn();
+  const onTogglePhoto = jest.fn();
   const media = {
     id: 'photo-1',
     subEventId: 'sub-1',
@@ -92,6 +98,10 @@ it('opens the single photo view on a tap and gives the tile no long press (S-22)
     onRefresh: jest.fn(),
     onImageError: jest.fn(),
     onPressPhoto,
+    selecting: true,
+    selected: new Set<string>(['photo-1']),
+    onTogglePhoto,
+    onLongPressPhoto,
   };
   let tree: ReturnType<Renderer['create']>;
   await renderer.act(async () => {
@@ -104,7 +114,11 @@ it('opens the single photo view on a tap and gives the tile no long press (S-22)
   });
   expect(mockTileProps?.mediaId).toBe('photo-1');
   expect(mockTileProps?.onPress).toBe(onPressPhoto);
-  expect(mockTileProps).not.toHaveProperty('onLongPress');
+  expect(mockTileProps?.onLongPress).toBe(onLongPressPhoto);
+  expect(mockTileProps?.onToggle).toBe(onTogglePhoto);
+  // The tile's tick comes from the selection the grid is given.
+  expect(mockTileProps?.selecting).toBe(true);
+  expect(mockTileProps?.selected).toBe(true);
   await renderer.act(async () => row.unmount());
   await renderer.act(async () => tree.unmount());
 });
