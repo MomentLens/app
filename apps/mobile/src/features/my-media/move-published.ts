@@ -26,7 +26,9 @@ export interface MoveDeps {
 // iOS exclusion failed. `refused`: the server said no, and the photo stays published. `failed`: no
 // answer before the download, and nothing changed. `pending`: the file is held and the DELETE had no
 // answer, so the next launch finishes the move. `gone`: the photo is no longer published here.
-export type MoveResult = 'moved' | 'account' | 'backup' | 'refused' | 'failed' | 'pending' | 'gone';
+// `busy`: a move of this photo is already running.
+export type MoveResult =
+  'moved' | 'account' | 'backup' | 'refused' | 'failed' | 'pending' | 'gone' | 'busy';
 export type DeleteResult = 'deleted' | 'account' | 'refused' | 'failed';
 
 // A move or a resume in flight, so My Media's tap and the launch's resume never run one twice.
@@ -43,7 +45,7 @@ export async function movePublished(deps: MoveDeps, item: QueueItem): Promise<Mo
   const { userId, id, mediaId } = item;
   if (deps.currentUser() !== userId) return 'account';
   if (mediaId === null || item.state !== 'published') return 'gone';
-  if (inFlight.has(id)) return 'failed';
+  if (inFlight.has(id)) return 'busy';
   inFlight.add(id);
   try {
     try {
@@ -105,6 +107,8 @@ async function holdServedFile(
 
 // The DELETE of a move whose file is held. A repeat answers 200 with the first deletedAt, so a
 // resend after a lost answer is safe, and so is one after the Admin deleted it meanwhile (D-179).
+// A 404 means the server no longer has the photo, as when its event was deleted, so the move
+// completes and the person keeps the copy they asked for, as Delete reads the same answer.
 async function settleDelete(
   deps: MoveDeps,
   userId: string,
@@ -116,11 +120,17 @@ async function settleDelete(
     await deps.remove(mediaId, userId);
   } catch (error) {
     if (error instanceof AccountChangedError) return 'account';
-    if (!refusedOn(error)) return 'pending';
-    await store.abandonMove(userId, id);
-    return 'refused';
+    const gone = error instanceof ApiError && error.status === 404;
+    if (!gone) {
+      if (!refusedOn(error)) return 'pending';
+      await store.abandonMove(userId, id);
+      return 'refused';
+    }
   }
-  return (await store.finishMove(userId, id)) ? 'moved' : 'gone';
+  if (await store.finishMove(userId, id)) return 'moved';
+  // A Realtime delete or a status read for this DELETE can land before its answer and finish the
+  // move first.
+  return (await store.stateOf(userId, id)) === 'local_only' ? 'moved' : 'gone';
 }
 
 // The launch's resume of moves a kill or a lost answer left between the download and the DELETE.
