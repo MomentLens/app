@@ -92,6 +92,8 @@ export function photoFilters(params: Partial<Record<string, string>>): AlbumFilt
 // --- The action bar -------------------------------------------------------------------------
 
 export interface ViewerActions {
+  save: boolean;
+  share: boolean;
   blur: boolean;
   flag: boolean;
   delete: boolean;
@@ -100,11 +102,16 @@ export interface ViewerActions {
 // Who sees which action (spec §2.5.6, D-130, D-179). Blur a region: any Guest and the Admin.
 // Flag: a Guest, on a photo somebody else took; on their own photo Delete takes its place, as
 // the design shows (Ukasha, S-22 mobile build). Delete: the uploader and the Admin. A Photographer
-// never opens this view (D-118), and gets nothing if one does.
+// never opens this view (D-118), and gets nothing if one does. Save and Share: a Guest and the
+// Admin, on every photo (spec §4.15, D-184).
 export function viewerActions(role: MembershipRole, isOwnPhoto: boolean): ViewerActions {
-  if (role === 'admin') return { blur: true, flag: false, delete: true };
-  if (role === 'guest') return { blur: true, flag: !isOwnPhoto, delete: isOwnPhoto };
-  return { blur: false, flag: false, delete: false };
+  if (role === 'admin') {
+    return { save: true, share: true, blur: true, flag: false, delete: true };
+  }
+  if (role === 'guest') {
+    return { save: true, share: true, blur: true, flag: !isOwnPhoto, delete: isOwnPhoto };
+  }
+  return { save: false, share: false, blur: false, flag: false, delete: false };
 }
 
 // --- Blur info (ⓘ) -------------------------------------------------------------------------

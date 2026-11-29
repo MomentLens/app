@@ -25,7 +25,13 @@ import {
 } from './model';
 
 const EMPTY_SCHEDULE: SubEvent[] = [];
-const NO_ACTIONS: ViewerActions = { blur: false, flag: false, delete: false };
+const NO_ACTIONS: ViewerActions = {
+  save: false,
+  share: false,
+  blur: false,
+  flag: false,
+  delete: false,
+};
 
 export function mediaDetailQueryKey(mediaId: string, variantVersion: number) {
   return ['media-detail', mediaId, variantVersion] as const;

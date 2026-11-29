@@ -18,6 +18,7 @@ import { GlassButton } from '@/components/ui/glass-button';
 import { GLYPH, Glyph, type GlyphName } from '@/components/ui/glyph';
 import type { AlbumFilters } from '@/features/album/use-album';
 import { cachedThumbnail } from '@/features/album/use-album-images';
+import { useSavePhotos, useSharePhoto } from '@/features/download/use-download';
 import { tabHref } from '@/features/event-shell/tabs';
 import { lostAccess, useEvent } from '@/features/event-shell/use-event';
 import { formatDay, formatTime } from '@/features/events/format';
@@ -38,7 +39,8 @@ const DELETE_DETAIL = 'It’s removed from the album for everyone and can’t be
 // over what Home's grid shows under the same filters, with the photo's sub-event, capture time and
 // uploader, the self-visible marker, the blur notice behind ⓘ, the Recognized Faces strip (D-176),
 // and Blur a region, Flag and Delete. A tap shows or hides everything but the marker, which stays
-// (D-26). Download and Share are S-28's and are not drawn yet (D-179).
+// (D-26). Save and Share sign the photo again when pressed and never reuse the URL this view
+// shows, because a regeneration deletes the object an older URL names (arch §3, D-184).
 export function PhotoViewerScreen({
   eventId,
   mediaId,
@@ -54,6 +56,8 @@ export function PhotoViewerScreen({
   const eventQuery = useEvent(eventId);
   const viewer = usePhotoViewer(eventId, mediaId, filters);
   const { current, detail, actions } = viewer;
+  const saving = useSavePhotos(eventId);
+  const sharing = useSharePhoto(eventId);
 
   const [chrome, setChrome] = useState(true);
   const [noticeFor, setNoticeFor] = useState<string | null>(null);
@@ -274,6 +278,22 @@ export function PhotoViewerScreen({
               with no face to name, so it adds no gap there either. */}
           <FacesStrip eventId={eventId} mediaId={current.id} />
           <ActionBar>
+            {actions.save ? (
+              <Action
+                label="Save"
+                glyph={GLYPH.save}
+                disabled={saving.progress !== null}
+                onPress={() => void saving.save([current.id])}
+              />
+            ) : null}
+            {actions.share ? (
+              <Action
+                label="Share"
+                glyph={GLYPH.share}
+                disabled={sharing.sharing}
+                onPress={() => void sharing.share(current.id)}
+              />
+            ) : null}
             {actions.blur ? <Action label="Blur" glyph={GLYPH.blur} onPress={openBlur} /> : null}
             {actions.flag ? (
               <Action
