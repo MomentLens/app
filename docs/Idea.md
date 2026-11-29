@@ -318,7 +318,7 @@ The bottom tab bar is not one static set of tabs. It swaps between a **Global sh
 
 There is no Scan tab. Scan Venue QR opens from My Media, only while a sub-event is In Progress and the person is not checked in for it (§2.5.3, D-131).
 
-The Events tab sorts an event by its span, from its first sub-event's start to its last sub-event's end (D-88). Upcoming is before the span starts, Active, shown as "Happening now", is inside it, gaps between sub-events included, and Past is after it. An archived event is Past. The list holds every event where the user's membership is active, and no soft-deleted event (D-110). Each pending join request shows as a row at the top of the list that opens Pending Approval, and a "Join" action in the bar opens Manual Join Entry (D-115, D-126).
+The Events tab sorts an event by its span, from its first sub-event's start to its last sub-event's end (D-88). Upcoming is before the span starts, Active, shown as "Happening now", is inside it, gaps between sub-events included, and Past is after it. An archived event is Past. The list holds every event where the user's membership is active. A soft-deleted event stays on it for 14 days, under Past and marked deleted, and then leaves (D-110, D-185). Each pending join request shows as a row at the top of the list that opens Pending Approval, and a "Join" action in the bar opens Manual Join Entry (D-115, D-126).
 
 **Event shell**, tabs by role:
 

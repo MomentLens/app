@@ -364,7 +364,7 @@ Android starts a `dataSync` foreground service with `startService` while the app
 | Pre-flight 422 `event_full` | stays in My Media with "This event is full" | never; the person can delete it |
 | Pre-flight 422 `too_many_unfinished` | stays in My Media, stopped | never; the person can delete it (D-122) |
 | Pre-flight 409 `sub_event_missing` | stays in My Media, stopped | never; the person can delete it (D-122) |
-| Pre-flight or completion 403 `not_member`, or 404: not an active member, or the event is deleted | stays in My Media, stopped | a fresh `GET /events/{eventId}` answers 200 and the photo's backoff has ended. A photo stopped after both files were sent retries completion, and any other goes back through pre-flight (D-146) |
+| Pre-flight or completion 403 `not_member`, or 404: not an active member, or the event is deleted | stays in My Media, stopped | a fresh `GET /events/{eventId}` answers 200 for an event that is not deleted and the photo's backoff has ended (D-185). A photo stopped after both files were sent retries completion, and any other goes back through pre-flight (D-146) |
 | Completion 403 `not_uploader` | stays in My Media, stopped. The queue sent another account's photo, an app bug (spec §4.1) | never; the person can delete it |
 | Completion 200 `completed` | uploaded; spinner until `processed_at` is set, then the check | never |
 | Completion 409 `upload_missing` | queued, at step `preflight` | the next pre-flight resumes the row with fresh URLs, then both PUTs and completion. The queue keeps no URLs, and they expire after 15 minutes (D-146) |
