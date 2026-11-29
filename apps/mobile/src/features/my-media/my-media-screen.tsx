@@ -298,6 +298,7 @@ function MediaContent({ eventId }: { eventId: string }) {
           pending:
             'The photo is saved on this phone. MomentLens removes it from the album once it can reach the server.',
           gone: 'This photo changed before it could move. Pull to refresh and try again.',
+          busy: 'This photo is already moving to this phone.',
         };
         setProblem(message[result]);
       })
