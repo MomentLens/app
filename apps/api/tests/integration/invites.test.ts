@@ -207,8 +207,7 @@ class FakeInvites implements InviteStore {
     const member = event?.members.get(userId);
     if (event === undefined || member === undefined) return Promise.resolve(null);
     if (member.status === 'pending') {
-      event.members.delete(userId);
-      return Promise.resolve(null);
+      member.status = 'removed';
     }
     return Promise.resolve({ role: member.role, status: member.status });
   }
@@ -629,17 +628,19 @@ describe('DELETE /events/{eventId}/join-request', () => {
     expect(member(event.id, A)?.status).toBe('pending');
   });
 
-  it("deletes the caller's own pending request and answers a null membership", async () => {
+  it("retains the caller's row as removed and answers the removed membership", async () => {
     const { event } = store.seed({ [B]: ['admin', 'active'], [A]: ['guest', 'pending'] });
     const response = await send('DELETE', `/events/${event.id}/join-request`, 'token-a');
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(CancelJoinRequestResponse.parse(await response.json())).toEqual({ membership: null });
+    expect(CancelJoinRequestResponse.parse(await response.json())).toEqual({
+      membership: { role: 'guest', status: 'removed' },
+    });
     expect(store.cancels).toEqual([{ eventId: event.id, userId: A }]);
-    expect(member(event.id, A)).toBeUndefined();
+    expect(member(event.id, A)?.status).toBe('removed');
   });
 
-  it("deletes only B's request when B cancels, and leaves A's in the same event", async () => {
+  it("sets only B's request to removed when B cancels, and leaves A's in the same event", async () => {
     const { event } = store.seed({
       [randomUUID()]: ['admin', 'active'],
       [A]: ['guest', 'pending'],
@@ -647,9 +648,11 @@ describe('DELETE /events/{eventId}/join-request', () => {
     });
     const response = await send('DELETE', `/events/${event.id}/join-request`, 'token-b');
     expect(response.status).toBe(200);
-    expect(CancelJoinRequestResponse.parse(await response.json())).toEqual({ membership: null });
+    expect(CancelJoinRequestResponse.parse(await response.json())).toEqual({
+      membership: { role: 'photographer', status: 'removed' },
+    });
     expect(store.cancels).toEqual([{ eventId: event.id, userId: B }]);
-    expect(member(event.id, B)).toBeUndefined();
+    expect(member(event.id, B)?.status).toBe('removed');
     expect(member(event.id, A)?.status).toBe('pending');
   });
 
@@ -677,7 +680,7 @@ describe('DELETE /events/{eventId}/join-request', () => {
     const other = store.seed({ [B]: ['admin', 'active'], [A]: ['guest', 'pending'] }).event;
     const response = await send('DELETE', `/events/${other.id}/join-request`, 'token-a');
     expect(response.status).toBe(200);
-    expect(member(other.id, A)).toBeUndefined();
+    expect(member(other.id, A)?.status).toBe('removed');
     expect(member(mine.id, A)?.status).toBe('pending');
   });
 
@@ -691,7 +694,7 @@ describe('DELETE /events/{eventId}/join-request', () => {
     const { event } = store.seed({ [B]: ['admin', 'active'], [A]: ['guest', 'pending'] });
     await send('DELETE', `/events/${event.id.toUpperCase()}/join-request`, 'token-a');
     expect(store.cancels).toEqual([{ eventId: event.id, userId: A }]);
-    expect(member(event.id, A)).toBeUndefined();
+    expect(member(event.id, A)?.status).toBe('removed');
   });
 
   it('answers 400 invalid_request for an event id that is not a uuid', async () => {

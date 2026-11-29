@@ -70,6 +70,7 @@ class FakeEvents implements EventStore {
   updateSettings = () => Promise.reject(new Error('not used here'));
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
+  activateDoNotPublish = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
@@ -488,30 +489,74 @@ describe('GET /events/:eventId/media/uploaders', () => {
     expect(body.error.code).toBe('wrong_role');
   });
 
-  it('returns active uploaders with photo count, leaving off removed uploaders', async () => {
+  it('returns active uploaders with photo count and event-scoped presigned avatars', async () => {
+    const guestAvatar = `users/${GUEST}/avatar_${randomUUID()}.jpg`;
+    const adminAvatar = `users/${ADMIN}/avatar_${randomUUID()}.jpg`;
+    const photoAvatar = `users/${PHOTOGRAPHER}/avatar_${randomUUID()}.jpg`;
     albumStore.uploadersList = [
       {
         userId: GUEST,
         fullName: 'Active Guest',
         role: 'guest',
         photoCount: 5,
+        avatarKey: guestAvatar,
+        dnpActive: true,
+      },
+      {
+        userId: ADMIN,
+        fullName: 'Event Admin',
+        role: 'admin',
+        photoCount: 3,
+        avatarKey: adminAvatar,
+        dnpActive: false,
+      },
+      {
+        userId: PHOTOGRAPHER,
+        fullName: 'Hidden Photographer',
+        role: 'photographer',
+        photoCount: 2,
+        avatarKey: photoAvatar,
+        dnpActive: true,
       },
     ];
 
-    const res = await fetch(`${app.baseUrl}/events/${eventId}/media/uploaders`, {
+    const guestRes = await fetch(`${app.baseUrl}/events/${eventId}/media/uploaders`, {
       headers: { Authorization: 'Bearer token-guest' },
     });
-    expect(res.status).toBe(200);
-    const body = ListUploadersResponse.parse(await res.json());
-    expect(body.uploaders).toEqual([
+    expect(guestRes.status).toBe(200);
+    const guestBody = ListUploadersResponse.parse(await guestRes.json());
+    expect(guestBody.uploaders).toEqual([
       {
         userId: GUEST,
         fullName: 'Active Guest',
         role: 'guest',
         photoCount: 5,
+        avatar: { url: expect.any(String), cacheKey: guestAvatar },
+      },
+      {
+        userId: ADMIN,
+        fullName: 'Event Admin',
+        role: 'admin',
+        photoCount: 3,
+        avatar: { url: expect.any(String), cacheKey: adminAvatar },
+      },
+      {
+        userId: PHOTOGRAPHER,
+        fullName: 'Hidden Photographer',
+        role: 'photographer',
+        photoCount: 2,
         avatar: null,
       },
     ]);
+
+    const adminRes = await fetch(`${app.baseUrl}/events/${eventId}/media/uploaders`, {
+      headers: { Authorization: 'Bearer token-admin' },
+    });
+    expect(adminRes.status).toBe(200);
+    const adminBody = ListUploadersResponse.parse(await adminRes.json());
+    expect(adminBody.uploaders[0]?.avatar).toBeNull();
+    expect(adminBody.uploaders[1]?.avatar?.cacheKey).toBe(adminAvatar);
+    expect(adminBody.uploaders[2]?.avatar).toBeNull();
   });
 });
 

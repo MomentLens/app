@@ -11,6 +11,7 @@ import {
 } from '@momentlens/shared-types';
 import type { MembershipRole, MembershipStatus } from '@momentlens/shared-types';
 
+import type { PresignGet } from '../../src/lib/r2';
 import { accessVersion } from '../../src/services/attendees';
 import type { JoinRequestStore, PendingRecord } from '../../src/services/join-requests';
 import { startApp, testDeps } from '../support/app';
@@ -41,7 +42,7 @@ const ids = new Map(actors.map((actor) => [actor, actor === 'admin' ? ADMIN : ra
 const list = jest.fn<JoinRequestStore['list']>();
 const act = jest.fn<JoinRequestStore['act']>();
 let deleted = false;
-const presignGet = jest.fn(() => Promise.resolve('https://example.com/private'));
+const presignGet = jest.fn<PresignGet>(() => Promise.resolve('https://example.com/private'));
 const findProfile = jest.fn(() => Promise.resolve(null));
 let running: RunningApp;
 
@@ -55,6 +56,8 @@ function pending(index: number, userId = randomUUID()): PendingRecord {
     // request made in the same millisecond.
     requestedAt: `2026-10-04T10:00:00.${index.toString().padStart(6, '0')}Z`,
     version: '1',
+    avatarKey: null,
+    dnpActive: false,
   };
 }
 
@@ -93,6 +96,8 @@ beforeEach(() => {
         role: 'photographer',
         requestedAt: '2026-10-04T10:00:00.123456Z',
         version: '1',
+        avatarKey: null,
+        dnpActive: false,
       },
     ],
   });
@@ -204,6 +209,47 @@ it('lists pending requests with null avatars, the places left, and no avatar rea
   expect(list).toHaveBeenCalledWith(EVENT, ADMIN, null);
   expect(presignGet).not.toHaveBeenCalled();
   expect(findProfile).not.toHaveBeenCalled();
+});
+
+it('presigns non-DNP pending avatars and hides a DNP returning requester avatar from the Admin', async () => {
+  const dnpAvatar = `users/${TARGET}/avatar_${randomUUID()}.jpg`;
+  const openAvatar = `users/${SECOND}/avatar_${randomUUID()}.jpg`;
+  list.mockResolvedValueOnce({
+    outcome: 'listed',
+    activeGuests: 1,
+    rows: [
+      {
+        id: ROW,
+        userId: TARGET,
+        fullName: 'DNP Rejoiner',
+        role: 'guest',
+        requestedAt: '2026-10-04T10:00:00.123456Z',
+        version: '2',
+        avatarKey: dnpAvatar,
+        dnpActive: true,
+      },
+      {
+        id: randomUUID(),
+        userId: SECOND,
+        fullName: 'Open Requester',
+        role: 'guest',
+        requestedAt: '2026-10-04T10:00:00.123457Z',
+        version: '1',
+        avatarKey: openAvatar,
+        dnpActive: false,
+      },
+    ],
+  });
+  const response = await send(listing, 'admin');
+  expect(response.status).toBe(200);
+  const body = ListPendingRequestsResponse.parse(await response.json());
+  expect(body.requests[0]?.avatar).toBeNull();
+  expect(body.requests[1]?.avatar).toEqual({
+    url: 'https://example.com/private',
+    cacheKey: openAvatar,
+  });
+  expect(presignGet).toHaveBeenCalledTimes(1);
+  expect(presignGet).toHaveBeenCalledWith(openAvatar);
 });
 
 it.each([

@@ -9,6 +9,7 @@ import {
 } from '@momentlens/shared-types';
 import type { MembershipRole, MembershipStatus } from '@momentlens/shared-types';
 
+import type { PresignGet } from '../../src/lib/r2';
 import { accessVersion } from '../../src/services/attendees';
 import type { AttendeeStore } from '../../src/services/attendees';
 import { startApp, testDeps } from '../support/app';
@@ -37,7 +38,7 @@ const list = jest.fn<AttendeeStore['list']>();
 const mutate = jest.fn<AttendeeStore['mutate']>();
 const forceVerify = jest.fn<AttendeeStore['forceVerify']>();
 let deleted = false;
-const presignGet = jest.fn(() => Promise.resolve('https://example.com/private'));
+const presignGet = jest.fn<PresignGet>(() => Promise.resolve('https://example.com/private'));
 let running: RunningApp;
 
 beforeAll(async () => {
@@ -73,6 +74,8 @@ beforeEach(() => {
         role: 'guest',
         requestedAt: '2026-10-04T10:00:00.000Z',
         version: '1',
+        avatarKey: null,
+        dnpActive: false,
         verification: { everySubEvent: false, subEventIds: [] },
       },
     ],
@@ -179,6 +182,65 @@ it('returns active attendees with null avatars and no presigning', async () => {
     nextCursor: null,
   });
   expect(presignGet).not.toHaveBeenCalled();
+});
+
+it('presigns non-DNP and own avatars, and hides a DNP subject avatar from the Admin', async () => {
+  const adminAvatar = `users/${ADMIN}/avatar_${randomUUID()}.jpg`;
+  const targetAvatar = `users/${TARGET}/avatar_${randomUUID()}.jpg`;
+  const guestId = randomUUID();
+  const guestAvatar = `users/${guestId}/avatar_${randomUUID()}.jpg`;
+  list.mockResolvedValueOnce({
+    outcome: 'listed',
+    rows: [
+      {
+        id: randomUUID(),
+        userId: ADMIN,
+        fullName: 'Admin Self',
+        role: 'admin',
+        requestedAt: '2026-10-04T10:00:00.000Z',
+        version: '1',
+        avatarKey: adminAvatar,
+        dnpActive: true,
+        verification: { everySubEvent: true, subEventIds: [] },
+      },
+      {
+        id: ROW,
+        userId: TARGET,
+        fullName: 'Ayesha Khan',
+        role: 'guest',
+        requestedAt: '2026-10-04T10:00:00.000Z',
+        version: '1',
+        avatarKey: targetAvatar,
+        dnpActive: true,
+        verification: { everySubEvent: false, subEventIds: [] },
+      },
+      {
+        id: randomUUID(),
+        userId: guestId,
+        fullName: 'Bilal Ahmed',
+        role: 'guest',
+        requestedAt: '2026-10-04T10:00:00.000Z',
+        version: '1',
+        avatarKey: guestAvatar,
+        dnpActive: false,
+        verification: { everySubEvent: false, subEventIds: [] },
+      },
+    ],
+  });
+  const response = await send(actions[0]!, 'admin');
+  expect(response.status).toBe(200);
+  const body = ListAttendeesResponse.parse(await response.json());
+  expect(body.attendees[0]?.avatar).toEqual({
+    url: 'https://example.com/private',
+    cacheKey: adminAvatar,
+  });
+  expect(body.attendees[1]?.avatar).toBeNull();
+  expect(body.attendees[2]?.avatar).toEqual({
+    url: 'https://example.com/private',
+    cacheKey: guestAvatar,
+  });
+  expect(presignGet).toHaveBeenCalledTimes(2);
+  expect(presignGet).not.toHaveBeenCalledWith(targetAvatar);
 });
 
 it.each([
@@ -295,6 +357,8 @@ it('passes trimmed literal search and uses a cursor bound to the event and filte
     role: 'photographer' as const,
     requestedAt: '2026-10-04T10:00:00.000Z',
     version: '1',
+    avatarKey: null,
+    dnpActive: false,
     verification: { everySubEvent: true, subEventIds: [] },
   }));
   list.mockResolvedValueOnce({ outcome: 'listed', rows });
@@ -477,6 +541,8 @@ describe('S-17 attendee coverage and pagination', () => {
       role: 'guest' as const,
       requestedAt: '2026-10-12T10:00:00.000Z',
       version: '1',
+      avatarKey: null,
+      dnpActive: false,
       verification: { everySubEvent: false, subEventIds: [subEventId] },
     }));
 
@@ -537,10 +603,11 @@ describe('S-17 attendee coverage and pagination', () => {
     await refusal(await fetch(`${url()}?subEventId=${subEventId}`, { headers }), 404, 'not_found');
   });
 
-  it('returns only server coverage and omits private avatar and evidence fields', async () => {
+  it('returns only server coverage and omits private avatar (when DNP active) and evidence fields', async () => {
     const record = {
       ...rows(1)[0]!,
       avatarKey: 'private-avatar',
+      dnpActive: true,
       secret: 'private-qr-secret',
       lat: 31.55,
       lng: 74.35,

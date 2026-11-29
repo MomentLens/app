@@ -11,6 +11,7 @@ import {
   ErrorResponse,
   PRIVACY_POLICY_VERSION,
   ProfileResponse,
+  UpdateProfileResponse,
 } from '@momentlens/shared-types';
 
 import type { AppDeps } from '../../src/app';
@@ -33,8 +34,28 @@ const A_AVATAR = `users/${A}/avatar_${randomUUID()}.jpg`;
 
 const profiles = new Map<string, ProfileRecord>([
   // Do Not Publish is active, which hides the avatar from everyone except A.
-  [A, { userId: A, fullName: 'Ayesha Khan', avatarKey: A_AVATAR, dnpActive: true }],
-  [B, { userId: B, fullName: 'Bilal Ahmed', avatarKey: null, dnpActive: false }],
+  [
+    A,
+    {
+      userId: A,
+      fullName: 'Ayesha Khan',
+      avatarKey: A_AVATAR,
+      dnpActive: true,
+      notifyApproval: false,
+      notifyAlbum: true,
+    },
+  ],
+  [
+    B,
+    {
+      userId: B,
+      fullName: 'Bilal Ahmed',
+      avatarKey: null,
+      dnpActive: false,
+      notifyApproval: true,
+      notifyAlbum: true,
+    },
+  ],
 ]);
 
 const tokens = new Map([
@@ -129,6 +150,8 @@ describe('GET /profiles/me', () => {
     expect(body.userId).toBe(A);
     expect(body.fullName).toBe('Ayesha Khan');
     expect(body.avatar?.cacheKey).toBe(A_AVATAR);
+    expect(body.notifyApproval).toBe(false);
+    expect(body.notifyAlbum).toBe(true);
 
     const url = new URL(body.avatar?.url ?? '');
     expect(url.hostname).toBe(`${TEST_R2.bucket}.${TEST_R2.accountId}.r2.cloudflarestorage.com`);
@@ -328,7 +351,14 @@ describe('GET /profiles/me when something breaks', () => {
 
   it('answers 500 rather than send a stored name the contract rejects', async () => {
     const response = await getMeWith((userId) =>
-      Promise.resolve({ userId, fullName: '   ', avatarKey: null, dnpActive: false }),
+      Promise.resolve({
+        userId,
+        fullName: '   ',
+        avatarKey: null,
+        dnpActive: false,
+        notifyApproval: true,
+        notifyAlbum: true,
+      }),
     );
     expect(response.status).toBe(500);
     expect(ErrorResponse.parse(await response.json()).error.code).toBe('internal_error');
@@ -344,5 +374,91 @@ describe('GET /profiles/me when something breaks', () => {
     const text = await response.text();
     expect(ErrorResponse.parse(JSON.parse(text)).error.code).toBe('internal_error');
     expect(text).not.toContain('supabase');
+  });
+});
+
+describe('PATCH /profiles/me', () => {
+  async function patchMe(token?: string, body?: unknown, path = '/profiles/me'): Promise<Response> {
+    return fetch(`${app.baseUrl}${path}`, {
+      method: 'PATCH',
+      headers: {
+        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+
+  it('answers 401 no_session with no token', async () => {
+    const response = await patchMe(undefined, { notifyApproval: false });
+    expect(response.status).toBe(401);
+    expect(ErrorResponse.parse(await response.json()).error.code).toBe('no_session');
+  });
+
+  it.each([
+    ['an empty body', {}],
+    ['no body', undefined],
+    ['an unknown field', { notifyApproval: false, userId: A }],
+    ['a non-boolean value', { notifyAlbum: 'yes' }],
+  ])('answers 400 invalid_request for %s', async (_case, body) => {
+    const response = await patchMe('token-a', body);
+    expect(response.status).toBe(400);
+    expect(ErrorResponse.parse(await response.json()).error.code).toBe('invalid_request');
+  });
+
+  it('updates only the caller row, for one field or both, and ignores query userId', async () => {
+    const state = new Map<string, { notifyApproval: boolean; notifyAlbum: boolean }>([
+      [A, { notifyApproval: false, notifyAlbum: true }],
+      [B, { notifyApproval: true, notifyAlbum: true }],
+    ]);
+    const localApp = await startApp(
+      deps({
+        updateProfile: (userId, patch) => {
+          const row = state.get(userId);
+          if (!row) return Promise.resolve(null);
+          const next = {
+            notifyApproval: patch.notifyApproval ?? row.notifyApproval,
+            notifyAlbum: patch.notifyAlbum ?? row.notifyAlbum,
+          };
+          state.set(userId, next);
+          return Promise.resolve(next);
+        },
+      }),
+    );
+    try {
+      const one = await fetch(`${localApp.baseUrl}/profiles/me?userId=${B}`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer token-a', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notifyAlbum: false }),
+      });
+      expect(one.status).toBe(200);
+      expect(one.headers.get('cache-control')).toBe('no-store');
+      expect(UpdateProfileResponse.parse(await one.json())).toEqual({
+        notifyApproval: false,
+        notifyAlbum: false,
+      });
+      expect(state.get(B)).toEqual({ notifyApproval: true, notifyAlbum: true });
+
+      const both = await fetch(`${localApp.baseUrl}/profiles/me`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer token-a', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notifyApproval: true, notifyAlbum: true }),
+      });
+      expect(both.status).toBe(200);
+      expect(UpdateProfileResponse.parse(await both.json())).toEqual({
+        notifyApproval: true,
+        notifyAlbum: true,
+      });
+
+      const gone = await fetch(`${localApp.baseUrl}/profiles/me`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer token-gone', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notifyApproval: false }),
+      });
+      expect(gone.status).toBe(401);
+      expect(ErrorResponse.parse(await gone.json()).error.code).toBe('no_session');
+    } finally {
+      await localApp.close();
+    }
   });
 });

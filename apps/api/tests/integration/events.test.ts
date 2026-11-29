@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 
 import {
+  ActivateDoNotPublishResponse,
   AlbumStatusResponse,
   CreateCoverUploadResponse,
   CreateEventResponse,
@@ -36,6 +37,7 @@ import type {
 import type { AppDeps } from '../../src/app';
 import type { VerifyToken } from '../../src/middleware/auth';
 import type {
+  ActivateDnpResult,
   AlbumStatusRecord,
   CallerEvent,
   CreateEventResult,
@@ -102,6 +104,8 @@ interface FakeEvent {
   uploadCount: number;
   uploaders: Set<string>;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
+  acceptedReferences: Set<string>;
+  dnpActivatedAt: Map<string, string>;
   checkIns: Map<string, string[]>;
   manualCheckIns: Set<string>;
   // A column the real row has and no response may carry, to check the API drops it.
@@ -124,6 +128,7 @@ class FakeEvents implements EventStore {
     maxGuests: number;
   }[] = [];
   readonly albumWrites: { eventId: string; open: boolean }[] = [];
+  readonly dnpActivations: { eventId: string; userId: string }[] = [];
   failWith: Error | null = null;
   unknownUsers = new Set<string>();
 
@@ -150,6 +155,8 @@ class FakeEvents implements EventStore {
         Object.entries(members).map(([user, [role, status]]) => [user, { role, status }]),
       ),
       qrSecret: 'c2VjcmV0LXNob3VsZC1uZXZlci1sZWF2ZQ',
+      acceptedReferences: new Set(),
+      dnpActivatedAt: new Map(),
       checkIns: new Map(),
       manualCheckIns: new Set(),
       ...extra,
@@ -239,6 +246,7 @@ class FakeEvents implements EventStore {
           ['admin', 'photographer'].includes(event.members.get(userId)?.role ?? ''),
         subEventIds: event.checkIns.get(userId) ?? [],
       },
+      dnpActivatedAt: event.dnpActivatedAt.get(userId) ?? null,
     });
   }
 
@@ -323,6 +331,25 @@ class FakeEvents implements EventStore {
     if (event === undefined || event.deleted) return Promise.resolve(null);
     event.albumOpen = open;
     return Promise.resolve(open);
+  }
+
+  activateDoNotPublish(eventId: string, userId: string): Promise<ActivateDnpResult> {
+    this.dnpActivations.push({ eventId, userId });
+    if (this.failWith) return Promise.reject(this.failWith);
+    const event = this.events.get(eventId.toLowerCase());
+    if (event === undefined || event.deleted) return Promise.resolve({ outcome: 'not_found' });
+    const member = event.members.get(userId);
+    if (member?.status !== 'active') return Promise.resolve({ outcome: 'not_member' });
+    const existing = event.dnpActivatedAt.get(userId);
+    if (existing !== undefined) {
+      return Promise.resolve({ outcome: 'already_active', dnpActivatedAt: existing });
+    }
+    if (!event.acceptedReferences.has(userId)) {
+      return Promise.resolve({ outcome: 'no_accepted_reference' });
+    }
+    const now = '2026-11-29T16:00:00.000Z';
+    event.dnpActivatedAt.set(userId, now);
+    return Promise.resolve({ outcome: 'activated', dnpActivatedAt: now });
   }
 
   private settingsOf(event: FakeEvent): SettingsRecord {
@@ -1095,7 +1122,20 @@ describe('GET /events/{eventId}', () => {
         albumOpen: false,
       },
       verification: { everySubEvent: role !== 'guest', subEventIds: [] },
+      dnpActivatedAt: null,
     });
+  });
+
+  it('returns the caller own dnpActivatedAt timestamp when Do Not Publish is active', async () => {
+    event.dnpActivatedAt.set(G, '2026-11-29T16:00:00.000Z');
+    const guestRes = GetEventResponse.parse(
+      await (await send('GET', `/events/${event.id}`, 'token-guest')).json(),
+    );
+    expect(guestRes.dnpActivatedAt).toBe('2026-11-29T16:00:00.000Z');
+    const adminRes = GetEventResponse.parse(
+      await (await send('GET', `/events/${event.id}`, 'token-a')).json(),
+    );
+    expect(adminRes.dnpActivatedAt).toBeNull();
   });
 
   it('presigns the cover for the caller, cached by its key, never a bucket URL', async () => {
@@ -2092,5 +2132,89 @@ describe('the album endpoints', () => {
         await racing.close();
       }
     });
+  });
+});
+
+describe('POST /events/{eventId}/do-not-publish', () => {
+  let event: FakeEvent;
+
+  beforeEach(() => {
+    store.dnpActivations.length = 0;
+    event = store.seed({
+      [A]: ['admin', 'active'],
+      [G]: ['guest', 'active'],
+      [P]: ['photographer', 'active'],
+      [PENDING]: ['guest', 'pending'],
+      [BLOCKED]: ['guest', 'blocked'],
+      [REMOVED]: ['guest', 'removed'],
+    });
+  });
+
+  it('answers 401 no_session with no token', async () => {
+    const response = await send('POST', `/events/${event.id}/do-not-publish`);
+    expect(response.status).toBe(401);
+    expect(await errorCode(response)).toBe('no_session');
+    expect(store.dnpActivations).toEqual([]);
+  });
+
+  it('answers 400 invalid_request for a non-uuid event id', async () => {
+    const response = await send('POST', '/events/not-a-uuid/do-not-publish', 'token-guest');
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe('invalid_request');
+    expect(store.dnpActivations).toEqual([]);
+  });
+
+  it('answers 404 not_found for an unknown or soft-deleted event', async () => {
+    const unknown = await send('POST', `/events/${randomUUID()}/do-not-publish`, 'token-guest');
+    expect(unknown.status).toBe(404);
+    expect(await errorCode(unknown)).toBe('not_found');
+
+    event.deleted = true;
+    const deleted = await send('POST', `/events/${event.id}/do-not-publish`, 'token-a');
+    expect(deleted.status).toBe(404);
+    expect(await errorCode(deleted)).toBe('not_found');
+  });
+
+  it.each([
+    ['non-member', 'token-b'],
+    ['pending member', 'token-pending'],
+    ['removed member', 'token-removed'],
+    ['blocked member', 'token-blocked'],
+  ])('answers 403 not_member for a %s', async (_who, token) => {
+    const response = await send('POST', `/events/${event.id}/do-not-publish`, token);
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe('not_member');
+  });
+
+  it('answers 409 no_accepted_reference when caller has no accepted reference in this event', async () => {
+    const other = store.seed({ [G]: ['guest', 'active'] });
+    other.acceptedReferences.add(G);
+    const response = await send('POST', `/events/${event.id}/do-not-publish`, 'token-guest');
+    expect(response.status).toBe(409);
+    expect(await errorCode(response)).toBe('no_accepted_reference');
+    expect(event.dnpActivatedAt.has(G)).toBe(false);
+  });
+
+  it('activates Do Not Publish, returns 200 dnpActivatedAt, and is idempotent on repeat', async () => {
+    event.acceptedReferences.add(G);
+    const first = await send('POST', `/events/${event.id}/do-not-publish`, 'token-guest');
+    expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    const firstBody = ActivateDoNotPublishResponse.parse(await first.json());
+    expect(firstBody.dnpActivatedAt).toBe('2026-11-29T16:00:00.000Z');
+
+    const second = await send('POST', `/events/${event.id}/do-not-publish`, 'token-guest');
+    expect(second.status).toBe(200);
+    expect(ActivateDoNotPublishResponse.parse(await second.json())).toEqual(firstBody);
+  });
+
+  it('allows activation on an archived event', async () => {
+    event.archivedAt = '2026-12-20T09:30:00.123Z';
+    event.acceptedReferences.add(P);
+    const response = await send('POST', `/events/${event.id}/do-not-publish`, 'token-photographer');
+    expect(response.status).toBe(200);
+    expect(ActivateDoNotPublishResponse.parse(await response.json()).dnpActivatedAt).toBe(
+      '2026-11-29T16:00:00.000Z',
+    );
   });
 });
