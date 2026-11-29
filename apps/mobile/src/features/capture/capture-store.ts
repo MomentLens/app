@@ -211,6 +211,40 @@ export class CaptureStore {
       }
     });
   }
+  // My Media's Move to Local Only for a Public draft whose gallery save is not running (D-160). One
+  // transaction inserts its `local_only` row and deletes its journal row, so the files never sit
+  // with neither row naming them, and a gallery save or handoff that lands later finds no draft.
+  async toLocalOnly(owner: string, id: string): Promise<boolean> {
+    return this.queue.captureMutation(async (db) => {
+      const [row] = await db.getAllAsync<JournalRow>(
+        "SELECT * FROM capture_journal WHERE userId = ? AND id = ? AND galleryState NOT IN ('saving','handed_off')",
+        owner,
+        id,
+      );
+      if (!row) return false;
+      const thumb = row.thumbnailPath ?? (await this.files.thumbnail(row.photoPath));
+      await db.execAsync('BEGIN IMMEDIATE');
+      try {
+        await db.runAsync(
+          `INSERT INTO queue_item (id,userId,eventId,subEventId,photoPath,thumbnailPath,capturedAt,createdAt,state,step) VALUES (?,?,?,?,?,?,?,?,'local_only','prepare')`,
+          id,
+          owner,
+          row.eventId,
+          row.subEventId,
+          row.photoPath,
+          thumb,
+          row.capturedAt,
+          row.createdAt,
+        );
+        await db.runAsync('DELETE FROM capture_journal WHERE userId = ? AND id = ?', owner, id);
+        await db.execAsync('COMMIT');
+      } catch (error) {
+        await db.execAsync('ROLLBACK');
+        throw error;
+      }
+      return true;
+    });
+  }
   async remove(owner: string, id: string): Promise<boolean> {
     return this.queue.captureMutation(async (db, disk) => {
       const [row] = await db.getAllAsync<JournalRow>(

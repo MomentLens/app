@@ -81,6 +81,10 @@ export async function enqueue(
 export async function remove(userId: string, id: string) {
   return (await getQueue()).remove(userId, id);
 }
+// My Media's Move to Local Only for a photo the queue has not sent (D-160).
+export async function toLocalOnly(userId: string, id: string) {
+  return (await getQueue()).toLocalOnly(userId, id);
+}
 export async function listForEvent(userId: string, eventId: string) {
   return (await getQueue()).listForEvent(userId, eventId);
 }

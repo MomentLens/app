@@ -95,3 +95,13 @@ export const queueFiles: QueueFiles = {
   },
   uri: (path) => fileAt(path).uri,
 };
+
+// Moves a file downloaded for a move to Local Only into the photo's own folder, beside its
+// thumbnail, and returns the path the row stores (D-160). The store calls this on its mutation
+// chain, so the launch sweep cannot take the file before the row names it.
+export async function placeInQueue(owner: string, id: string, uri: string): Promise<string> {
+  const extension = new File(uri).extension.replace(/^\./, '');
+  const path = `${safeSegment(owner)}/${safeSegment(id)}/moved.${/^[a-zA-Z0-9]{1,8}$/.test(extension) ? extension : 'jpg'}`;
+  await new File(uri).move(fileAt(path), { overwrite: true });
+  return path;
+}

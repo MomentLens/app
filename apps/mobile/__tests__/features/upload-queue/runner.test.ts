@@ -819,6 +819,67 @@ describe('My Media Delete racing the runner', () => {
     expect(server.calls).toEqual([]);
     expect([...disk.keys()]).toEqual([]);
   });
+
+  // S-30's Move to Local Only races the runner the way Delete does (D-160).
+  it('never PUTs a photo moved to Local Only before its pre-flight answer', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    const answer = deferred<PreflightUploadResponse>();
+    server.preflightScript.push(() => answer.promise);
+    const running = createRunner().run();
+    await until(() => server.count('preflight') === 1);
+
+    expect(await store.toLocalOnly('A', 'item-1')).toBe(true);
+    answer.resolve(server.urls(randomUUID()));
+    await running;
+    expect(puts).toEqual([]);
+    expect(server.count('complete')).toBe(0);
+    const moved = await only();
+    expect(moved).toMatchObject({ state: 'local_only', mediaId: null, contentHash: null });
+    expect(disk.has(moved.photoPath!)).toBe(true);
+  });
+
+  it('keeps a moved photo when its pre-flight answers duplicate', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    const answer = deferred<PreflightUploadResponse>();
+    server.preflightScript.push(() => answer.promise);
+    const running = createRunner().run();
+    await until(() => server.count('preflight') === 1);
+
+    await store.toLocalOnly('A', 'item-1');
+    answer.reject(new AnswerError(409, 'duplicate'));
+    await running;
+    const moved = await only();
+    expect(moved.state).toBe('local_only');
+    expect(disk.has(moved.photoPath!)).toBe(true);
+    expect(disk.has(moved.thumbnailPath)).toBe(true);
+  });
+
+  it('keeps the source of a photo moved during Stage 1 and discards the prepared file', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    const release = deferred<void>();
+    const runner = createRunner({
+      prepare: async (item) => {
+        prepares.push(item.id);
+        const photoPath = `${item.userId}/${item.id}/upload.jpg`;
+        const bytes = new TextEncoder().encode('jpeg');
+        disk.set(photoPath, bytes);
+        await release.promise;
+        return { photoPath, contentHash: sha256(bytes) };
+      },
+    });
+    const running = runner.run();
+    await until(() => prepares.length === 1);
+    expect(await store.toLocalOnly('A', 'item-1')).toBe(true);
+    release.resolve();
+    await running;
+    expect(server.calls).toEqual([]);
+    expect(await only()).toMatchObject({
+      state: 'local_only',
+      photoPath: 'A/item-1/source.heic',
+      contentHash: null,
+    });
+    expect([...disk.keys()].sort()).toEqual(['A/item-1/source.heic', 'A/item-1/thumb.webp']);
+  });
 });
 
 describe('waiting, backoff and release', () => {

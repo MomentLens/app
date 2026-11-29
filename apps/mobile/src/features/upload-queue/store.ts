@@ -35,6 +35,12 @@ const COLUMNS =
 // twin. One with a media id waits only for an older twin, so two photos never wait for each other.
 // A row with no hash yet matches nothing.
 const HAS_TWIN = `EXISTS (SELECT 1 FROM queue_item t WHERE t.userId = q.userId AND t.eventId = q.eventId AND t.id != q.id AND t.contentHash = q.contentHash AND t.mediaId IS NOT NULL AND t.state IN ('queued','uploading') AND (q.mediaId IS NULL OR t.createdAt < q.createdAt OR (t.createdAt = q.createdAt AND t.id < q.id)))`;
+// A move to Local Only forgets everything the server gave the photo (D-160).
+const LOCAL_ONLY =
+  "state = 'local_only', step = 'prepare', mediaId = NULL, contentHash = NULL, retryCount = 0, nextRetryAt = NULL, stoppedReason = NULL";
+// A published photo holding its downloaded file: a move to Local Only waiting on its DELETE. Every
+// other published or uploaded row has no file (D-160).
+const MOVING = "state = 'published' AND photoPath IS NOT NULL";
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS queue_item (
@@ -175,7 +181,7 @@ export class QueueStore {
         const ids = [...answers.keys()];
         for (let offset = 0; offset < ids.length; offset += 50) {
           const batch = ids.slice(offset, offset + 50);
-          const rows = await this.db.getAllAsync<StoredItem>(
+          const found = await this.db.getAllAsync<StoredItem>(
             `SELECT ${COLUMNS} FROM queue_item WHERE userId = ? AND eventId = ? AND state IN ('uploaded','published') AND lower(mediaId) IN (${batch.map(() => '?').join(',')})`,
             userId,
             eventId,
@@ -185,6 +191,22 @@ export class QueueStore {
             await this.db.execAsync('ROLLBACK');
             return;
           }
+          // A move in progress keeps its download. `deleted` completes the move, since the phone
+          // asked for that delete, and any other answer leaves it for the DELETE to settle (D-160).
+          const moving = (row: StoredItem) => row.state === 'published' && row.photoPath !== null;
+          const finished = found.filter(
+            (row) => moving(row) && answers.get(row.mediaId!.toLowerCase()) === 'deleted',
+          );
+          if (finished.length) {
+            changes += (
+              await this.db.runAsync(
+                `UPDATE queue_item SET ${LOCAL_ONLY} WHERE userId = ? AND id IN (${finished.map(() => '?').join(',')}) AND ${MOVING}`,
+                userId,
+                ...finished.map((row) => row.id),
+              )
+            ).changes;
+          }
+          const rows = found.filter((row) => !moving(row));
           for (const target of ['deleted', 'published', 'uploaded'] as const) {
             const selected = rows.filter((row) => {
               const status = answers.get(row.mediaId!.toLowerCase());
@@ -283,11 +305,12 @@ export class QueueStore {
   remove(userId: string, id: string): Promise<boolean> {
     return this.deleteRow(userId, id, true);
   }
-  // The runner's drop after a duplicate answer, from any state (arch §4).
+  // The runner's drop after a duplicate answer (arch §4). A photo My Media moved to Local Only while
+  // its pre-flight was in flight stays: the answer belongs to the server row it left behind (D-160).
   drop(userId: string, id: string): Promise<boolean> {
     return this.deleteRow(userId, id, false);
   }
-  private deleteRow(userId: string, id: string, refuseUploading: boolean): Promise<boolean> {
+  private deleteRow(userId: string, id: string, fromMyMedia: boolean): Promise<boolean> {
     return this.mutate(async () => {
       const [row] = await this.db.getAllAsync<StoredItem>(
         `SELECT ${COLUMNS} FROM queue_item WHERE userId = ? AND id = ?`,
@@ -296,7 +319,7 @@ export class QueueStore {
       );
       if (!row) return false;
       const result = await this.db.runAsync(
-        `DELETE FROM queue_item WHERE userId = ? AND id = ?${refuseUploading ? " AND state != 'uploading'" : ''}`,
+        `DELETE FROM queue_item WHERE userId = ? AND id = ? AND state != ${fromMyMedia ? "'uploading'" : "'local_only'"}`,
         userId,
         id,
       );
@@ -310,6 +333,91 @@ export class QueueStore {
       );
       return true;
     });
+  }
+  // My Media's Move to Local Only for a photo the queue has not sent (D-160). One guarded write: the
+  // runner's next write lands only on a photo still queued or uploading, so a moved photo is never
+  // PUT, and Stage 1's `prepared` finds no queued row and keeps the source. A row with no file has
+  // nothing to keep. The server row of a photo moved after pre-flight stays, D-122's cost.
+  toLocalOnly(userId: string, id: string): Promise<boolean> {
+    return this.mutate(async () => {
+      const result = await this.db.runAsync(
+        `UPDATE queue_item SET ${LOCAL_ONLY} WHERE userId = ? AND id = ? AND state IN ('queued','waiting_album','waiting_verification','stopped') AND photoPath IS NOT NULL`,
+        userId,
+        id,
+      );
+      if (result.changes) this.changed();
+      return result.changes > 0;
+    });
+  }
+  // A published photo's move holds the file the image endpoint gave this account (D-160). `place`
+  // puts the download in the photo's folder and returns its path. It runs on the mutation chain, so
+  // the launch sweep cannot take the file before the row names it. A published row that holds a
+  // file is a move in progress.
+  holdDownload(userId: string, id: string, place: () => Promise<string>): Promise<boolean> {
+    return this.mutate(async () => {
+      const [row] = await this.db.getAllAsync<Pick<StoredItem, 'id'>>(
+        "SELECT id FROM queue_item WHERE userId = ? AND id = ? AND state = 'published' AND photoPath IS NULL",
+        userId,
+        id,
+      );
+      if (!row) return false;
+      const path = await place();
+      const result = await this.db.runAsync(
+        "UPDATE queue_item SET photoPath = ? WHERE userId = ? AND id = ? AND state = 'published' AND photoPath IS NULL",
+        path,
+        userId,
+        id,
+      );
+      if (!result.changes) {
+        await Promise.allSettled([this.files.delete(path)]);
+        return false;
+      }
+      this.changed();
+      return true;
+    });
+  }
+  // The DELETE succeeded, or the server says the photo is deleted: the move is done.
+  finishMove(userId: string, id: string): Promise<boolean> {
+    return this.mutate(() => this.finishMoveNow(userId, [id]).then((changes) => changes > 0));
+  }
+  private async finishMoveNow(userId: string, ids: readonly string[]): Promise<number> {
+    if (!ids.length) return 0;
+    const result = await this.db.runAsync(
+      `UPDATE queue_item SET ${LOCAL_ONLY} WHERE userId = ? AND id IN (${ids.map(() => '?').join(',')}) AND ${MOVING}`,
+      userId,
+      ...ids,
+    );
+    if (result.changes) this.changed();
+    return result.changes;
+  }
+  // A definite refusal of the DELETE: the photo stays published and the download goes (D-160).
+  abandonMove(userId: string, id: string): Promise<boolean> {
+    return this.mutate(async () => {
+      const [row] = await this.db.getAllAsync<Pick<StoredItem, 'photoPath'>>(
+        `SELECT photoPath FROM queue_item WHERE userId = ? AND id = ? AND ${MOVING}`,
+        userId,
+        id,
+      );
+      if (!row?.photoPath) return false;
+      const result = await this.db.runAsync(
+        `UPDATE queue_item SET photoPath = NULL WHERE userId = ? AND id = ? AND ${MOVING}`,
+        userId,
+        id,
+      );
+      if (!result.changes) return false;
+      this.changed();
+      await Promise.allSettled([this.files.delete(row.photoPath)]);
+      return true;
+    });
+  }
+  // Moves a kill or a lost answer left between the download and the DELETE, for the launch's resume.
+  async movesInProgress(userId: string): Promise<QueueItem[]> {
+    await this.initialize();
+    const rows = await this.db.getAllAsync<StoredItem>(
+      `SELECT ${COLUMNS} FROM queue_item WHERE userId = ? AND ${MOVING} ORDER BY createdAt ASC, id ASC`,
+      userId,
+    );
+    return rows.map((row) => this.hydrate(row));
   }
   // With `from`, the write lands only on a photo still in one of those states.
   update(
