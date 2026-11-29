@@ -7,6 +7,8 @@ import { useTokenColor } from '@/hooks/use-token-color';
 export interface MenuItem {
   key: string;
   label: string;
+  // A second line under the label, for an item whose effect the label alone does not say.
+  detail?: string;
   // A leading icon. Items in a choice menu leave it out, and the chosen one shows a check.
   glyph?: GlyphName;
   onPress: () => void;
@@ -24,6 +26,8 @@ export interface MenuAnchor {
 
 const WIDTH = 220;
 const ITEM = 48;
+const ITEM_WITH_DETAIL = 64;
+const itemHeight = (item: MenuItem) => (item.detail ? ITEM_WITH_DETAIL : ITEM);
 const PAD = 8;
 
 interface AnchoredMenuProps {
@@ -50,7 +54,7 @@ export function AnchoredMenu({
   const ripple = useTokenColor('textPrimary', 0.12);
   if (anchor === null) return null;
 
-  const height = items.length * ITEM + PAD * 2;
+  const height = items.reduce((sum, item) => sum + itemHeight(item), 0) + PAD * 2;
   // A row's menu overlaps the row's foot; a field's opens just clear of its outline.
   const below = matchAnchorWidth ? anchor.y + anchor.height + 4 : anchor.y + anchor.height - 8;
   const fitsBelow = below + height < window.height - insets.bottom - 96;
@@ -84,7 +88,7 @@ export function AnchoredMenu({
                 onClose();
                 item.onPress();
               }}
-              style={{ height: ITEM }}
+              style={{ height: itemHeight(item) }}
               className={`flex-row items-center gap-3 px-3 ${item.disabled ? 'opacity-40' : ''}`}>
               {item.glyph ? (
                 <Glyph
@@ -95,10 +99,17 @@ export function AnchoredMenu({
               ) : (
                 <View className="w-6" />
               )}
-              <Text
-                className={`font-fieldLabel text-fieldLabel ${item.destructive ? 'text-danger' : 'text-textPrimary'}`}>
-                {item.label}
-              </Text>
+              <View className="flex-1">
+                <Text
+                  className={`font-fieldLabel text-fieldLabel ${item.destructive ? 'text-danger' : 'text-textPrimary'}`}>
+                  {item.label}
+                </Text>
+                {item.detail ? (
+                  <Text className="font-caption text-caption text-textSecondary">
+                    {item.detail}
+                  </Text>
+                ) : null}
+              </View>
             </Pressable>
           ))}
         </View>
