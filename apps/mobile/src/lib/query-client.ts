@@ -137,8 +137,9 @@ focusManager.setEventListener((setFocused) => {
 });
 
 // Online unless expo-network says otherwise. Android can report reachability as unknown for a
-// moment after a change, and only a definite no counts as offline.
-function isOnline(state: NetworkState): boolean {
+// moment after a change, and only a definite no counts as offline. S-28's Save and Share ask this
+// before they sign anything, so an offline phone says so instead of failing mid-download (D-184).
+export function isOnline(state: NetworkState): boolean {
   return state.isConnected !== false && state.isInternetReachable !== false;
 }
 
