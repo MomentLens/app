@@ -318,7 +318,8 @@ export type MediaImagesResponse = z.infer<typeof MediaImagesResponse>;
  * published photo. A removed or blocked uploader is left off the list, and their photos stay
  * visible under All (D-148).
  *
- * `avatar` is null for everyone until S-29 adds event-scoped avatar privacy (D-143, D-148).
+ * `avatar` is event-scoped through `presignAvatar`: presigned for the caller, or null when that
+ * uploader has Do Not Publish active in this event and is not the caller (D-35, D-129, D-183).
  */
 export const Uploader = z.object({
   userId: z.uuid(),
@@ -416,7 +417,8 @@ export type DeleteMediaResponse = z.infer<typeof DeleteMediaResponse>;
  *
  * A person with Do Not Publish on in this event is listed to themselves and to nobody else (spec
  * §4.11.3, D-46, D-176). A removed or blocked member is left off, as on the Uploader list (D-148).
- * `avatar` is null for everyone until S-29 (D-143).
+ * `avatar` is event-scoped through `presignAvatar`: presigned for the caller, or null when that
+ * person has Do Not Publish active in this event and is not the caller (D-35, D-129, D-183).
  */
 export const Person = z.object({
   userId: z.uuid(),

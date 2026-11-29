@@ -35,14 +35,43 @@ export type FullName = z.infer<typeof FullName>;
  * `consentRequired` is true while the caller has no `consent` row for `PRIVACY_POLICY_VERSION`.
  * While it is true the app shows the consent screen before anything else, and on the invite path
  * before Join Confirmation. No other endpoint checks consent (spec §4.18, D-161).
+ *
+ * `notifyApproval` and `notifyAlbum` hold the caller's push notification toggles for Approval
+ * Alerts and Album Opens and Closes (spec §4.19, D-105, D-140, D-183). S-27 reads them before
+ * sending push notifications.
  */
 export const ProfileResponse = z.object({
   userId: z.uuid(),
   fullName: FullName,
   avatar: PresignedImage.nullable(),
   consentRequired: z.boolean(),
+  notifyApproval: z.boolean(),
+  notifyAlbum: z.boolean(),
 });
 export type ProfileResponse = z.infer<typeof ProfileResponse>;
+
+/**
+ * PATCH /profiles/me, for any signed-in caller (spec §4.19, D-105, D-140, D-183). Updates
+ * `notifyApproval`, `notifyAlbum`, or both on `profile`. A body with no field or any unknown field
+ * is 400 `invalid_request`.
+ */
+export const UpdateProfileRequest = z
+  .strictObject({
+    notifyApproval: z.boolean().optional(),
+    notifyAlbum: z.boolean().optional(),
+  })
+  .refine((request) => Object.values(request).some((value) => value !== undefined), {
+    path: [],
+    message: 'Nothing to change',
+  });
+export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequest>;
+
+/** PATCH /profiles/me. The caller's push notification toggles after the write. */
+export const UpdateProfileResponse = z.object({
+  notifyApproval: z.boolean(),
+  notifyAlbum: z.boolean(),
+});
+export type UpdateProfileResponse = z.infer<typeof UpdateProfileResponse>;
 
 /**
  * POST /profiles/me/avatar-upload, for any signed-in caller, with no body.

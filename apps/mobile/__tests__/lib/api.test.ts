@@ -753,6 +753,8 @@ describe('getMyProfile', () => {
     fullName: 'Ayesha Khan',
     avatar: null,
     consentRequired: false,
+    notifyApproval: true,
+    notifyAlbum: true,
   };
 
   function signedIn(accessToken: string): SessionResult {
