@@ -24,6 +24,14 @@ import { usePeople, useUploaders } from './use-album';
 
 const IOS = Platform.OS === 'ios';
 
+// Tailwind's shadow-sm (0 1px 2px, 5% black).
+const SEGMENT_SHADOW = {
+  shadowColor: '#000',
+  shadowOffset: { width: 0, height: 1 },
+  shadowOpacity: 0.05,
+  shadowRadius: 2,
+} as const;
+
 type Tab = 'people' | 'uploaders';
 
 interface UploaderSheetProps {
@@ -116,11 +124,14 @@ function TabButton({
       accessibilityState={{ selected: active }}
       accessibilityLabel={`${label} filter`}
       onPress={onPress}
+      // The selected segment's shadow is a plain style, not `shadow-sm`. NativeWind's shadow
+      // classes use CSS variables, so adding one on press makes css-interop upgrade the component,
+      // and its dev warning stringifies the props into React Navigation's context and throws
+      // "Couldn't find a navigation context".
+      style={IOS && active ? SEGMENT_SHADOW : undefined}
       className={
         IOS
-          ? `flex-1 items-center justify-center rounded-lg py-2 ${
-              active ? 'bg-surface shadow-sm' : ''
-            }`
+          ? `flex-1 items-center justify-center rounded-lg py-2 ${active ? 'bg-surface' : ''}`
           : `flex-1 items-center justify-center rounded-xl border py-2.5 ${
               active ? 'border-accent bg-accent/20' : 'border-border bg-surface'
             }`
