@@ -1,3 +1,4 @@
+import type { PresignedImage } from '@momentlens/shared-types';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import {
@@ -223,6 +224,7 @@ function PeopleTab({
                 <ListRow
                   key={person.userId}
                   name={person.fullName}
+                  avatar={person.avatar}
                   count={person.photoCount}
                   selected={isSelected}
                   last={index === listed.length - 1}
@@ -314,6 +316,7 @@ function ListCard({ children }: { children: ReactNode }) {
 
 function ListRow({
   name,
+  avatar,
   caption,
   count,
   selected,
@@ -321,6 +324,7 @@ function ListRow({
   onPress,
 }: {
   name: string;
+  avatar?: PresignedImage | null;
   caption?: string;
   count: number;
   selected: boolean;
@@ -337,7 +341,7 @@ function ListRow({
         !last ? 'border-b border-border' : ''
       } ${selected ? 'bg-surfaceElevated' : ''}`}>
       <View className="flex-1 flex-row items-center gap-3">
-        <MemberAvatar name={name} size={36} />
+        <MemberAvatar name={name} avatar={avatar} size={36} />
         <View className="flex-1">
           <Text className="font-body font-semibold text-textPrimary" numberOfLines={1}>
             {name}
@@ -399,6 +403,7 @@ function UploadersTab({
                 <ListRow
                   key={uploader.userId}
                   name={uploader.fullName}
+                  avatar={uploader.avatar}
                   caption={uploader.role === 'photographer' ? 'Photographer' : undefined}
                   count={uploader.photoCount}
                   selected={isSelected}

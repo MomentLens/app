@@ -26,7 +26,7 @@ import { buildAlbumListItems } from '@/features/album/sections';
 import { SubEventChips } from '@/features/album/sub-event-chips';
 import { peopleParams, useEventFilters, type PeopleFilter } from '@/features/album/filter-store';
 import { UploaderSheet } from '@/features/album/uploader-sheet';
-import { useAlbum, useUploaders } from '@/features/album/use-album';
+import { useAlbum, usePeople, useUploaders } from '@/features/album/use-album';
 import { useThumbnailMap } from '@/features/album/use-album-images';
 import { photoRouteParams } from '@/features/photo-viewer/model';
 import { nextStatusChange } from '@/features/schedule/schedule';
@@ -127,6 +127,15 @@ function HomeContent({
     ...identityFilters,
   });
   const uploadersQuery = useUploaders(eventId);
+  const peopleQuery = usePeople(eventId, people?.kind === 'person');
+  const personAvatar =
+    people?.kind === 'person'
+      ? (peopleQuery.data?.people.find((item) => item.userId === people.userId)?.avatar ?? null)
+      : undefined;
+  const uploaderAvatar = selectedUploader
+    ? (uploadersQuery.data?.uploaders.find((item) => item.userId === selectedUploader.id)?.avatar ??
+      null)
+    : undefined;
 
   const [pulling, setPulling] = useState(false);
 
@@ -285,12 +294,15 @@ function HomeContent({
                       <ActiveFilterPill
                         label={peopleLabel(people)}
                         avatarName={people.kind === 'person' ? people.name : undefined}
+                        avatar={personAvatar}
                         onClear={() => setPeople(undefined)}
                       />
                     ) : null}
                     {selectedUploader ? (
                       <ActiveFilterPill
                         label={`Uploader: ${selectedUploader.name}`}
+                        avatarName={selectedUploader.name}
+                        avatar={uploaderAvatar}
                         onClear={() => setSelectedUploader(undefined)}
                       />
                     ) : null}

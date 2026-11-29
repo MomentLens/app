@@ -338,7 +338,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
                     }}
                   />
                 ) : null}
-                <AttendeeInitials fullName={person.fullName} />
+                <AttendeeInitials fullName={person.fullName} avatar={person.avatar} />
                 <View className="flex-1 gap-0.5">
                   <Text className="font-body text-body text-textPrimary">{person.fullName}</Text>
                   <Text className="font-bodySecondary text-bodySecondary text-textSecondary">

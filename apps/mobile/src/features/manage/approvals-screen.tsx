@@ -152,7 +152,7 @@ function RequestRow({
             {selected ? <Icon name="check" size={18} className="text-background" /> : null}
           </View>
         ) : null}
-        <AttendeeInitials fullName={person.fullName} size={40} />
+        <AttendeeInitials fullName={person.fullName} avatar={person.avatar} size={40} />
         <View className="flex-1 gap-1">
           <Text className="font-body text-body text-textPrimary">{person.fullName}</Text>
           <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
