@@ -7,8 +7,9 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
-import { useColorScheme, View } from 'react-native';
+import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { startSessionSync } from '@/features/auth/session';
@@ -18,6 +19,7 @@ import { initializeQueue, startUploads } from '@/features/upload-queue/queue';
 import { persistOptions, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 import { useServiceStore } from '@/stores/service';
+import { initializeTheme } from '@/stores/theme';
 
 // Uncaught errors and native crashes only: no tracing, no session replay. Screenshots, the view
 // hierarchy and replay would all send what is on screen to Sentry, and on this app that is photos of
@@ -34,6 +36,8 @@ Sentry.init({
 
 SplashScreen.preventAutoHideAsync();
 
+// Apply the saved Appearance preference before the first frame paints so the theme does not flash.
+initializeTheme();
 // Here rather than in an effect, so the store already knows who is signed in when the first frame
 // renders, and so the Auth subscription exists before anything auth-js does at startup is announced.
 startSessionSync();
@@ -54,7 +58,7 @@ const FONTS = {
 };
 
 function RootLayout() {
-  const colorScheme = useColorScheme();
+  const { colorScheme } = useColorScheme();
   const [fontsLoaded, fontError] = useFonts(FONTS);
 
   useEffect(() => {
@@ -91,7 +95,7 @@ function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       {/* Dark icons on the light palette and light on the dark one, from the launch on. Without it
         Android kept the template theme's white icons, which vanished on the cream background. */}
-      <StatusBar style="auto" />
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       {fontsSettled ? (
         <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
           <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
