@@ -14,6 +14,7 @@ export interface EventHandlers {
   getAlbum: RequestHandler;
   setAlbum: RequestHandler;
   cancelJoinRequest: RequestHandler;
+  activateDoNotPublish: RequestHandler;
 }
 
 // requireAuth runs on each route, before the body is read, so an unauthenticated request is
@@ -30,5 +31,6 @@ export function eventsRouter(auth: RequestHandler, handlers: EventHandlers): Rou
   router.get('/events/:eventId/album', auth, handlers.getAlbum);
   router.put('/events/:eventId/album', auth, jsonBody, handlers.setAlbum);
   router.delete('/events/:eventId/join-request', auth, handlers.cancelJoinRequest);
+  router.post('/events/:eventId/do-not-publish', auth, handlers.activateDoNotPublish);
   return router;
 }

@@ -11,18 +11,30 @@ import {
   RejectRequestsResponse,
 } from '@momentlens/shared-types';
 
+import type { PresignGet } from '../lib/r2';
 import { authenticatedUser } from '../middleware/auth';
 import { parseInput, PathId } from '../middleware/body';
 import type { EventStore } from '../services/events';
 import { actOnRequests, blockRequest, listPendingRequests } from '../services/join-requests';
 import type { JoinRequestStore } from '../services/join-requests';
 
-export function listPendingRequestsController(events: EventStore, joinRequests: JoinRequestStore) {
+export function listPendingRequestsController(
+  events: EventStore,
+  joinRequests: JoinRequestStore,
+  presignGet: PresignGet,
+) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
     const request = parseInput(ListPendingRequestsRequest, req.query);
-    const result = await listPendingRequests(events, joinRequests, eventId, id, request);
+    const result = await listPendingRequests(
+      events,
+      joinRequests,
+      eventId,
+      id,
+      request,
+      presignGet,
+    );
     res.set('Cache-Control', 'no-store').json(ListPendingRequestsResponse.parse(result));
   };
 }

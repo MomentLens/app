@@ -8,7 +8,9 @@ import type {
 } from '@momentlens/shared-types';
 
 import type { Sql } from '../db/sql';
+import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
+import { presignAvatar } from './avatar';
 import { requireMember } from './events';
 import type { EventStore } from './events';
 
@@ -21,6 +23,8 @@ export interface PersonRecord {
   userId: string;
   fullName: string;
   photoCount: number;
+  avatarKey: string | null;
+  dnpActive: boolean;
 }
 
 export interface FaceStore {
@@ -39,6 +43,8 @@ const ListPeopleRpcResult = z.object({
       user_id: z.uuid(),
       full_name: FullName,
       photo_count: z.int().positive(),
+      avatar_key: z.string().nullable(),
+      dnp_active: z.boolean(),
     }),
   ),
 });
@@ -63,6 +69,8 @@ export function createFaceStore(sql: Sql): FaceStore {
         userId: p.user_id,
         fullName: p.full_name,
         photoCount: p.photo_count,
+        avatarKey: p.avatar_key,
+        dnpActive: p.dnp_active,
       }));
     },
 
@@ -102,11 +110,24 @@ export async function listPeople(
   store: FaceStore,
   eventId: string,
   userId: string,
+  presignGet: PresignGet,
 ): Promise<ListPeopleResponse> {
   await requireAlbumReader(events, eventId, userId, 'Photographers cannot list people');
   const records = await store.people(eventId, userId);
-  // No avatar until S-29 presigns one through the avatar function (D-143).
-  return { people: records.map((r) => ({ ...r, avatar: null })) };
+  return {
+    people: await Promise.all(
+      records.map(async (r) => ({
+        userId: r.userId,
+        fullName: r.fullName,
+        photoCount: r.photoCount,
+        avatar: await presignAvatar(
+          { userId: r.userId, avatarKey: r.avatarKey, dnpActive: r.dnpActive },
+          userId,
+          presignGet,
+        ),
+      })),
+    ),
+  };
 }
 
 export async function listPhotoFaces(

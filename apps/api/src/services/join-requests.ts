@@ -9,8 +9,10 @@ import type {
 } from '@momentlens/shared-types';
 
 import type { Sql } from '../db/sql';
+import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { accessVersion, decode, encode, Version } from './attendees';
+import { presignAvatar } from './avatar';
 import { MAX_ACTIVE_GUESTS, requireAdmin, toTimestamp } from './events';
 import type { EventStore } from './events';
 
@@ -35,6 +37,8 @@ export interface PendingRecord {
   role: InviteRole;
   requestedAt: string;
   version: string;
+  avatarKey: string | null;
+  dnpActive: boolean;
 }
 export type JoinRequestAction = 'approve' | 'reject' | 'block';
 // One person an action names, with the row id and counter their token held.
@@ -81,6 +85,8 @@ const PendingRow = z.object({
   role: InviteRole,
   requested_at: RequestTime,
   access_version: z.string(),
+  avatar_key: z.string().nullable(),
+  dnp_active: z.boolean(),
 });
 const ListRow = z.discriminatedUnion('outcome', [
   z.object({
@@ -134,6 +140,8 @@ export function createJoinRequestStore(sql: Sql): JoinRequestStore {
           role: request.role,
           requestedAt: request.requested_at,
           version: request.access_version,
+          avatarKey: request.avatar_key,
+          dnpActive: request.dnp_active,
         })),
       };
     },
@@ -188,14 +196,15 @@ export function createJoinRequestStore(sql: Sql): JoinRequestStore {
 
 const REFUSAL = "Only the event's Admin manages join requests";
 
-// GET /events/{eventId}/join-requests (D-144). The avatar stays null and no avatar key is read
-// until S-29, as on Attendees (D-143).
+// GET /events/{eventId}/join-requests (D-144, D-183). Each avatar is event-scoped through
+// presignAvatar so a returning DNP subject's avatar is hidden from the Admin.
 export async function listPendingRequests(
   events: EventStore,
   store: JoinRequestStore,
   eventId: string,
   actorId: string,
   request: ListPendingRequestsRequest,
+  presignGet: PresignGet,
 ): Promise<ListPendingRequestsResponse> {
   const cursor = request.cursor === undefined ? null : decode(Cursor, request.cursor);
   if (cursor !== null && cursor.eventId !== eventId)
@@ -210,14 +219,20 @@ export async function listPendingRequests(
   const shown = result.rows.slice(0, 50);
   const last = shown.at(-1);
   return {
-    requests: shown.map((row) => ({
-      userId: row.userId,
-      fullName: row.fullName,
-      role: row.role,
-      requestedAt: toTimestamp(row.requestedAt),
-      accessVersion: accessVersion(row.id, row.version),
-      avatar: null,
-    })),
+    requests: await Promise.all(
+      shown.map(async (row) => ({
+        userId: row.userId,
+        fullName: row.fullName,
+        role: row.role,
+        requestedAt: toTimestamp(row.requestedAt),
+        accessVersion: accessVersion(row.id, row.version),
+        avatar: await presignAvatar(
+          { userId: row.userId, avatarKey: row.avatarKey, dnpActive: row.dnpActive },
+          actorId,
+          presignGet,
+        ),
+      })),
+    ),
     nextCursor:
       result.rows.length > 50 && last !== undefined
         ? encode({ eventId, requestedAt: last.requestedAt, userId: last.userId })

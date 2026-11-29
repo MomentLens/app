@@ -6,7 +6,8 @@ export interface AvatarOwner {
   userId: string;
   // profile.avatar_key, built by the API's one avatar key function (arch §3)
   avatarKey: string | null;
-  // The owner's subject has dnp_activated_at set, which is never cleared (D-31)
+  // The owner's membership in this event has dnp_activated_at set, which is never cleared (D-31,
+  // D-129, D-183)
   dnpActive: boolean;
 }
 

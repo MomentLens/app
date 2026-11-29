@@ -10,6 +10,7 @@ import {
   listAttendeesController,
 } from './controllers/attendees';
 import {
+  activateDoNotPublishController,
   createCoverUploadController,
   createEventController,
   getAlbumStatusController,
@@ -56,6 +57,7 @@ import {
   createAvatarUploadController,
   getMyProfileController,
   setAvatarController,
+  updateMyProfileController,
 } from './controllers/profiles';
 import {
   addReferenceController,
@@ -103,7 +105,7 @@ import type { JoinRequestStore } from './services/join-requests';
 import type { MediaStore } from './services/media';
 import type { MediaImagesStore } from './services/media-images';
 import type { PhotoFlagStore } from './services/photo-flags';
-import type { ConsentStore, FindProfile, SetAvatar } from './services/profiles';
+import type { ConsentStore, FindProfile, SetAvatar, UpdateProfile } from './services/profiles';
 import type { ReferenceStore } from './services/references';
 import type { ReviewQueueStore } from './services/review-queue';
 import type { SubEventStore } from './services/sub-events';
@@ -116,6 +118,7 @@ export interface AppDeps {
   checkDatabase: DatabaseCheck;
   verifyToken: VerifyToken;
   findProfile: FindProfile;
+  updateProfile: UpdateProfile;
   setAvatar: SetAvatar;
   consent: ConsentStore;
   events: EventStore;
@@ -151,6 +154,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     profilesRouter(auth, {
       getMine: getMyProfileController(deps.findProfile, deps.consent, deps.presignGet),
+      updateMine: updateMyProfileController(deps.updateProfile),
       acceptConsent: acceptConsentController(deps.consent),
       createAvatarUpload: createAvatarUploadController(deps.presignPut),
       setAvatar: setAvatarController(deps.setAvatar, deps.objectExists, deps.presignGet),
@@ -168,6 +172,7 @@ export function createApp(deps: AppDeps): Express {
       getAlbum: getAlbumStatusController(deps.events),
       setAlbum: setAlbumController(deps.events),
       cancelJoinRequest: cancelJoinRequestController(deps.invites),
+      activateDoNotPublish: activateDoNotPublishController(deps.events),
     }),
   );
   app.use(
@@ -180,7 +185,7 @@ export function createApp(deps: AppDeps): Express {
   );
   app.use(
     attendeesRouter(auth, {
-      list: listAttendeesController(deps.events, deps.attendees),
+      list: listAttendeesController(deps.events, deps.attendees, deps.presignGet),
       role: attendeeMutationController(deps.events, deps.attendees, 'role'),
       remove: attendeeMutationController(deps.events, deps.attendees, 'remove'),
       block: attendeeMutationController(deps.events, deps.attendees, 'block'),
@@ -189,7 +194,7 @@ export function createApp(deps: AppDeps): Express {
   );
   app.use(
     joinRequestsRouter(auth, {
-      list: listPendingRequestsController(deps.events, deps.joinRequests),
+      list: listPendingRequestsController(deps.events, deps.joinRequests, deps.presignGet),
       approve: requestBatchController(deps.events, deps.joinRequests, 'approve'),
       reject: requestBatchController(deps.events, deps.joinRequests, 'reject'),
       block: blockRequestController(deps.events, deps.joinRequests),
@@ -217,8 +222,8 @@ export function createApp(deps: AppDeps): Express {
       remove: deleteMediaController(mediaDeps),
       flag: flagPhotoController(deps.photoFlags),
       listAlbum: listAlbumController(deps.events, deps.album),
-      listUploaders: listUploadersController(deps.events, deps.album),
-      listPeople: listPeopleController(deps.events, deps.faces),
+      listUploaders: listUploadersController(deps.events, deps.album, deps.presignGet),
+      listPeople: listPeopleController(deps.events, deps.faces, deps.presignGet),
       listPhotoFaces: listPhotoFacesController(deps.events, deps.faces),
       serveImages: mediaImagesController(serveImagesDeps),
     }),

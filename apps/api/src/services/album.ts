@@ -9,7 +9,9 @@ import type {
 } from '@momentlens/shared-types';
 
 import type { Sql } from '../db/sql';
+import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
+import { presignAvatar } from './avatar';
 import { requireMember, toTimestamp } from './events';
 import type { EventStore } from './events';
 
@@ -71,6 +73,8 @@ export interface UploaderRecord {
   fullName: string;
   role: MembershipRole;
   photoCount: number;
+  avatarKey: string | null;
+  dnpActive: boolean;
 }
 
 // Where the next page starts: the last row of the page before it, as Postgres wrote it.
@@ -132,6 +136,8 @@ const ListUploadersRpcResult = z.object({
       full_name: FullName,
       role: MembershipRole,
       photo_count: z.number(),
+      avatar_key: z.string().nullable(),
+      dnp_active: z.boolean(),
     }),
   ),
 });
@@ -184,6 +190,8 @@ export function createAlbumStore(sql: Sql): AlbumStore {
         fullName: u.full_name,
         role: u.role,
         photoCount: u.photo_count,
+        avatarKey: u.avatar_key,
+        dnpActive: u.dnp_active,
       }));
     },
   };
@@ -273,6 +281,7 @@ export async function listUploaders(
   store: AlbumStore,
   eventId: string,
   userId: string,
+  presignGet: PresignGet,
 ): Promise<ListUploadersResponse> {
   const role = await requireMember(events, eventId, userId);
   if (role === 'photographer') {
@@ -281,12 +290,18 @@ export async function listUploaders(
 
   const records = await store.uploaders(eventId);
   return {
-    uploaders: records.map((r) => ({
-      userId: r.userId,
-      fullName: r.fullName,
-      role: r.role,
-      photoCount: r.photoCount,
-      avatar: null,
-    })),
+    uploaders: await Promise.all(
+      records.map(async (r) => ({
+        userId: r.userId,
+        fullName: r.fullName,
+        role: r.role,
+        photoCount: r.photoCount,
+        avatar: await presignAvatar(
+          { userId: r.userId, avatarKey: r.avatarKey, dnpActive: r.dnpActive },
+          userId,
+          presignGet,
+        ),
+      })),
+    ),
   };
 }
