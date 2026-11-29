@@ -223,7 +223,7 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 | S-30 | My Media viewer for every photo, Delete for every photo of the account, and Move to Local Only for queued, draft and published photos, reusing S-09's storage and backup exclusions and S-22's `DELETE /media/{mediaId}` | §4.12, §2.5.3, D-34, D-130, D-145, D-153, D-160 | C | S-09, S-22, S-22a |
 | S-31 | The §2.5.8 screens no earlier slice builds (Access Removed, Consent re-gate, Supabase unavailable), consent screens, the Manage live status card, the album open/close **toggle** with its confirm dialog and the Realtime event that flips the banner, and switching on pre-flight's album-open check | §2.5.8, §4.18, §4.9, §2.5.2, §2.1.4 Phase D, arch §1, D-82, arch:event, arch:consent, arch §4.1, arch §4.3, D-146, D-161 | B | S-08, S-13, S-12, S-07a, S-11 |
 | S-31a | Delete and archive event from Event Settings' Danger Zone, and the 14-day read-only window after a delete | §4.3, §4.21, §2.5.7, §5.6, D-184, D-185, D-118, D-148 | C | S-07a |
-| S-27 | Push notifications, two channels only, deep links, including the Album Lifecycle push for an event archived or deleted | §4.16, §2.5.10, arch:push_token, arch:profile, D-142, D-185 | C | S-07, S-31, S-31a |
+| S-27 | Push notifications, two channels only, deep links, including the Album Lifecycle push for an event archived or deleted | §4.16, §2.5.10, arch:push_token, arch:profile, D-142, D-185, D-186 | C | S-07, S-31, S-31a |
 
 **S-31 writes the `event` SELECT policy** for the Realtime event that flips the album banner, the same way S-13 wrote the one on `media` (arch §1). A human reads it before it merges.
 
@@ -249,7 +249,7 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 
 **S-31a keeps a deleted event readable for 14 days.** Its active Guests and Admin still get the event, the Events list entry, the album, the image-serving endpoint and every other read Home and the single photo view make, with the event marked deleted, so they can save photos. A Photographer, every write and every other event endpoint get 404, and from day 15 so does everything (D-184, D-185). The serving endpoint's change and the upload queue's release rule are human-read surfaces.
 
-**S-27 sends the Album Lifecycle push from S-31a's delete and archive endpoints** (D-185).
+**S-27 builds the push sender**, and S-31a's delete and archive endpoints call it for the Album Lifecycle push (D-185, D-186).
 
 **S-27 writes `membership.last_viewed_at`** when someone opens an event, because the "new since last visit" dot reads it (arch:membership) and no earlier slice writes it (D-118).
 
