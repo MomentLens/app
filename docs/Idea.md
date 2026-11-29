@@ -412,10 +412,10 @@ Push-only. There is no in-app history screen; §6.2 defers a Notification Center
 
 | Channel | Guest / Photographer target | Admin target |
 |---|---|---|
-| Approval Alerts | Info only, no queue to view | Manage → Pending Approvals |
+| Approval Alerts | Approved: the event's landing tab. Rejected: Events | Manage → Pending Approvals |
 | Album Lifecycle | Home (Guest), My Media (Photographer) | Home |
 
-A lightweight substitute for a full history: event cards on the global Events list carry a "new since last visit" dot, comparing a stored `lastViewedAt` against latest activity. This recovers most of what a notification center would have provided without rebuilding the feature that was cut.
+A lightweight substitute for a full history: event cards on the global Events list carry a "new since last visit" dot, comparing a stored `lastViewedAt` against latest activity. Latest activity is the newest published photo in the event that is not deleted, counting only the Photographer's own uploads for a Photographer (§4.10), and for the Admin also the newest pending join request (D-186). This recovers most of what a notification center would have provided without rebuilding the feature that was cut.
 
 #### 2.5.11 Event preferences (per event)
 
@@ -770,7 +770,7 @@ Renamed from "Private mode," which saved to the camera roll, the most publicly s
 | Approval Alerts | New join requests, and approval or rejection outcomes |
 | Album Lifecycle | Album open/close, visibility window ending, event archived or deleted |
 
-The visibility-window warning needs the scheduled retention job (§4.21), which no demo beat uses (D-44), so the demo build sends Album Lifecycle for album open and close and for an event archived or deleted.
+The visibility-window warning needs the scheduled retention job (§4.21), which no demo beat uses (D-44), so the demo build sends Album Lifecycle for album open and close and for an event archived or deleted. Blocking a pending request sends no Approval Alert, and the demo delivers pushes on Android only (D-186).
 
 These are the only two channels. Schedule Changes and Upload Activity notifications are stretch goals (§7); they add build cost with minimal demo presence. There is no Sub-Event Reminders channel (RSVP and reminders are cut) and no Check-In Confirmation channel (verification is silent; there is nothing to confirm in the moment).
 

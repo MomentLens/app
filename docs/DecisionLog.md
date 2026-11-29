@@ -1976,6 +1976,8 @@ Changed since. These lines override the entry below:
 **Reopen if.** S-31a finds the window costs more than the slice can carry. Then the cheaper rule under Rejected comes back.
 
 ### D-185: Deleted and archived event rulings from S-31a's read-back
+Changed since. These lines override the entry below:
+**Amended (see D-186).** S-27 builds the push sender (`apps/api/src/services/push.ts`), and S-31a calls it for the archive and delete pushes.
 **Decision.** Amends D-110, D-184, spec §2.5.1 and arch §4.3. Ukasha ruled on these on 2026-11-30, at S-31a's read-back, and let the routine calls stand.
 - S-27 sends the Album Lifecycle push for an event archived or deleted, from S-31a's two endpoints. S-31a sends no push and no longer waits on S-27, and S-27 waits on S-31a.
 - For the 14 days of D-184's window, every read that Home and the single photo view make answers the event's active Guests and its Admin as it does for a live event: `GET /events/{eventId}/sub-events`, `GET /media/{mediaId}`, `GET /events/{eventId}/media/uploaders`, `GET /events/{eventId}/media/people` and `GET /events/{eventId}/media/{mediaId}/faces`, besides D-184's three. A Photographer, every write and every other endpoint still get 404 `not_found`, and from day 15 so do all of them. The window is `now() < deleted_at + interval '14 days'`, tested in SQL.
@@ -1993,6 +1995,22 @@ Changed since. These lines override the entry below:
 **Rejected.** A plain grid with no sections, chips or filters in a deleted event, which costs a second Home layout. An Unarchive action. Waiting for S-27 before starting S-31a.
 **Cost.** Eight endpoints take the window's check, each with a Photographer test and a day-15 test. `list_my_events` and `EventSummary` gain the deletion time. Nothing hard-deletes on day 15, because no slice builds the retention job (D-44), so the rows and R2 objects stay. An Admin who archives by mistake cannot undo it.
 **Reopen if.** An Admin needs to unarchive an event during testing.
+
+### D-186: Push notification rulings from S-27's read-back
+**Decision.** Amends D-185, spec §2.5.10, spec §4.16, arch:push_token and arch:event. Ukasha ruled on these on 2026-11-30, at S-27's read-back, and let the routine calls stand.
+- The API sends every push from `apps/api/src/services/push.ts` through Expo's push service with Node's `fetch`, after the write that caused it commits. A send is best effort: a failure is logged and never retried. S-31a calls the same function for the archive and delete pushes.
+- The demo delivers pushes on Android only. No APNs key is set up, so iOS registers no token, and S-27 checks iOS tap routing in the simulator with `xcrun simctl push`. Ukasha uploads the FCM V1 key to the EAS project before S-27's mobile build is tried on a phone.
+- `push_token` is keyed on the token, so registering moves a token to the caller. The app deletes its token before signing out. A sign-out with no connection leaves the token on the old account until another sign-in on that phone moves it.
+- S-27's schema stage replaces `update_event_settings` with a migration that also returns the user ids it admitted, so each admitted person gets an Approval Alert (D-142). `PUT /events/{eventId}/album` sends Album Lifecycle only when the update changed `album_open`.
+- The "new since last visit" dot compares `membership.last_viewed_at` with the newest published photo in the event (`max(processed_at)`, not deleted), and for the Admin also the newest pending request's `requested_at`. A Photographer's dot counts only their own uploads, because spec §4.10 shows a Photographer nothing else. `list_my_events` returns `last_viewed_at` and that latest activity as one timestamp. `POST /events/{eventId}/viewed` sets `last_viewed_at` to the later of its stored value and `now()`, for an active member, when the Event shell opens and when the app returns to the foreground inside it.
+- An approved person's push opens the event's landing tab, a rejected person's opens Events. Blocking a pending request sends no push; the person learns of it at Join Blocked (D-102).
+- A push names the event, and the Admin's new-request alert also names the requester. It carries the recipient's user id, and the app ignores a tap meant for another account.
+- The app asks for notification permission once, the first time someone reaches Pending Approval or opens an event, sharing the flag the upload queue sets when it asks.
+- Routine calls: the app registers its token on every launch, and every new join request sends its own push.
+**Why.** S-27's read-back found `update_event_settings` returning only a count, an album PUT whose repeat would push twice, no definition of the dot's latest activity, a `push_token` table with no key or lifecycle, no place named for the sending code, and no APNs key set up.
+**Rejected.** An outbox table read by the worker, which costs a table, a job and Python work to save a push lost in a crash. An unauthenticated unregister endpoint for a sign-out with no connection. Info-only Approval Alerts with no tap target.
+**Cost.** A crash between a commit and its send loses that push. A photo hidden by a flag can still light the dot. Expo and FCM see event names and requesters' names. iOS gets no pushes in the demo.
+**Reopen if.** The team gets an Apple Developer account, or a tester misses a push that mattered.
 
 ## Open items that are not decisions yet
 
