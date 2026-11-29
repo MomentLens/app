@@ -60,9 +60,11 @@ export function AnchoredMenu({
   const fitsBelow = below + height < window.height - insets.bottom - 96;
   const top = fitsBelow ? below : Math.max(insets.top + 8, anchor.y - height + 8);
   const width = matchAnchorWidth ? anchor.width : WIDTH;
+  // Ends at the anchor's right edge, kept 12dp inside the screen on both sides. An anchor narrower
+  // than the menu, such as a grid tile in the left column, would otherwise push it off the left.
   const left = matchAnchorWidth
     ? anchor.x
-    : Math.min(anchor.x + anchor.width - WIDTH - 12, window.width - WIDTH - 12);
+    : Math.max(12, Math.min(anchor.x + anchor.width - WIDTH - 12, window.width - WIDTH - 12));
 
   return (
     <Modal
