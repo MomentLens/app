@@ -1,5 +1,5 @@
 import { currentSubEvent, type SubEvent } from '@momentlens/shared-types';
-import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -270,6 +270,11 @@ function HomeContent({
     });
     return () => sub.remove();
   }, [selecting, stopSelecting]);
+
+  // Leaving Home, for another tab or out of the event, ends the selection, so coming back opens the
+  // album, not a selection left from earlier. A selection cannot open a photo, because a tap picks
+  // it, so nothing that keeps Home in the stack blurs it here.
+  useFocusEffect(useCallback(() => () => stopSelecting(), [stopSelecting]));
 
   // A role change to Photographer mid-selection ends it.
   useEffect(() => {
