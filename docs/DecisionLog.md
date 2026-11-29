@@ -825,6 +825,8 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Amended (see D-163).** Auth runs self-hosted on the server. `infra/supabase/setup.sh` sets the settings above in place of the two dashboards. Recovery mail goes through Resend over SMTP once its key is set, and Auth sends at most 2 emails an hour. Neither `setup.sh` nor either compose file sets a session time-box or an inactivity timeout, so a session still ends at sign-out, a password change or a rejected refresh token.
 
 ### D-110: Event rulings from S-02's read-back
+Changed since. These lines override the entry below:
+**Amended (see D-185).** `GET /events` lists a soft-deleted event for 14 days after its deletion, marked deleted.
 **Decision.** Amends D-105. Ukasha ruled on each of these on 2026-09-25.
 - S-02 writes the `membership` migration along with `event`, `venue` and `sub_event`, and creates the creator's `admin` row with the event (D-102). S-03 adds join requests to a table that already exists.
 - One SQL function, `create_event`, called with `rpc`, inserts the event, its venues, its sub-events and the Admin's membership in one transaction, as D-95 does for uploads. S-03 adds the two invite inserts to it.
@@ -1955,6 +1957,8 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Reopen if.** Testers expect binary app size in Storage, or `MediaItem` adds an uploader avatar later.
 
 ### D-184: Download rulings from S-28's read-back
+Changed since. These lines override the entry below:
+**Amended (see D-185).** Every read Home and the single photo view make takes the same 14-day window, and S-27 sends the deletion push.
 **Decision.** Amends D-118, D-148, D-160, spec §2.5.2 and spec §4.21. Ukasha ruled on these on 2026-11-30, at S-28's read-back, and let the routine calls stand.
 - A deleted event keeps the 14-day download window that spec §4.21 and spec §5.6 promise. For 14 days after `event.deleted_at`, `GET /events/{eventId}`, `GET /events/{eventId}/media` and `POST /events/{eventId}/media/images` answer the event's active Guests and its Admin as they answer for a live event, with the event marked deleted. A Photographer keeps getting 404 `not_found`, and so does every other event endpoint, every write included. From day 15 all of them answer 404. S-31a builds this with the delete it depends on, and the serving endpoint's change gets the human read that check always gets (D-68). S-28 builds download for events that are not deleted.
 - A multi-select save holds at most 50 photos, the serving endpoint's batch (D-148). At 50 the app says "You can save up to 50 at a time."
@@ -1970,6 +1974,25 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Ending attendees' access at deletion and keeping the rows 14 days for recovery by hand, which costs less and breaks spec §4.21's promise. Building the window in S-28, which has no delete to test it against. No selection cap, signing in chunks of 50.
 **Cost.** S-31a changes `get_my_event`, `list_album` and the serving endpoint's lookup in `apps/api/src/services/media-images.ts`, the most sensitive authorization check, with negative tests for day 15, for a Photographer and for each write. The Event shell needs a deleted-event state. Saving more than 50 photos takes more than one pass.
 **Reopen if.** S-31a finds the window costs more than the slice can carry. Then the cheaper rule under Rejected comes back.
+
+### D-185: Deleted and archived event rulings from S-31a's read-back
+**Decision.** Amends D-110, D-184, spec §2.5.1 and arch §4.3. Ukasha ruled on these on 2026-11-30, at S-31a's read-back, and let the routine calls stand.
+- S-27 sends the Album Lifecycle push for an event archived or deleted, from S-31a's two endpoints. S-31a sends no push and no longer waits on S-27, and S-27 waits on S-31a.
+- For the 14 days of D-184's window, every read that Home and the single photo view make answers the event's active Guests and its Admin as it does for a live event: `GET /events/{eventId}/sub-events`, `GET /media/{mediaId}`, `GET /events/{eventId}/media/uploaders`, `GET /events/{eventId}/media/people` and `GET /events/{eventId}/media/{mediaId}/faces`, besides D-184's three. A Photographer, every write and every other endpoint still get 404 `not_found`, and from day 15 so do all of them. The window is `now() < deleted_at + interval '14 days'`, tested in SQL.
+- `GET /events` lists a deleted event for the same 14 days, under Past, marked deleted with the date saving ends, so a Guest who missed the push still finds it.
+- Archive is final. No endpoint clears `archived_at`, and the confirm dialog says so.
+- The upload queue releases a stopped photo only when a fresh `GET /events/{eventId}` answers 200 for an event that is not deleted (arch §4.3). A photo queued for a deleted event stays stopped.
+- Routine calls:
+  - `POST /events/{eventId}/delete` and `POST /events/{eventId}/archive`, for the event's Admin only, each one update filtered on `deleted_at is null`, answering the timestamp set. A repeat answers the timestamp already set and changes nothing. Both need a connection and are never queued.
+  - Archive on a deleted event answers 404 `not_found`. Delete on an archived event is allowed.
+  - Archive leaves `album_open` as it is. An archived event takes uploads while its album is open (D-122).
+  - The confirm dialog names the event. Nobody types the name.
+  - In a deleted event the shell shows Home alone, with a banner saying when saving ends, for the Admin as for a Guest.
+  - D-184's change to `list_album` is the check in `listAlbum`, `apps/api/src/services/album.ts`. The SQL function stays as it is.
+**Why.** S-31a's read-back found Home's chips and sections and the photo view reading endpoints D-184 left at 404, a deleted event missing from the Events tab (D-110) with nothing left to lead a Guest back to it once the push moved to S-27, an upload queue that would retry a deleted event's photos for 14 days because `GET /events/{eventId}` now answers 200, and no doc saying whether an archive could be undone. S-27 had not started, and the push is the least risky part of S-31a.
+**Rejected.** A plain grid with no sections, chips or filters in a deleted event, which costs a second Home layout. An Unarchive action. Waiting for S-27 before starting S-31a.
+**Cost.** Eight endpoints take the window's check, each with a Photographer test and a day-15 test. `list_my_events` and `EventSummary` gain the deletion time. Nothing hard-deletes on day 15, because no slice builds the retention job (D-44), so the rows and R2 objects stay. An Admin who archives by mistake cannot undo it.
+**Reopen if.** An Admin needs to unarchive an event during testing.
 
 ## Open items that are not decisions yet
 
