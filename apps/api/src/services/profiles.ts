@@ -7,7 +7,11 @@ import type {
   AcceptConsentRequest,
   AcceptConsentResponse,
   CreateAvatarUploadResponse,
+  DeletePushTokenRequest,
+  DeletePushTokenResponse,
   ProfileResponse,
+  RegisterPushTokenRequest,
+  RegisterPushTokenResponse,
   SetAvatarResponse,
   UpdateProfileRequest,
   UpdateProfileResponse,
@@ -20,6 +24,7 @@ import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { presignAvatar } from './avatar';
 import type { AvatarOwner } from './avatar';
+import { toTimestamp } from './events';
 
 export interface ProfileRecord extends AvatarOwner {
   fullName: string;
@@ -244,4 +249,70 @@ export async function setOwnAvatar(
   }
   // The caller is the owner, so Do Not Publish never hides their own photo from them (D-109).
   return { avatar: { url: await presignGet(key), cacheKey: key } };
+}
+
+// push_token's two writes (arch:push_token, D-186). Neither reads or returns another account's row.
+export interface PushTokenStore {
+  // Upserts the token for the user, moving it if another account held it, and returns the stored
+  // registration time. Null when the user's account no longer exists.
+  register(userId: string, token: string): Promise<string | null>;
+  // Deletes the token only when this user holds it. False when they hold no row for it.
+  remove(userId: string, token: string): Promise<boolean>;
+}
+
+const RegisteredRow = z.object({ updated_at: z.string().transform(toTimestamp) });
+
+export function createPushTokenStore(sql: Sql): PushTokenStore {
+  return {
+    async register(userId, token) {
+      // Keyed on the token, so a phone that signs in to another account moves its token there and
+      // the old account stops getting that phone's pushes.
+      const rows = await sql`
+        insert into public.push_token (expo_push_token, user_id, updated_at)
+        values (${token}, ${userId}, now())
+        on conflict (expo_push_token)
+        do update set user_id = excluded.user_id, updated_at = excluded.updated_at
+        returning updated_at`.catch((error: unknown) => {
+        // The caller's account was deleted within its token's hour.
+        if (isForeignKeyViolation(error, 'push_token_user_id_fkey')) return null;
+        throw error;
+      });
+      if (rows === null) return null;
+      const [row] = z.array(RegisteredRow).length(1).parse(rows);
+      return row?.updated_at ?? null;
+    },
+
+    async remove(userId, token) {
+      // The user_id filter is the check: a token another account now holds is left alone.
+      const rows = await sql`
+        delete from public.push_token
+        where expo_push_token = ${token} and user_id = ${userId}
+        returning expo_push_token`;
+      return rows.length > 0;
+    },
+  };
+}
+
+// PUT /profiles/me/push-token. The caller comes from the session only (D-109).
+export async function registerPushToken(
+  store: PushTokenStore,
+  userId: string,
+  request: RegisterPushTokenRequest,
+): Promise<RegisterPushTokenResponse> {
+  const updatedAt = await store.register(userId, request.token);
+  if (updatedAt === null) {
+    // As GET /profiles/me does for an account deleted within the token's hour.
+    throw new ApiError('no_session', 'No account for this session');
+  }
+  return { updatedAt };
+}
+
+// DELETE /profiles/me/push-token. A 200 either way, so the answer says nothing about who holds a
+// token the caller does not.
+export async function deletePushToken(
+  store: PushTokenStore,
+  userId: string,
+  request: DeletePushTokenRequest,
+): Promise<DeletePushTokenResponse> {
+  return { deleted: await store.remove(userId, request.token) };
 }
