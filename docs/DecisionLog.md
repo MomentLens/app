@@ -1644,6 +1644,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Reopen if.** Testers at the rehearsal miss the Scan Venue QR button inside the merged banner.
 
 ### D-160: My Media viewer, Delete and Local Only rulings from S-30's read-back
+**Amended (see D-184).** A long-press on a tile in Home's grid starts a multi-select save for a Guest or the Admin. It opens no menu and offers no Delete.
 **Amended (see D-179).** `DELETE /media/{mediaId}` answers 200 with `{ mediaId, deletedAt }` for either authorized deleter (the uploader or the Admin) when `deleted_at` is already set, without enqueueing a second `media_delete`.
 **Decision.** Amends D-130, D-145 and D-153, spec §2.5.3 and §4.12, arch §4.2, and the scopes of S-22 and S-30. Ukasha ruled on each of these on 2026-10-13, at S-30's read-back.
 - My Media offers Move to Local Only wherever it offers local Delete, outside "Removed sub-event": a queued photo, one waiting for the album or for check-in, a stopped one, and a Public draft whose gallery save is not running. The move is one guarded write on the queue's mutation chain, so the runner's next state write finds no match and the photo is never PUT. A draft moves in one SQLite transaction that inserts its `local_only` row and deletes its journal row.
@@ -1954,11 +1955,12 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Reopen if.** Testers expect binary app size in Storage, or `MediaItem` adds an uploader avatar later.
 
 ### D-184: Download rulings from S-28's read-back
-**Decision.** Amends D-118, D-148, spec §2.5.2 and spec §4.21. Ukasha ruled on these on 2026-11-30, at S-28's read-back, and let the routine calls stand.
+**Decision.** Amends D-118, D-148, D-160, spec §2.5.2 and spec §4.21. Ukasha ruled on these on 2026-11-30, at S-28's read-back, and let the routine calls stand.
 - A deleted event keeps the 14-day download window that spec §4.21 and spec §5.6 promise. For 14 days after `event.deleted_at`, `GET /events/{eventId}`, `GET /events/{eventId}/media` and `POST /events/{eventId}/media/images` answer the event's active Guests and its Admin as they answer for a live event, with the event marked deleted. A Photographer keeps getting 404 `not_found`, and so does every other event endpoint, every write included. From day 15 all of them answer 404. S-31a builds this with the delete it depends on, and the serving endpoint's change gets the human read that check always gets (D-68). S-28 builds download for events that are not deleted.
 - A multi-select save holds at most 50 photos, the serving endpoint's batch (D-148). At 50 the app says "You can save up to 50 at a time."
 - Routine calls:
   - Select sits in Home's header for a Guest and the Admin whenever the grid shows, and a long-press on a tile also starts selection. Spec §2.5.2's "post-event" header download is this button.
+  - D-160 refused a long-press in Home's grid when the long-press there meant a menu with Delete. This one opens no menu and deletes nothing: it starts a selection. Ukasha kept it on 2026-11-30, during S-28's mobile build.
   - Share sends one photo, from the single photo view, because `expo-sharing` shares one file.
   - S-30's My Media viewer gets no Download.
   - A save signs its photos when it starts and never reuses a URL a screen cached, because a regeneration deletes the object an older URL names (arch §3). A file R2 refuses is signed again once.
