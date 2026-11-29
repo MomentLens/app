@@ -17,6 +17,7 @@ export * from './invite';
 export * from './join-request';
 export * from './media';
 export * from './profile';
+export * from './push';
 export * from './reference';
 export * from './review-queue';
 export * from './sub-event';
