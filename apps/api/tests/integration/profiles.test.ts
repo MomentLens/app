@@ -145,6 +145,8 @@ describe('GET /profiles/me', () => {
       fullName: 'Bilal Ahmed',
       avatar: null,
       consentRequired: true,
+      notifyApproval: true,
+      notifyAlbum: true,
     });
     expect(text).not.toContain(A);
     expect(text).not.toContain('Ayesha');

@@ -29,6 +29,8 @@ export const ErrorCode = z.enum([
   'membership_changed',
   'invite_changed',
   'venue_qr_changed',
+  'no_accepted_reference',
+  'last_accepted_reference',
   // 422
   'event_full',
   'too_many_unfinished',

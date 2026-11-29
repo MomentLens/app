@@ -24,8 +24,9 @@ export type AccessVersion = z.infer<typeof AccessVersion>;
  * membership's join or rejoin time. Pending Approvals reuses this base shape (D-144, D-157).
  * It carries no verification state, avatar key or face data.
  *
- * S-06 returns `avatar: null` for everyone. S-29 supplies event-scoped avatar privacy through
- * the shared presigner; the contract reserves that nullable image shape now.
+ * S-29 supplies event-scoped avatar privacy through `presignAvatar`: a member's avatar is
+ * presigned for the caller, or null when that member has Do Not Publish active in this event and
+ * is not the caller (D-35, D-129, D-183).
  */
 export const Attendee = z.object({
   userId: z.uuid(),

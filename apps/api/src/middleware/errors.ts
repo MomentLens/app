@@ -25,6 +25,8 @@ const STATUS: Record<ErrorCode, number> = {
   membership_changed: 409,
   invite_changed: 409,
   venue_qr_changed: 409,
+  no_accepted_reference: 409,
+  last_accepted_reference: 409,
   event_full: 422,
   too_many_unfinished: 422,
   too_many_references: 422,

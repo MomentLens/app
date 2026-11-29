@@ -13,7 +13,9 @@ export const MAX_JOIN_REQUEST_BATCH = 50;
  * unchanged with an approve, reject or block, so a request cancelled and made again through the
  * other link never matches an old one (D-143).
  *
- * `avatar` is null for everyone, and the API reads no avatar key, until S-29 (D-144).
+ * `avatar` is event-scoped through `presignAvatar`: presigned when the requester has a profile
+ * photo and does not have Do Not Publish active in this event, otherwise null (D-35, D-129,
+ * D-144, D-183).
  */
 export const PendingRequest = Attendee.extend({
   role: InviteRole,
