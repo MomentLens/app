@@ -1,5 +1,6 @@
 import {
   AcceptConsentResponse,
+  ActivateDoNotPublishResponse,
   AlbumStatusResponse,
   ApproveRequestsResponse,
   BlockRequestResponse,
@@ -49,6 +50,7 @@ import {
   SetAvatarResponse,
   SetEventCoverResponse,
   UpdateEventSettingsResponse,
+  UpdateProfileResponse,
   type AcceptConsentRequest,
   type AddBlurRegionRequest,
   type AddSubEventRequest,
@@ -75,6 +77,7 @@ import {
   type ResolveInviteRequest,
   type SetAlbumRequest,
   type UpdateEventSettingsRequest,
+  type UpdateProfileRequest,
   type UpdateSubEventRequest,
 } from '@momentlens/shared-types';
 import {
@@ -434,6 +437,19 @@ export async function getMyProfile(signal?: AbortSignal): Promise<ProfileRespons
   return parseBody('GET /profiles/me', response, ProfileResponse);
 }
 
+// Updates `notifyApproval`, `notifyAlbum`, or both for `owner` (spec §4.19, D-183). Bound to the
+// owning account so a toggle tapped before logout never writes another account's profile.
+export async function updateMyProfile(
+  owner: string,
+  body: UpdateProfileRequest,
+): Promise<UpdateProfileResponse> {
+  const response = await authenticatedRequest('/profiles/me', { method: 'PATCH', body }, owner);
+  if (response.status !== 200) {
+    throw await errorFrom('PATCH /profiles/me', response);
+  }
+  return parseBody('PATCH /profiles/me', response, UpdateProfileResponse);
+}
+
 // A presigned PUT for a new profile photo. The API builds the key from the caller and the
 // uploadId; the app never sees or sends one (root invariant 12). With an owner, only under that
 // account's session, so a photo picked by one account never becomes another's avatar.
@@ -511,6 +527,20 @@ export async function getEvent(eventId: string, signal?: AbortSignal): Promise<G
     throw await errorFrom('GET /events/{eventId}', response);
   }
   return parseBody('GET /events/{eventId}', response, GetEventResponse);
+}
+
+// Permanently activates Do Not Publish for `owner` in one event (spec §2.5.11, D-129, D-183).
+// Requires at least one accepted reference in that event (409 no_accepted_reference otherwise).
+export async function activateDoNotPublish(
+  owner: string,
+  eventId: string,
+): Promise<ActivateDoNotPublishResponse> {
+  const path = `/events/${encodeURIComponent(eventId)}/do-not-publish`;
+  const response = await authenticatedRequest(path, { method: 'POST' }, owner);
+  if (response.status !== 200) {
+    throw await errorFrom('POST /events/{eventId}/do-not-publish', response);
+  }
+  return parseBody('POST /events/{eventId}/do-not-publish', response, ActivateDoNotPublishResponse);
 }
 
 // A presigned PUT for a new cover, for the event's Admin only. The API builds the key; the app
