@@ -45,6 +45,7 @@ import type {
   CreateEventResult,
   MemberAccess,
   EventRecord,
+  ListedEventRecord,
   EventStore,
   SettingsRecord,
   UpdateSettingsResult,
@@ -223,15 +224,16 @@ class FakeEvents implements EventStore {
     return Promise.resolve({ outcome: 'created', event: this.record(event, userId) });
   }
 
-  listForMember(userId: string): Promise<EventRecord[]> {
+  listForMember(userId: string): Promise<ListedEventRecord[]> {
     if (this.failWith) return Promise.reject(this.failWith);
+    // list_my_events computes the dot's timestamps in Postgres, so the fake answers null for both.
     return Promise.resolve(
       [...this.events.values()]
         .filter((e) => {
           const member = e.members.get(userId);
           return member?.status === 'active' && fakeReadable(e, member.role);
         })
-        .map((e) => this.record(e, userId)),
+        .map((e) => ({ ...this.record(e, userId), lastViewedAt: null, latestActivityAt: null })),
     );
   }
 
