@@ -143,6 +143,14 @@ describe('saving photos to the gallery', () => {
     expect(deps.discard).toHaveBeenCalledWith(`file:///cache/save-user-1-${B}.jpg`);
   });
 
+  it('does not sign or download again when the gallery refuses a file it was given', async () => {
+    refuseGallery.add(B);
+    const result = await savePhotos(deps, EVENT, [B]);
+    expect(result).toEqual({ status: 'done', saved: 0, skipped: 0, failed: [B] });
+    expect(signed.map((request) => request.mediaIds)).toEqual([[B]]);
+    expect(deps.download).toHaveBeenCalledTimes(1);
+  });
+
   it('asks for gallery permission before signing, and downloads nothing without it', async () => {
     deps.permission = jest.fn<SaveDeps['permission']>(async () => false);
     expect(await savePhotos(deps, EVENT, [A])).toEqual({ status: 'permission' });
