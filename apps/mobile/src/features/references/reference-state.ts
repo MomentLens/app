@@ -66,6 +66,21 @@ export function statusLabel(reference: Reference): string {
   return byPlatform('Not Used', 'Not used');
 }
 
+// True when deleting `reference` would leave an event with Do Not Publish active and zero
+// accepted references (root invariant 8, D-172, D-183).
+export function isProtectedLastReference(
+  reference: Reference,
+  references: readonly Reference[],
+  dnpActive: boolean,
+): boolean {
+  if (!dnpActive || reference.status !== 'accepted') return false;
+  let accepted = 0;
+  for (const item of references) {
+    if (item.status === 'accepted') accepted++;
+  }
+  return accepted === 1;
+}
+
 // The fields of an ApiError this module reads. Kept structural so the tests need no fetch.
 interface ApiErrorLike {
   status?: number;
@@ -83,6 +98,9 @@ export function referenceProblem(error: unknown, action: ReferenceAction): strin
     return 'The photo could not be uploaded. Check the connection and try again.';
   }
   const { status, code } = (error ?? {}) as ApiErrorLike;
+  if (code === 'last_accepted_reference') {
+    return 'Do Not Publish is on in this event, and this is your last ready reference photo. Add another before you delete this one.';
+  }
   if (code === 'too_many_references') {
     return `You already have ${MAX_REFERENCES_PER_EVENT} reference photos in this event. Delete one to add another.`;
   }

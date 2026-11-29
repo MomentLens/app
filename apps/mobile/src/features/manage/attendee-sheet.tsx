@@ -1,5 +1,6 @@
-import { subEventStatus, type InviteRole } from '@momentlens/shared-types';
+import { subEventStatus, type InviteRole, type PresignedImage } from '@momentlens/shared-types';
 import { onlineManager } from '@tanstack/react-query';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -37,21 +38,40 @@ import {
 import { romanNumeral } from '@/features/schedule/schedule';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
 import { useSheetBottomPadding } from '@/features/schedule/sheet-inset';
+import { presignedSource } from '@/lib/images';
 
 const IOS = Platform.OS === 'ios';
 
-// S-29 supplies event-scoped avatar privacy. This draws only initials, including for the Admin.
-export function AttendeeInitials({ fullName, size = 48 }: { fullName: string; size?: number }) {
+// Event-scoped attendee avatar: presigned photo when Do Not Publish allows it, or initials
+// (D-35, D-129, D-183).
+export function AttendeeInitials({
+  fullName,
+  avatar,
+  size = 48,
+}: {
+  fullName: string;
+  avatar?: PresignedImage | null;
+  size?: number;
+}) {
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, borderRadius: size / 2 }}
-      className="items-center justify-center bg-accentTint">
-      <Text
-        className={`${size >= 80 ? 'font-h1 text-h1' : 'font-fieldLabel text-fieldLabel'} text-accentText`}>
-        {attendeeInitials(fullName)}
-      </Text>
+      className="items-center justify-center overflow-hidden bg-accentTint">
+      {avatar ? (
+        <Image
+          source={presignedSource(avatar)}
+          style={{ width: size, height: size }}
+          contentFit="cover"
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <Text
+          className={`${size >= 80 ? 'font-h1 text-h1' : 'font-fieldLabel text-fieldLabel'} text-accentText`}>
+          {attendeeInitials(fullName)}
+        </Text>
+      )}
     </View>
   );
 }
@@ -208,7 +228,11 @@ export function AttendeeSheet({
       <SheetToolbar onClose={() => router.back()} />
       <ScrollView contentContainerStyle={{ paddingBottom: bottom, gap: 24 }}>
         <View className="ios:items-center ios:gap-3 ios:px-5 android:flex-row android:items-center android:gap-4 android:px-6">
-          <AttendeeInitials fullName={target.fullName} size={IOS ? 80 : 64} />
+          <AttendeeInitials
+            fullName={target.fullName}
+            avatar={target.avatar}
+            size={IOS ? 80 : 64}
+          />
           <View className="gap-1 ios:items-center android:flex-1">
             <Text
               accessibilityRole="header"
