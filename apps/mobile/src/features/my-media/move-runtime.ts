@@ -58,17 +58,25 @@ export const moveDeps: MoveDeps = {
   remove: (mediaId, owner) => deleteMedia(mediaId, owner),
 };
 
-let resuming: Promise<void> | null = null;
-// Finishes moves a kill or a lost answer left between the download and the DELETE (D-160).
+let resuming: { owner: string | null; done: Promise<void> } | null = null;
+// Finishes moves a kill or a lost answer left between the download and the DELETE (D-160). A call
+// for the account already resuming joins that run. One for another account runs after it, since
+// the old run stops as soon as it sees the switch.
 export function resumePendingMoves(): Promise<void> {
-  if (!resuming) {
-    resuming = resumeMoves(moveDeps)
+  const owner = useAuthStore.getState().userId;
+  if (resuming && resuming.owner === owner) return resuming.done;
+  const previous = resuming?.done ?? Promise.resolve();
+  const entry: { owner: string | null; done: Promise<void> } = {
+    owner,
+    done: previous
+      .then(() => resumeMoves(moveDeps))
       .catch(() => undefined)
       .finally(() => {
-        resuming = null;
-      });
-  }
-  return resuming;
+        if (resuming === entry) resuming = null;
+      }),
+  };
+  resuming = entry;
+  return entry.done;
 }
 
 let started = false;
