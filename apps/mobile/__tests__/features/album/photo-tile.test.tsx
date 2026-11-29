@@ -34,7 +34,7 @@ const image = { url: 'https://signed.example/a.webp', cacheKey: 'a#v1', isOwnVar
 // The long press that starts a selection turns the same tile into a selecting one while the finger
 // is still down. React Native's Pressable skips onPress on release only while onLongPress is set,
 // so a tile that drops it would toggle the photo straight back out (S-28, D-184).
-it('keeps a long-press handler while selecting, so the release after it toggles nothing', async () => {
+it('keeps a long-press handler while selecting, and a held press there toggles the photo', async () => {
   const onPress = jest.fn();
   const onToggle = jest.fn();
   const onLongPress = jest.fn();
@@ -59,10 +59,11 @@ it('keeps a long-press handler while selecting, so the release after it toggles 
 
   await renderer.act(() => tree.update(tile(true)));
   expect(typeof pressable(tree).onLongPress).toBe('function');
-  // A long press while selecting starts nothing new.
+  // A press held past the delay while selecting picks or unpicks the photo, as a tap does, and
+  // starts nothing new.
   (pressable(tree).onLongPress as () => void)();
   expect(onLongPress).toHaveBeenCalledTimes(1);
-  expect(onToggle).not.toHaveBeenCalled();
+  expect(onToggle).toHaveBeenCalledWith('a');
   expect(onPress).not.toHaveBeenCalled();
   await renderer.act(() => tree.unmount());
 });
