@@ -56,6 +56,13 @@ export interface EventRecord {
   deletedAt: string | null;
 }
 
+// One event of the caller's Events list: the record and the two timestamps its card's dot compares
+// (spec §2.5.10, D-186). list_my_events computes latestActivityAt per the caller's role.
+export interface ListedEventRecord extends EventRecord {
+  lastViewedAt: string | null;
+  latestActivityAt: string | null;
+}
+
 // What create_event did (supabase/migrations/..._create_event_venue_sub_event_membership.sql).
 // no_account is a valid token whose account was deleted since it was issued.
 export type CreateEventResult =
@@ -117,7 +124,7 @@ export interface EventStore {
   create(userId: string, request: CreateEventRequest): Promise<CreateEventResult>;
   // Every event where the user's membership is active. A deleted event stays while
   // deleted_event_readable holds, for its Admin and Guests only (D-110, D-185).
-  listForMember(userId: string): Promise<EventRecord[]>;
+  listForMember(userId: string): Promise<ListedEventRecord[]>;
   // Every one of the user's own pending memberships, soft-deleted events left out (D-115).
   listJoinRequests(userId: string): Promise<JoinRequest[]>;
   // Null when no event has this id.
@@ -188,6 +195,12 @@ function toRecord(row: z.infer<typeof EventRow>): EventRecord {
     deletedAt: row.deleted_at,
   };
 }
+
+// A row of list_my_events, with the dot's two timestamps that create_event does not return.
+const ListedEventRow = EventRow.extend({
+  last_viewed_at: z.string().transform(toTimestamp).nullable(),
+  latest_activity_at: z.string().transform(toTimestamp).nullable(),
+});
 
 const CreateEventRow = z.discriminatedUnion('outcome', [
   EventRow.extend({ outcome: z.enum(['created', 'repeated']) }),
@@ -383,7 +396,14 @@ export function createEventStore(sql: Sql): EventStore {
     async listForMember(userId) {
       // A function because the span is an aggregate over sub_event.
       const rows = await sql`select * from public.list_my_events(p_user_id => ${userId})`;
-      return z.array(EventRow).parse(rows).map(toRecord);
+      return z
+        .array(ListedEventRow)
+        .parse(rows)
+        .map((row) => ({
+          ...toRecord(row),
+          lastViewedAt: row.last_viewed_at,
+          latestActivityAt: row.latest_activity_at,
+        }));
     },
 
     async findForCaller(eventId, userId) {
@@ -653,7 +673,13 @@ export async function listEvents(
     store.listJoinRequests(userId),
   ]);
   return {
-    events: await Promise.all(records.map((record) => toSummary(record, presignGet))),
+    events: await Promise.all(
+      records.map(async (record) => ({
+        ...(await toSummary(record, presignGet)),
+        lastViewedAt: record.lastViewedAt,
+        latestActivityAt: record.latestActivityAt,
+      })),
+    ),
     joinRequests,
   };
 }

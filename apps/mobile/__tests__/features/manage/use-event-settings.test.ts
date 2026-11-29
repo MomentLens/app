@@ -84,7 +84,7 @@ function seed() {
   queryClient.setQueryData<EventSettings>(eventSettingsQueryKey(EVENT_ID), SETTINGS);
   queryClient.setQueryData<GetEventResponse>(eventQueryKey(EVENT_ID), { event: EVENT });
   queryClient.setQueryData<ListEventsResponse>(EVENTS_QUERY_KEY, {
-    events: [EVENT],
+    events: [{ ...EVENT, lastViewedAt: null, latestActivityAt: null }],
     joinRequests: [],
   });
 }

@@ -1067,11 +1067,12 @@ describe('event endpoints', () => {
 
   it('GETs the caller events and returns them parsed', async () => {
     mockAuth.getSession.mockResolvedValue(signedIn('token-1'));
-    const fetchMock = answersInTurn([200, { events: [event], joinRequests: [] }]);
+    const listed = { ...event, lastViewedAt: null, latestActivityAt: '2026-10-03T14:05:00.000Z' };
+    const fetchMock = answersInTurn([200, { events: [listed], joinRequests: [] }]);
     globalThis.fetch = fetchMock;
     const api = loadApi(BASE_URL);
 
-    await expect(api.listEvents()).resolves.toEqual({ events: [event], joinRequests: [] });
+    await expect(api.listEvents()).resolves.toEqual({ events: [listed], joinRequests: [] });
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.example.test/events');
     expect(initOf(fetchMock, 0).method).toBe('GET');
     expect(initOf(fetchMock, 0).body).toBeUndefined();
