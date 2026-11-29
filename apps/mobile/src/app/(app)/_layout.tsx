@@ -62,6 +62,12 @@ export default function AppLayout() {
         name="photo/[eventId]/[mediaId]"
         options={{ presentation: 'fullScreenModal', gestureEnabled: false }}
       />
+      {/* My Media's viewer for one photo of this account (S-30). Outside the tab stack, as Home's
+          photo view is, so it covers the tab bar. */}
+      <Stack.Screen
+        name="my-media/[eventId]/[itemId]"
+        options={{ presentation: 'fullScreenModal', gestureEnabled: false }}
+      />
       {/* The Review Queue's flagged-photo viewer, as the photo viewer above: a sideways swipe turns
           the page (S-24). */}
       <Stack.Screen

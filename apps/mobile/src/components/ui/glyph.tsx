@@ -43,6 +43,9 @@ export const GLYPH = {
   blur: { ios: 'person.and.background.dotted', android: 'blur_on' },
   info: { ios: 'info.circle', android: 'info' },
   ownVariant: { ios: 'lock.fill', android: 'lock' },
+  // My Media's Move to Local Only and gallery Retry (S-30, design 19).
+  localOnly: { ios: 'lock', android: 'lock' },
+  retry: { ios: 'arrow.clockwise', android: 'refresh' },
 } as const satisfies Record<string, GlyphName>;
 
 interface GlyphProps {

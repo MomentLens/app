@@ -92,6 +92,9 @@ function unqueuedMessage(state: GalleryState | null): string {
 export function useCaptureDrafts(owner: string | null, eventId: string) {
   const [drafts, setDrafts] = useState<CaptureDraft[]>([]);
   const [error, setError] = useState(false);
+  // Which owner and event the drafts were last read for, so a caller can tell an empty list from
+  // one not read yet.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   useEffect(() => {
@@ -104,6 +107,7 @@ export function useCaptureDrafts(owner: string | null, eventId: string) {
         if (active && useAuthStore.getState().userId === owner) {
           setDrafts(items);
           setError(false);
+          setLoadedFor(`${owner}/${eventId}`);
         }
       } catch {
         if (active) setError(true);
@@ -128,5 +132,5 @@ export function useCaptureDrafts(owner: string | null, eventId: string) {
     () => drafts.filter((draft) => draft.userId === owner && draft.eventId === eventId),
     [drafts, owner, eventId],
   );
-  return { drafts: scoped, error, reload };
+  return { drafts: scoped, error, reload, loaded: loadedFor === `${owner}/${eventId}` };
 }

@@ -1,4 +1,6 @@
-import type { SubEvent } from '@momentlens/shared-types';
+import type { MediaImage, SubEvent } from '@momentlens/shared-types';
+import type { ImageSource } from 'expo-image';
+import { presignedSource } from '@/lib/images';
 import type { QueueItem, StoppedReason } from '@/features/upload-queue/types';
 import type { CaptureDraft } from '@/features/capture/capture-store';
 
@@ -81,10 +83,10 @@ export function tileStatus(item: MyMediaItem): {
           item.galleryState === 'saving'
             ? 'Saving to gallery'
             : item.galleryState === 'saved'
-              ? 'Ready to queue. Tap to retry.'
+              ? 'Ready to queue. Hold to retry.'
               : item.galleryState === 'uncertain'
-                ? 'Gallery save interrupted. Tap to retry.'
-                : 'Gallery save needed. Tap to retry.',
+                ? 'Gallery save interrupted. Hold to retry.'
+                : 'Gallery save needed. Hold to retry.',
       };
     case 'stopped':
       return { kind: 'reason', label: REASONS[item.stoppedReason ?? 'invalid_request'] };
@@ -93,7 +95,9 @@ export function tileStatus(item: MyMediaItem): {
     case 'uploading':
       return { kind: 'spinner', label: 'Uploading' };
     case 'published':
-      return { kind: 'check', label: 'Published' };
+      return moving(item)
+        ? { kind: 'spinner', label: 'Moving to this phone' }
+        : { kind: 'check', label: 'Published' };
     case 'local_only':
       return { kind: 'phone', label: 'Local only' };
     case 'waiting_album':
@@ -104,17 +108,61 @@ export function tileStatus(item: MyMediaItem): {
       return { kind: 'clock', label: 'Queued' };
   }
 }
-// Delete removes only the phone's copy of a photo the queue has not sent (D-145). An uploading
-// photo may already be finished on the server, so deleting it would hide a photo that still
-// publishes, and Local Only belongs to S-30.
-export function canDeleteLocally(item: MyMediaItem, removed: boolean): boolean {
-  if (item.state === 'capture_draft') return item.galleryState !== 'saving';
-  if (item.state === 'uploading' || item.state === 'local_only') return false;
-  return removed || (item.state !== 'uploaded' && item.state !== 'published');
+// A published photo holding its downloaded file: a move to Local Only waiting on its DELETE (D-160).
+function moving(item: MyMediaItem): boolean {
+  return item.state === 'published' && Boolean(item.photoPath);
+}
+// How My Media deletes a photo (D-160): on the phone until it uploads, and through
+// DELETE /media/{mediaId} after. Never while it uploads, since S-11 may already have sent it and
+// the photo could still publish, and never while a move to Local Only waits on its DELETE.
+export function deleteKind(item: MyMediaItem): 'local' | 'remote' | null {
+  if (item.state === 'capture_draft') return item.galleryState === 'saving' ? null : 'local';
+  if (item.state === 'uploading' || moving(item)) return null;
+  if (item.state === 'uploaded' || item.state === 'published')
+    return item.mediaId === null ? null : 'remote';
+  return 'local';
+}
+// Move to Local Only, wherever local Delete is offered outside "Removed sub-event", and for a
+// published photo. Never while it uploads or processes, and never without a file to keep (D-160).
+export function canMove(item: MyMediaItem, removed: boolean): boolean {
+  if (removed) return false;
+  switch (item.state) {
+    case 'capture_draft':
+      return item.galleryState !== 'saving';
+    case 'queued':
+    case 'waiting_album':
+    case 'waiting_verification':
+    case 'stopped':
+      return item.photoPath !== null;
+    case 'published':
+      return item.photoPath === null && item.mediaId !== null;
+    default:
+      return false;
+  }
+}
+// What the viewer shows (D-160). A file on the phone opens directly. A photo still processing shows
+// its 300px thumbnail. A published photo opens only through the image-serving endpoint, so the
+// viewer never draws a file the server did not choose for this account (root invariant 3).
+export type ViewerSource =
+  | { kind: 'local'; uri: string }
+  | { kind: 'processing'; uri: string }
+  | { kind: 'remote'; mediaId: string; placeholder: string };
+export function viewerSource(item: MyMediaItem): ViewerSource {
+  if (item.state === 'published' && item.photoUri === null && item.mediaId !== null)
+    return { kind: 'remote', mediaId: item.mediaId, placeholder: item.thumbnailUri };
+  if (item.state === 'uploaded') return { kind: 'processing', uri: item.thumbnailUri };
+  return { kind: 'local', uri: item.photoUri ?? item.thumbnailUri };
+}
+// The served file, cached under the endpoint's key, the object key plus variant_version, never the
+// rotating URL or the media id (root invariant 2, D-86).
+export function remoteImage(image: MediaImage): ImageSource {
+  return presignedSource(image);
 }
 // What the delete dialog says the phone's copy leaves behind. A draft that never reached the
 // gallery, or whose save did not finish, may have no other copy.
 export function deleteWarning(item: MyMediaItem): string {
+  if (item.state === 'local_only')
+    return 'This removes it from MomentLens on this phone and cannot be undone. A photo taken in Local Only has no other copy.';
   if (item.state === 'capture_draft') {
     if (item.galleryState === 'pending' || item.galleryState === 'failed')
       return 'This photo is not in your gallery yet. Deleting removes the only copy.';

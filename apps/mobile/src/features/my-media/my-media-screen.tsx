@@ -2,10 +2,10 @@ import { currentSubEvent, type SubEvent } from '@momentlens/shared-types';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AnchoredMenu, type MenuAnchor } from '@/components/ui/anchored-menu';
+import { AnchoredMenu, type MenuAnchor, type MenuItem } from '@/components/ui/anchored-menu';
 import { Button } from '@/components/ui/button';
 import { Fab } from '@/components/ui/fab';
 import { FormMessage } from '@/components/ui/form-message';
@@ -34,7 +34,11 @@ import { checkInRows } from './check-in-banner';
 import { pickMedia, pickedCapturedAt } from './picker';
 import { PhotoTile } from './photo-tile';
 import { ALBUM_CLOSED_ROW, KEEP_OPEN_ROW, StatusBanner } from './queue-banner';
+import { deleteUploaded, movePublished } from './move-published';
+import { moveDeps, moveUnsent, resumePendingMoves } from './move-runtime';
 import {
+  canMove,
+  deleteKind,
   deleteWarning,
   mediaRows,
   mediaSections,
@@ -123,7 +127,14 @@ function MediaContent({ eventId }: { eventId: string }) {
       return () => cancelAnimationFrame(frame);
     }, [showCaptureSection]),
   );
-  const [menu, setMenu] = useState<{ anchor: MenuAnchor; item: MyMediaItem } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: MenuAnchor; items: MenuItem[] } | null>(null);
+  // A move to Local Only that a lost answer left before its DELETE finishes when My Media opens
+  // (D-160).
+  useFocusEffect(
+    useCallback(() => {
+      void resumePendingMoves();
+    }, []),
+  );
   // A cached schedule draws the sections offline, where adding to the queue matters most. Only
   // having no schedule at all is a load failure.
   const scheduleMissing = !schedule.data && schedule.isError;
@@ -191,22 +202,136 @@ function MediaContent({ eventId }: { eventId: string }) {
       ],
     );
   }
-  function confirmDelete(item: MyMediaItem) {
-    Alert.alert('Delete this photo from this phone?', deleteWarning(item), [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          if (useAuthStore.getState().userId !== item.userId) return;
-          const deleted =
-            item.state === 'capture_draft'
-              ? getCaptures().then((store) => store.remove(item.userId, item.id))
-              : remove(item.userId, item.id);
-          void deleted.catch(() => setProblem('This photo could not be deleted. Try again.'));
+  // The account that owns `item` is still the one signed in. A message for another account's photo
+  // is never shown (spec §4.1).
+  const owns = (item: MyMediaItem) => useAuthStore.getState().userId === item.userId;
+  function deleteLocally(item: MyMediaItem) {
+    if (!owns(item)) return;
+    const deleted =
+      item.state === 'capture_draft'
+        ? getCaptures().then((store) => store.remove(item.userId, item.id))
+        : remove(item.userId, item.id);
+    void deleted.catch(() => setProblem('This photo could not be deleted. Try again.'));
+  }
+  // Through DELETE /media/{mediaId}, with D-130's confirm and no Undo. A lost answer offers a retry,
+  // which the API answers as the first call (D-179).
+  function deleteFromServer(item: MyMediaItem) {
+    if (item.state === 'capture_draft') return;
+    void deleteUploaded(moveDeps, item).then((result) => {
+      if (!owns(item)) return;
+      if (result === 'refused')
+        setProblem(
+          'This photo could not be deleted. Only the person who took it or the organizer can.',
+        );
+      else if (result === 'failed')
+        Alert.alert('Could not delete the photo', 'Check your connection and try again.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Try Again', onPress: () => deleteFromServer(item) },
+        ]);
+    });
+  }
+  // A destructive confirm: an action sheet on iOS and a dialog on Android (D-130).
+  function confirmDestructive(title: string, message: string, onConfirm: () => void) {
+    if (IOS) {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title,
+          message,
+          options: ['Delete Photo', 'Cancel'],
+          destructiveButtonIndex: 0,
+          cancelButtonIndex: 1,
         },
-      },
+        (index) => {
+          if (index === 0) onConfirm();
+        },
+      );
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: onConfirm },
     ]);
+  }
+  function confirmDelete(item: MyMediaItem) {
+    const kind = deleteKind(item);
+    if (kind === 'local')
+      confirmDestructive('Delete this photo from this phone?', deleteWarning(item), () =>
+        deleteLocally(item),
+      );
+    else if (kind === 'remote')
+      confirmDestructive(
+        'Delete this photo?',
+        item.state === 'uploaded'
+          ? 'It won’t be published and can’t be restored.'
+          : 'It’s removed from the album for everyone and can’t be restored.',
+        () => deleteFromServer(item),
+      );
+  }
+  // The confirm states what the move costs, in place of Local Only's first-use notice (D-160).
+  function confirmMove(item: MyMediaItem) {
+    const published = item.state === 'published';
+    Alert.alert(
+      'Move to Local Only?',
+      published
+        ? 'It’s removed from the album for everyone. This phone keeps the copy you see now. It can’t be made Public again, and uninstalling MomentLens deletes it.'
+        : 'It stops uploading and stays only in MomentLens on this phone. A copy already in your gallery stays there. It can’t be made Public again, and uninstalling MomentLens deletes it.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Move', onPress: () => move(item) },
+      ],
+    );
+  }
+  function move(item: MyMediaItem) {
+    setProblem(undefined);
+    const moving = item.state === 'published' ? movePublished(moveDeps, item) : moveUnsent(item);
+    void moving
+      .then((result) => {
+        if (!owns(item)) return;
+        const message: Record<string, string | undefined> = {
+          backup:
+            'Local media backup protection is unavailable. Rebuild the app before moving photos to Local Only.',
+          refused:
+            item.state === 'published'
+              ? 'This photo can no longer be moved. It may have been deleted.'
+              : 'This photo started uploading or saving, so it was not moved.',
+          failed: 'The photo was not moved. Check your connection and try again.',
+          pending:
+            'The photo is saved on this phone. MomentLens removes it from the album once it can reach the server.',
+          gone: 'This photo changed before it could move. Pull to refresh and try again.',
+        };
+        setProblem(message[result]);
+      })
+      .catch(() => {
+        if (owns(item)) setProblem('The photo was not moved. Try again.');
+      });
+  }
+  // What a long press on this photo offers, in design 19's order: the move, then Delete.
+  function actionsFor(item: MyMediaItem, removed: boolean): MenuItem[] {
+    const actions: MenuItem[] = [];
+    if (item.state === 'capture_draft' && item.galleryState !== 'saving' && !removed)
+      actions.push({
+        key: 'retry',
+        label: item.galleryState === 'saved' ? 'Queue Upload' : 'Retry Gallery Save',
+        glyph: GLYPH.retry,
+        onPress: () => retry(item),
+      });
+    if (canMove(item, removed))
+      actions.push({
+        key: 'move',
+        label: 'Move to Local Only',
+        detail: 'Keeps it on this phone only',
+        glyph: GLYPH.localOnly,
+        onPress: () => confirmMove(item),
+      });
+    if (deleteKind(item))
+      actions.push({
+        key: 'delete',
+        label: 'Delete',
+        glyph: GLYPH.trash,
+        destructive: true,
+        onPress: () => confirmDelete(item),
+      });
+    return actions;
   }
   const emptyNotice = (
     <View className="items-center gap-3 px-8 py-12">
@@ -244,19 +369,7 @@ function MediaContent({ eventId }: { eventId: string }) {
           <AnchoredMenu
             anchor={menu?.anchor ?? null}
             onClose={() => setMenu(null)}
-            items={
-              menu
-                ? [
-                    {
-                      key: 'delete',
-                      label: 'Delete',
-                      glyph: GLYPH.trash,
-                      destructive: true,
-                      onPress: () => confirmDelete(menu.item),
-                    },
-                  ]
-                : []
-            }
+            items={menu?.items ?? []}
           />
           {camera ? (
             <Fab
@@ -388,19 +501,18 @@ function MediaContent({ eventId }: { eventId: string }) {
               );
             return (
               <View className="flex-row gap-0.5 pb-0.5">
-                {item.items.map((photo) => (
-                  <PhotoTile
-                    key={photo.id}
-                    item={photo}
-                    eventId={eventId}
-                    removed={item.removed}
-                    onDelete={() => confirmDelete(photo)}
-                    onMenu={(anchor) => setMenu({ anchor, item: photo })}
-                    onRetry={() => {
-                      if (photo.state === 'capture_draft') retry(photo);
-                    }}
-                  />
-                ))}
+                {item.items.map((photo) => {
+                  const actions = actionsFor(photo, item.removed);
+                  return (
+                    <PhotoTile
+                      key={photo.id}
+                      item={photo}
+                      eventId={eventId}
+                      actions={actions}
+                      onMenu={(anchor) => setMenu({ anchor, items: actions })}
+                    />
+                  );
+                })}
                 {Array.from({ length: 3 - item.items.length }, (_, i) => (
                   <View key={`space-${i}`} style={{ flex: 1 }} />
                 ))}

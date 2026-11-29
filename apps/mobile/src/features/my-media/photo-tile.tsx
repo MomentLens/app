@@ -2,47 +2,44 @@ import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
-import type { MenuAnchor } from '@/components/ui/anchored-menu';
-import { Glyph, GLYPH } from '@/components/ui/glyph';
+import type { MenuAnchor, MenuItem } from '@/components/ui/anchored-menu';
+import { Glyph } from '@/components/ui/glyph';
 import { Icon } from '@/components/ui/icon';
-import { canDeleteLocally, tileStatus, type MyMediaItem } from './sections';
+import { tileStatus, type MyMediaItem } from './sections';
 
+// One photo in My Media. A tap opens it full screen, every tile alike (D-160). A long press offers
+// the actions this photo allows: UIKit's context menu on iOS, Material 3's anchored menu on Android
+// (D-127, design 19).
 export function PhotoTile({
   item,
   eventId,
-  onDelete,
+  actions,
   onMenu,
-  removed,
-  onRetry,
 }: {
   item: MyMediaItem;
   eventId: string;
-  onDelete: () => void;
+  actions: readonly MenuItem[];
   onMenu: (anchor: MenuAnchor) => void;
-  removed: boolean;
-  onRetry: () => void;
 }) {
   const ref = useRef<View>(null);
   const status = tileStatus(item);
-  const deletable = canDeleteLocally(item, removed);
+  const href = {
+    pathname: '/my-media/[eventId]/[itemId]',
+    params: { eventId, itemId: item.id },
+  } as const;
   const tile = (
     <Pressable
       ref={ref}
       style={{ flex: 1, aspectRatio: 1 }}
-      accessibilityRole={deletable ? 'button' : 'image'}
+      accessibilityRole="button"
       accessibilityLabel={`Photo, ${status.label}`}
-      accessibilityHint={deletable ? 'Hold to delete the local copy.' : undefined}
-      accessibilityActions={deletable ? [{ name: 'delete', label: 'Delete local photo' }] : []}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'delete') onDelete();
-      }}
-      onPress={
-        item.state === 'capture_draft' && item.galleryState !== 'saving' && !removed
-          ? onRetry
-          : undefined
+      accessibilityHint="Opens the photo."
+      accessibilityActions={actions.map((action) => ({ name: action.key, label: action.label }))}
+      onAccessibilityAction={(event) =>
+        actions.find((action) => action.key === event.nativeEvent.actionName)?.onPress()
       }
       onLongPress={
-        Platform.OS !== 'ios' && deletable
+        Platform.OS !== 'ios' && actions.length
           ? () =>
               ref.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }))
           : undefined
@@ -77,18 +74,29 @@ export function PhotoTile({
       )}
     </Pressable>
   );
-  if (Platform.OS !== 'ios' || !deletable) return tile;
-  // UIKit's context menu comes from Link.Menu (D-127). No Link.Preview: with one, expo-router
-  // preloads the href when the menu opens and navigates to it when the preview is tapped, and this
-  // href is the screen already showing. The tap itself goes nowhere.
+  // No Link.Preview: with one, expo-router preloads the viewer as the menu opens and opens it when
+  // the preview is tapped, which a long press for Delete should not do.
+  if (Platform.OS !== 'ios' || !actions.length) {
+    return (
+      <Link href={href} asChild>
+        {tile}
+      </Link>
+    );
+  }
   return (
-    <Link
-      href={{ pathname: '/event/[id]/media', params: { id: eventId } }}
-      asChild
-      onPress={(event) => event.preventDefault()}>
+    <Link href={href} asChild>
       <Link.Trigger>{tile}</Link.Trigger>
       <Link.Menu>
-        <Link.MenuAction title="Delete" icon={GLYPH.trash.ios} destructive onPress={onDelete} />
+        {actions.map((action) => (
+          <Link.MenuAction
+            key={action.key}
+            title={action.label}
+            subtitle={action.detail}
+            icon={action.glyph?.ios}
+            destructive={action.destructive}
+            onPress={action.onPress}
+          />
+        ))}
       </Link.Menu>
     </Link>
   );
