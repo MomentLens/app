@@ -1,4 +1,5 @@
 import type {
+  EventListItem,
   EventSummary,
   JoinRequest,
   ListEventsResponse,
@@ -30,15 +31,24 @@ export function useEvents({ refetchInterval }: UseEventsOptions = {}) {
   });
 }
 
-function withEvent(list: ListEventsResponse | undefined, event: EventSummary): ListEventsResponse {
+function withEvent(list: ListEventsResponse | undefined, event: EventListItem): ListEventsResponse {
   const others = (list?.events ?? []).filter((existing) => existing.id !== event.id);
   return { events: [...others, event], joinRequests: list?.joinRequests ?? [] };
 }
 
 // Puts an event the create returned into the list straight away, so the landing screen and the
-// Events tab have it before the refetch that follows lands.
+// Events tab have it before the refetch that follows lands. A new event has no visit and no
+// activity yet, so its card shows no dot (D-186). A repeated create of a listed event keeps the
+// dot's timestamps it already has.
 export function rememberCreatedEvent(event: EventSummary): void {
-  queryClient.setQueryData<ListEventsResponse>(EVENTS_QUERY_KEY, (list) => withEvent(list, event));
+  queryClient.setQueryData<ListEventsResponse>(EVENTS_QUERY_KEY, (list) => {
+    const listed = list?.events.find((existing) => existing.id === event.id);
+    return withEvent(list, {
+      ...event,
+      lastViewedAt: listed?.lastViewedAt ?? null,
+      latestActivityAt: listed?.latestActivityAt ?? null,
+    });
+  });
   void queryClient.invalidateQueries({ queryKey: EVENTS_QUERY_KEY });
 }
 
