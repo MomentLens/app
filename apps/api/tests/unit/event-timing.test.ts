@@ -10,6 +10,7 @@ const event = {
   startsAt: '2026-12-10T14:00:00.000Z',
   endsAt: '2026-12-11T23:00:00.000Z',
   archivedAt: null,
+  deletedAt: null,
 };
 
 function at(iso: string): Date {
@@ -45,6 +46,16 @@ describe('eventTiming', () => {
   ])('is past when archived, %s', (_when, now) => {
     const archived = { ...event, archivedAt: '2026-12-05T09:30:00.000Z' };
     expect(eventTiming(archived, at(now))).toBe('past');
+  });
+
+  it.each([
+    ['before it starts', '2026-12-01T00:00:00.000Z'],
+    ['while it runs', '2026-12-10T18:00:00.000Z'],
+    ['after it ends', '2026-12-20T00:00:00.000Z'],
+  ])('is past when deleted, %s', (_when, now) => {
+    // D-185: a deleted event is listed under Past for its 14 days, whatever its span.
+    const deleted = { ...event, deletedAt: '2026-12-05T09:30:00.000Z' };
+    expect(eventTiming(deleted, at(now))).toBe('past');
   });
 
   it('compares instants, so the offset a time was written in changes nothing', () => {

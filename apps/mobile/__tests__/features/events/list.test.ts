@@ -18,6 +18,7 @@ function event(startsAt: string, endsAt: string, extra: Partial<EventSummary> = 
     endsAt,
     archivedAt: null,
     albumOpen: false,
+    deletedAt: null,
     ...extra,
   };
 }

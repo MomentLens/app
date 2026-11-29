@@ -64,6 +64,7 @@ const EVENT: EventSummary = {
   endsAt: '2026-10-31T18:00:00.000Z',
   archivedAt: null,
   albumOpen: false,
+  deletedAt: null,
 };
 const PICKED = { uri: 'file:///cover.jpg', width: 1200, height: 800 };
 
