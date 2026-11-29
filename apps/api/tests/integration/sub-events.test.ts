@@ -89,6 +89,7 @@ class FakeEvents implements EventStore {
   updateSettings = () => Promise.reject(new Error('not used here'));
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
+  markViewed = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
   markDeleted = () => Promise.reject(new Error('not used here'));
   markArchived = () => Promise.reject(new Error('not used here'));

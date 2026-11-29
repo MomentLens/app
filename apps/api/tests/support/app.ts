@@ -16,6 +16,7 @@ import type { MediaImagesStore } from '../../src/services/media-images';
 import type { PhotoFlagStore } from '../../src/services/photo-flags';
 import type { ReferenceStore } from '../../src/services/references';
 import type { ReviewQueueStore } from '../../src/services/review-queue';
+import { silentNotifier } from '../../src/services/push';
 import type { SubEventStore } from '../../src/services/sub-events';
 
 // R2 settings that presign for real, with no network and no account. A URL signed with them
@@ -39,6 +40,7 @@ const noEvents: EventStore = {
   updateSettings: () => Promise.reject(new Error('no event store in this test')),
   albumStatus: () => Promise.resolve(null),
   setAlbum: () => Promise.resolve(null),
+  markViewed: () => Promise.resolve(null),
   activateDoNotPublish: () => Promise.reject(new Error('no event store in this test')),
   markDeleted: () => Promise.reject(new Error('no event store in this test')),
   markArchived: () => Promise.reject(new Error('no event store in this test')),
@@ -128,6 +130,11 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
       accepted: () => Promise.resolve(false),
       accept: () => Promise.reject(new Error('no consent store in this test')),
     },
+    pushTokens: {
+      register: () => Promise.reject(new Error('no push token store in this test')),
+      remove: () => Promise.reject(new Error('no push token store in this test')),
+    },
+    notifier: silentNotifier,
     events: noEvents,
     attendees: {
       list: () => Promise.reject(new Error('no attendee store in this test')),

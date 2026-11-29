@@ -29,6 +29,7 @@ import { MAX_ACTIVE_GUESTS } from '../../src/services/events';
 import type { InvitePreviewRecord, InviteStore, JoinResult } from '../../src/services/invites';
 import { startApp, TEST_R2, testDeps } from '../support/app';
 import type { RunningApp } from '../support/app';
+import { recordingNotifier } from '../support/fake-push';
 
 const A = randomUUID();
 const B = randomUUID();
@@ -215,9 +216,10 @@ class FakeInvites implements InviteStore {
 
 let store: FakeInvites;
 let app: RunningApp;
+const pushes = recordingNotifier();
 
 function deps(overrides: Partial<AppDeps> = {}): AppDeps {
-  return testDeps({ verifyToken, invites: store, ...overrides });
+  return testDeps({ verifyToken, invites: store, notifier: pushes.notifier, ...overrides });
 }
 
 beforeAll(async () => {
@@ -237,6 +239,7 @@ beforeEach(() => {
   store.cancels.length = 0;
   store.failWith = null;
   store.unknownUsers.clear();
+  pushes.calls.length = 0;
 });
 
 function send(
@@ -615,6 +618,85 @@ describe('POST /invites/join', () => {
     const response = await send('POST', '/invites/join', 'token-a', { token: guest.token });
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain('connection reset');
+  });
+});
+
+// The Admin's Approval Alert for a new request (spec §4.16, D-186). Only a join that left the
+// caller pending, made now or remade after a removal, sends one. The notifier finds the event from
+// the same invite and sends nothing when it is gone.
+describe("POST /invites/join, the Admin's alert", () => {
+  it('alerts the Admin to a new request on a manual event, by the invite the caller used', async () => {
+    const { guest } = store.seed({ [B]: ['admin', 'active'] }, { approvalMode: 'manual' });
+    const response = await send('POST', '/invites/join', 'token-a', { code: guest.code });
+    expect(response.status).toBe(201);
+    expect(pushes.calls).toEqual([
+      { method: 'joinRequested', lookup: { code: guest.code }, requesterId: A },
+    ]);
+  });
+
+  it('alerts the Admin when a removed person rejoins a manual event as pending', async () => {
+    const { guest } = store.seed(
+      { [B]: ['admin', 'active'], [A]: ['guest', 'removed'] },
+      { approvalMode: 'manual' },
+    );
+    const response = await send('POST', '/invites/join', 'token-a', { token: guest.token });
+    expect(response.status).toBe(200);
+    expect(pushes.calls).toEqual([
+      { method: 'joinRequested', lookup: { token: guest.token }, requesterId: A },
+    ]);
+  });
+
+  it('sends nothing for a repeat of a pending request or of an active membership', async () => {
+    const pending = store.seed(
+      { [B]: ['admin', 'active'], [A]: ['guest', 'pending'] },
+      { approvalMode: 'manual' },
+    );
+    expect(
+      (await send('POST', '/invites/join', 'token-a', { token: pending.guest.token })).status,
+    ).toBe(200);
+    const active = store.seed(
+      { [B]: ['admin', 'active'], [A]: ['guest', 'active'] },
+      { approvalMode: 'manual' },
+    );
+    expect(
+      (await send('POST', '/invites/join', 'token-a', { token: active.guest.token })).status,
+    ).toBe(200);
+    expect(pushes.calls).toEqual([]);
+  });
+
+  it('sends nothing for a join to an auto event, which asks nobody', async () => {
+    const { guest } = store.seed({ [B]: ['admin', 'active'] });
+    const response = await send('POST', '/invites/join', 'token-a', { token: guest.token });
+    expect(response.status).toBe(201);
+    expect(pushes.calls).toEqual([]);
+  });
+
+  it('sends nothing for a refused join: dead, blocked, full or no account', async () => {
+    const guests = Object.fromEntries(
+      Array.from({ length: MAX_ACTIVE_GUESTS }, () => [randomUUID(), ['guest', 'active']]),
+    ) as Record<string, [MembershipRole, MembershipStatus]>;
+    const full = store.seed({ [B]: ['admin', 'active'], ...guests });
+    expect(
+      (await send('POST', '/invites/join', 'token-a', { token: full.guest.token })).status,
+    ).toBe(422);
+    const blocked = store.seed(
+      { [B]: ['admin', 'active'], [A]: ['guest', 'blocked'] },
+      { approvalMode: 'manual' },
+    );
+    expect(
+      (await send('POST', '/invites/join', 'token-a', { token: blocked.guest.token })).status,
+    ).toBe(403);
+    const dead = store.seed({ [B]: ['admin', 'active'] }, { approvalMode: 'manual' });
+    dead.guest.revoked = true;
+    expect(
+      (await send('POST', '/invites/join', 'token-a', { token: dead.guest.token })).status,
+    ).toBe(404);
+    const manual = store.seed({ [B]: ['admin', 'active'] }, { approvalMode: 'manual' });
+    store.unknownUsers.add(A);
+    expect(
+      (await send('POST', '/invites/join', 'token-a', { token: manual.guest.token })).status,
+    ).toBe(401);
+    expect(pushes.calls).toEqual([]);
   });
 });
 

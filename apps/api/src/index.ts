@@ -20,9 +20,11 @@ import { createPhotoFlagStore } from './services/photo-flags';
 import {
   createConsentStore,
   createFindProfile,
+  createPushTokenStore,
   createSetAvatar,
   createUpdateProfile,
 } from './services/profiles';
+import { createNotifier, createPushStore } from './services/push';
 import { createReferenceStore } from './services/references';
 import { createReviewQueueStore } from './services/review-queue';
 import { createSubEventStore } from './services/sub-events';
@@ -76,6 +78,8 @@ createApp({
   updateProfile: createUpdateProfile(sql),
   setAvatar: createSetAvatar(sql),
   consent: createConsentStore(sql),
+  pushTokens: createPushTokenStore(sql),
+  notifier: createNotifier({ store: createPushStore(sql), logger }),
   events: createEventStore(sql),
   attendees: createAttendeeStore(sql),
   joinRequests: createJoinRequestStore(sql),
