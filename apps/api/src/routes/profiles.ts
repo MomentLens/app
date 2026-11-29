@@ -9,6 +9,8 @@ export interface ProfileHandlers {
   acceptConsent: RequestHandler;
   createAvatarUpload: RequestHandler;
   setAvatar: RequestHandler;
+  registerPushToken: RequestHandler;
+  deletePushToken: RequestHandler;
 }
 
 // requireAuth sits on the route, not on the router with router.use, which would also run it for
@@ -21,5 +23,7 @@ export function profilesRouter(auth: RequestHandler, handlers: ProfileHandlers):
   router.post('/profiles/me/consent', auth, jsonBody, handlers.acceptConsent);
   router.post('/profiles/me/avatar-upload', auth, handlers.createAvatarUpload);
   router.put('/profiles/me/avatar', auth, jsonBody, handlers.setAvatar);
+  router.put('/profiles/me/push-token', auth, jsonBody, handlers.registerPushToken);
+  router.delete('/profiles/me/push-token', auth, jsonBody, handlers.deletePushToken);
   return router;
 }
