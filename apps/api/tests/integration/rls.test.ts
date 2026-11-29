@@ -525,6 +525,9 @@ if (project === null) {
     const store = createEventStore(db);
     const events: string[] = [];
     const HOUR = 60 * 60 * 1000;
+    // A deleted_at `days` days and `beforeMs` more before now. A negative beforeMs is later.
+    const daysAgo = (days: number, beforeMs: number) =>
+      new Date(Date.now() - days * 24 * HOUR - beforeMs).toISOString();
     const T0 = Date.parse('2026-12-10T14:00:00.000Z');
     const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -757,7 +760,7 @@ if (project === null) {
       await expect(eventsWithRequestId(body.requestId)).resolves.toEqual([]);
     });
 
-    it('lists an event to active members only, and to nobody once soft-deleted', async () => {
+    it('lists an event to active members only, and a deleted one only inside its window', async () => {
       const [a, b] = [await createNamedUser(), await createNamedUser()];
       const body = request();
       const event = await createdEvent(a.id, body);
@@ -780,11 +783,88 @@ if (project === null) {
         .eq('user_id', b.id);
       await expect(store.listForMember(b.id)).resolves.toEqual([{ ...event, role: 'guest' }]);
 
-      await admin.from('event').update({ deleted_at: new Date().toISOString() }).eq('id', event.id);
+      // Inside the 14-day window the Admin and a Guest still find it, marked deleted (D-185).
+      const deletedAt = new Date().toISOString();
+      await admin.from('event').update({ deleted_at: deletedAt }).eq('id', event.id);
+      await expect(store.listForMember(a.id)).resolves.toEqual([{ ...event, deletedAt }]);
+      await expect(store.listForMember(b.id)).resolves.toEqual([
+        { ...event, role: 'guest', deletedAt },
+      ]);
+      // A retry of the create that made it finds it gone, rather than returning a deleted event,
+      // although list_my_events still lists it to the Admin (arch:event).
+      await expect(create(a.id, body)).resolves.toEqual({ outcome: 'gone' });
+
+      await admin
+        .from('event')
+        .update({ deleted_at: daysAgo(14, HOUR) })
+        .eq('id', event.id);
       await expect(store.listForMember(a.id)).resolves.toEqual([]);
       await expect(store.listForMember(b.id)).resolves.toEqual([]);
-      // A retry of the create that made it finds it gone, rather than returning a deleted event.
       await expect(create(a.id, body)).resolves.toEqual({ outcome: 'gone' });
+    });
+
+    // deleted_event_readable, through list_my_events and get_my_event (D-184, D-185). The window is
+    // now() < deleted_at + 14 days, so an hour either side of day 14 tests its edge without
+    // depending on the test machine's clock agreeing with the database's to the second.
+    it('answers a deleted event to its Admin and Guests for 14 days, and to a Photographer never', async () => {
+      const [a, g, p] = [await createNamedUser(), await createNamedUser(), await createNamedUser()];
+      const event = await createdEvent(a.id);
+      await addMember(event.id, g.id, 'guest', 'active');
+      await addMember(event.id, p.id, 'photographer', 'active');
+      const row = async (userId: string) => {
+        const result = await admin.rpc('get_my_event', {
+          p_event_id: event.id,
+          p_user_id: userId,
+        });
+        expect(result.error).toBeNull();
+        return (result.data as { id: string | null; deleted_at: string | null }[])[0];
+      };
+      const listed = async (userId: string) =>
+        (await store.listForMember(userId)).map((listedEvent) => listedEvent.id);
+
+      const inside = daysAgo(14, -HOUR);
+      await admin.from('event').update({ deleted_at: inside }).eq('id', event.id);
+      for (const userId of [a.id, g.id]) {
+        const shown = await row(userId);
+        expect(shown?.id).toBe(event.id);
+        expect(new Date(shown?.deleted_at ?? '').toISOString()).toBe(inside);
+        await expect(listed(userId)).resolves.toEqual([event.id]);
+      }
+      await expect(row(p.id)).resolves.toMatchObject({ deleted: true, id: null, deleted_at: null });
+      await expect(listed(p.id)).resolves.toEqual([]);
+
+      await admin
+        .from('event')
+        .update({ deleted_at: daysAgo(14, HOUR) })
+        .eq('id', event.id);
+      for (const userId of [a.id, g.id, p.id]) {
+        await expect(row(userId)).resolves.toMatchObject({
+          deleted: true,
+          id: null,
+          deleted_at: null,
+        });
+        await expect(listed(userId)).resolves.toEqual([]);
+      }
+    });
+
+    it('keeps a deleted event from a member who is not active, inside the window too', async () => {
+      const [a, g] = [await createNamedUser(), await createNamedUser()];
+      const event = await createdEvent(a.id);
+      await addMember(event.id, g.id, 'guest', 'pending');
+      await admin.from('event').update({ deleted_at: new Date().toISOString() }).eq('id', event.id);
+      for (const status of ['pending', 'blocked', 'removed']) {
+        await admin
+          .from('membership')
+          .update({ status })
+          .eq('event_id', event.id)
+          .eq('user_id', g.id);
+        const result = await admin.rpc('get_my_event', { p_event_id: event.id, p_user_id: g.id });
+        expect(result.error).toBeNull();
+        expect(result.data).toEqual([
+          expect.objectContaining({ deleted: true, status, id: null, deleted_at: null }),
+        ]);
+        await expect(store.listForMember(g.id)).resolves.toEqual([]);
+      }
     });
 
     // get_my_event, read for GET /events/{eventId} (D-118).
@@ -872,6 +952,7 @@ if (project === null) {
         // Withheld with the rest, so a refused caller learns nothing about the album (D-161).
         album_open: null,
         dnp_activated_at: null,
+        deleted_at: null,
       };
       const row = async (userId: string) => {
         const result = await admin.rpc('get_my_event', {
@@ -902,7 +983,19 @@ if (project === null) {
         album_open: false,
       });
 
+      // The Admin keeps the event for 14 days after deletion (D-185), and from day 15 gets nothing.
       await admin.from('event').update({ deleted_at: new Date().toISOString() }).eq('id', event.id);
+      await expect(row(a.id)).resolves.toMatchObject({ deleted: true, cover_key: coverKey });
+      await expect(row(b.id)).resolves.toEqual({
+        deleted: true,
+        role: 'guest',
+        status: 'pending',
+        ...hidden,
+      });
+      await admin
+        .from('event')
+        .update({ deleted_at: daysAgo(14, HOUR) })
+        .eq('id', event.id);
       await expect(row(a.id)).resolves.toEqual({
         deleted: true,
         role: 'admin',
@@ -1236,6 +1329,12 @@ if (project === null) {
         const albumCall = await client.rpc('album_status', { p_event_id: event.id });
         expect(albumCall.error).not.toBeNull();
         expect(albumCall.data).toBeNull();
+        const windowCall = await client.rpc('deleted_event_readable', {
+          p_deleted_at: new Date().toISOString(),
+          p_role: 'guest',
+        });
+        expect(windowCall.error).not.toBeNull();
+        expect(windowCall.data).toBeNull();
         // join_event takes the user as a parameter, so a caller who could run it could put anyone
         // into any event, past the cap. resolve_invite would read anyone's membership.
         const joinCall = await client.rpc(
