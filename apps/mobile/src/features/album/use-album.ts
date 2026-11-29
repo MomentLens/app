@@ -95,7 +95,7 @@ export function useUploaders(eventId: string) {
 // GET /events/{eventId}/media/people for the People half of the filter sheet. It reads again every
 // time the sheet opens, because a match can change without anything the app is told about: a
 // reference added, `reprocess`, or someone turning Do Not Publish on (D-176). Not persisted.
-export function usePeople(eventId: string) {
+export function usePeople(eventId: string, enabled = true) {
   return useQuery({
     queryKey: peopleQueryKey(eventId),
     queryFn: async ({ signal }) => {
@@ -108,6 +108,7 @@ export function usePeople(eventId: string) {
         throw error;
       }
     },
+    enabled,
     retry: retryUnlessRefused,
     staleTime: 0,
     refetchOnMount: 'always',
