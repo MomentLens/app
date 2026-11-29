@@ -136,13 +136,14 @@ export const JoinEventResponse = z.object({
 export type JoinEventResponse = z.infer<typeof JoinEventResponse>;
 
 /**
- * DELETE /events/{eventId}/join-request, for a signed-in caller, with no body. It deletes the
- * caller's own row in that event, and only while the row is `pending` (arch:membership).
+ * DELETE /events/{eventId}/join-request, for a signed-in caller, with no body. It updates the
+ * caller's `pending` row in that event to `removed`, preserving `dnp_activated_at` and advancing
+ * `access_version` (arch:membership, D-144, D-183).
  *
- * `membership` is what the caller holds afterwards, always with a 200. It is null once the request
- * is gone, whether this call deleted it or there was none. A row in any other state is left alone
- * and returned, so a cancel that loses a race with an approve comes back `active` and the app
- * opens Event Home.
+ * `membership` is what the caller holds afterwards, always with a 200. It has status `removed`
+ * once cancelled, or null when the caller had no row in that event. A row in any other state
+ * (`active`, `blocked`, or already `removed`) is left alone and returned, so a cancel that loses a
+ * race with an approve comes back `active` and the app opens Event Home.
  */
 export const CancelJoinRequestResponse = z.object({
   membership: Membership.nullable(),

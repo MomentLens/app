@@ -126,6 +126,9 @@ export async function getOwnProfile(
     fullName: record.fullName,
     avatar: await presignAvatar(record, userId, presignGet),
     consentRequired: !accepted,
+    // S-29's api build reads profile.notify_approval and profile.notify_album here.
+    notifyApproval: true,
+    notifyAlbum: true,
   };
 }
 

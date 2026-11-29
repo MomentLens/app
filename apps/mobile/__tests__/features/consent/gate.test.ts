@@ -51,6 +51,8 @@ const profile = (userId: string, consentRequired: boolean) => ({
   fullName: 'Ayesha Khan',
   avatar: null,
   consentRequired,
+  notifyApproval: true,
+  notifyAlbum: true,
 });
 
 describe('the consent gate (spec §4.18, D-161)', () => {

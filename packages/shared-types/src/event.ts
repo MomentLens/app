@@ -267,14 +267,41 @@ export type VerificationState = z.infer<typeof VerificationState>;
  * - `verification` is the caller's state, computed by the server. `everySubEvent` covers a manual
  *   check-in or an exempt role, Admin or Photographer. `subEventIds` names only this caller's
  *   check-ins in this event (D-155).
- * - The field is optional for Events-list seeds and cached responses that predate S-15. Its
+ * - `dnpActivatedAt` is `membership.dnp_activated_at` for this caller in this event: a timestamp
+ *   when Do Not Publish is active, or null when it is off (D-129, D-174, D-183). `GET
+ *   /events/{eventId}` always returns a timestamp or null; the field is optional for Events-list
+ *   seeds and cached responses that predate S-29.
+ * - `verification` is optional for Events-list seeds and cached responses that predate S-15. Its
  *   absence leaves the upload gate to pre-flight, so it has no default (D-155).
  */
 export const GetEventResponse = z.object({
   event: EventSummary,
   verification: VerificationState.optional(),
+  dnpActivatedAt: Timestamp.nullable().optional(),
 });
 export type GetEventResponse = z.infer<typeof GetEventResponse>;
+
+/**
+ * POST /events/{eventId}/do-not-publish, for any active member of the event, with no request body
+ * (spec §4.11, D-56, D-87, D-129, D-183).
+ *
+ * Calls `activate_dnp` in one transaction: requires at least one `accepted` reference for the
+ * caller in this event, sets `membership.dnp_activated_at` when null, and enqueues one
+ * `reprocess` job for this event. Repeating the call when Do Not Publish is already active
+ * returns 200 with the existing `dnpActivatedAt` and enqueues no second job. Archived events permit
+ * activation.
+ *
+ * Refusals, in order:
+ * - 401 `no_session` when unauthenticated.
+ * - 400 `invalid_request` for a path id that is not a uuid.
+ * - 404 `not_found` for an unknown or soft-deleted event.
+ * - 403 `not_member` for a non-active member (pending, removed, blocked, or never joined).
+ * - 409 `no_accepted_reference` when the caller has no `accepted` reference in this event.
+ */
+export const ActivateDoNotPublishResponse = z.object({
+  dnpActivatedAt: Timestamp,
+});
+export type ActivateDoNotPublishResponse = z.infer<typeof ActivateDoNotPublishResponse>;
 
 /**
  * POST /events/{eventId}/cover-upload, for the event's Admin only. The request has no body.
