@@ -175,6 +175,7 @@ describe('GetEventResponse verification', () => {
     endsAt: subEvent.endsAt,
     archivedAt: null,
     albumOpen: false,
+    deletedAt: null,
   };
 
   it('preserves absence for an old cache or an Events-list seed', () => {
