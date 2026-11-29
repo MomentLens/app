@@ -128,3 +128,54 @@ describe('Public captures in a closed album (D-161)', () => {
     expect(await queue.listForEvent('A', 'event')).toMatchObject([{ state: 'local_only' }]);
   });
 });
+
+// S-30: a Public draft moves to Local Only in one transaction (D-160).
+describe('moving a Public draft to Local Only', () => {
+  const row = (table: string, id: string) =>
+    database.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as
+      Record<string, unknown> | undefined;
+  it.each(['pending', 'failed', 'uncertain', 'saved'] as const)(
+    'moves a %s draft: inserts the Local Only row and deletes the journal row, keeping its files',
+    async (state) => {
+      await captures.persist('c1', shot, 'file:///camera.jpg');
+      database.prepare('UPDATE capture_journal SET galleryState = ? WHERE id = ?').run(state, 'c1');
+      expect(await captures.toLocalOnly('A', 'c1')).toBe(true);
+      expect(row('capture_journal', 'c1')).toBeUndefined();
+      expect(row('queue_item', 'c1')).toMatchObject({
+        state: 'local_only',
+        photoPath: 'A/c1/original.jpg',
+        thumbnailPath: 'A/c1/thumb.webp',
+        subEventId: 'sub',
+        capturedAt: shot.capturedAt,
+      });
+      expect(await queue.nextUpload('A', Date.now(), [])).toBeNull();
+      await queue.sweep();
+      expect([...disk].sort()).toEqual(['A/c1/original.jpg', 'A/c1/thumb.webp']);
+    },
+  );
+  it('makes a thumbnail for a draft that has none', async () => {
+    await captures.persist('c1', shot, 'file:///camera.jpg');
+    database.prepare('UPDATE capture_journal SET thumbnailPath = NULL WHERE id = ?').run('c1');
+    disk.delete('A/c1/thumb.webp');
+    expect(await captures.toLocalOnly('A', 'c1')).toBe(true);
+    expect(row('queue_item', 'c1')).toMatchObject({ thumbnailPath: 'A/c1/thumb.webp' });
+  });
+  it('refuses a draft whose gallery save is running, a handed-off one and another account', async () => {
+    await captures.persist('c1', shot, 'file:///camera.jpg');
+    await captures.claimGallery('A', 'c1', false);
+    expect(await captures.toLocalOnly('A', 'c1')).toBe(false);
+    expect(row('capture_journal', 'c1')).toMatchObject({ galleryState: 'saving' });
+    await captures.galleryResult('A', 'c1', true);
+    expect(await captures.toLocalOnly('B', 'c1')).toBe(false);
+    await captures.handoff('A', 'c1');
+    expect(await captures.toLocalOnly('A', 'c1')).toBe(false);
+    expect(row('queue_item', 'c1')).toMatchObject({ state: 'queued' });
+  });
+  it('leaves a gallery result that lands after the move with nothing to change', async () => {
+    await captures.persist('c1', shot, 'file:///camera.jpg');
+    await captures.toLocalOnly('A', 'c1');
+    expect(await captures.claimGallery('A', 'c1', true)).toBe(false);
+    await expect(captures.handoff('A', 'c1')).rejects.toThrow('unavailable');
+    expect(row('queue_item', 'c1')).toMatchObject({ state: 'local_only' });
+  });
+});
