@@ -13,6 +13,7 @@ export interface EventHandlers {
   updateSettings: RequestHandler;
   getAlbum: RequestHandler;
   setAlbum: RequestHandler;
+  markViewed: RequestHandler;
   cancelJoinRequest: RequestHandler;
   activateDoNotPublish: RequestHandler;
   delete: RequestHandler;
@@ -32,6 +33,7 @@ export function eventsRouter(auth: RequestHandler, handlers: EventHandlers): Rou
   router.patch('/events/:eventId/settings', auth, jsonBody, handlers.updateSettings);
   router.get('/events/:eventId/album', auth, handlers.getAlbum);
   router.put('/events/:eventId/album', auth, jsonBody, handlers.setAlbum);
+  router.post('/events/:eventId/viewed', auth, handlers.markViewed);
   router.delete('/events/:eventId/join-request', auth, handlers.cancelJoinRequest);
   router.post('/events/:eventId/do-not-publish', auth, handlers.activateDoNotPublish);
   router.post('/events/:eventId/delete', auth, handlers.delete);

@@ -23,6 +23,7 @@ import type { Sql } from '../db/sql';
 import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { MAX_ACTIVE_GUESTS, presignCover, toTimestamp } from './events';
+import type { Notifier } from './push';
 
 // A live invite's preview before its cover is presigned (D-115). Timestamps are already in
 // toISOString form.
@@ -219,8 +220,13 @@ export async function resolveInvite(
 
 // POST /invites/join. created is true only when this call inserted the caller's row, so a rejoin
 // and a repeat answer 200 (hb §5.3).
+//
+// A join this call left pending, new or a rejoin after a removal, alerts the event's Admin after
+// it commits. A repeat (member) changed nothing and sends nothing, nor does a join that made the
+// caller active, since nobody has to approve it (spec §4.16, D-186).
 export async function joinEvent(
   store: InviteStore,
+  notifier: Notifier,
   userId: string,
   lookup: InviteLookup,
 ): Promise<{ created: boolean; membership: JoinEventResponse['membership'] }> {
@@ -229,6 +235,9 @@ export async function joinEvent(
     case 'created':
     case 'rejoined':
     case 'member':
+      if (result.outcome !== 'member' && result.membership.status === 'pending') {
+        void notifier.joinRequested(lookup, userId);
+      }
       return { created: result.outcome === 'created', membership: result.membership };
     case 'dead':
       throw new ApiError('not_found', 'No live invite has this token or code');
