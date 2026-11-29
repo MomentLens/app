@@ -16,6 +16,9 @@ export function useTabBarColors() {
   const primary = useTokenColor('textPrimary');
   const secondary = useTokenColor('textSecondary');
   const gold = useTokenColor('accentText');
+  // Android's press ripple. Left unset, it takes the system theme's colour, so a phone in dark mode
+  // draws a dark ripple over the light tab bar the app chose. Material 3 presses at 10% on-surface.
+  const ripple = useTokenColor('textPrimary', 0.1);
 
   const idle = Platform.OS === 'ios' ? primary : secondary;
   const selected = Platform.OS === 'ios' ? gold : primary;
@@ -23,6 +26,7 @@ export function useTabBarColors() {
   return {
     backgroundColor: CREATE_IN_TAB_BAR ? undefined : container,
     indicatorColor: indicator,
+    rippleColor: ripple,
     iconColor: { default: idle, selected },
     labelStyle: { default: { color: idle }, selected: { color: selected } },
   };
