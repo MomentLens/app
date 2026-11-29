@@ -249,7 +249,7 @@ Every endpoint follows these, so the app has one way to read an answer. They exi
 | 401 | No session, or it expired | `no_session` |
 | 403 | Not an active member of this event, blocked from joining it, or the wrong role | `not_member`, `wrong_role`, `not_uploader`, `not_drawer`, `blocked` |
 | 404 | Not found, or soft-deleted | `not_found` |
-| 409 | A state conflict | `duplicate`, `album_closed`, `unverified`, `upload_missing`, `last_sub_event`, `sub_event_has_media`, `sub_event_missing`, `membership_changed`, `invite_changed`, `venue_qr_changed` (S-16) |
+| 409 | A state conflict | `duplicate`, `album_closed`, `unverified`, `upload_missing`, `last_sub_event`, `sub_event_has_media`, `sub_event_missing`, `membership_changed`, `invite_changed`, `venue_qr_changed` (S-16), `no_accepted_reference`, `last_accepted_reference` |
 | 422 | A limit reached | `event_full`, `too_many_unfinished`, `too_many_references`, `too_many_sub_events`, `event_too_long` |
 | 500 | Anything else, including a dependency the API could not reach | `internal_error` |
 | 503 | A dependency is down | `GET /health` only, with its own body |
