@@ -985,9 +985,10 @@ export async function getMediaImages(
   eventId: string,
   body: MediaImagesRequest,
   signal?: AbortSignal,
+  owner?: string,
 ): Promise<MediaImagesResponse> {
   const path = `/events/${encodeURIComponent(eventId)}/media/images`;
-  const response = await authenticatedRequest(path, { method: 'POST', body, signal });
+  const response = await authenticatedRequest(path, { method: 'POST', body, signal }, owner);
   if (response.status !== 200) {
     throw await errorFrom('POST /events/{eventId}/media/images', response);
   }
@@ -1037,9 +1038,10 @@ export async function flagPhoto(mediaId: string): Promise<FlagPhotoResponse> {
 // DELETE /media/{mediaId}, for the photo's uploader or the event's Admin. Permanent (D-130). A
 // repeat by either of them answers 200 with the first deletedAt and enqueues nothing, so a resend
 // after a lost answer is safe (D-160, D-179).
-export async function deleteMedia(mediaId: string): Promise<DeleteMediaResponse> {
+// With `owner`, the request goes only under that account's session (My Media's Delete and Move).
+export async function deleteMedia(mediaId: string, owner?: string): Promise<DeleteMediaResponse> {
   const path = `/media/${encodeURIComponent(mediaId)}`;
-  const response = await authenticatedRequest(path, { method: 'DELETE' });
+  const response = await authenticatedRequest(path, { method: 'DELETE' }, owner);
   if (response.status !== 200) {
     throw await errorFrom('DELETE /media/{mediaId}', response);
   }

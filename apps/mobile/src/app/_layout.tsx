@@ -16,6 +16,7 @@ import { startSessionSync } from '@/features/auth/session';
 import { useConsentGate } from '@/features/consent/use-consent-gate';
 import { LaunchIris } from '@/features/launch/launch-iris';
 import { initializeQueue, startUploads } from '@/features/upload-queue/queue';
+import { startMoveResume } from '@/features/my-media/move-runtime';
 import { persistOptions, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 import { useServiceStore } from '@/stores/service';
@@ -49,6 +50,8 @@ void initializeQueue().catch(() => {
 // Uploads the signed-in account's queued photos, and moves to the next account's on every switch
 // (D-146).
 startUploads();
+// Finishes a move to Local Only that a kill or a lost answer left before its DELETE (D-160).
+startMoveResume();
 
 // The keys are the family names tailwind.config.js uses, so `font-h1` resolves to Fraunces_600SemiBold.
 // Each weight is imported from its own path, which keeps the package's other font files out of the
