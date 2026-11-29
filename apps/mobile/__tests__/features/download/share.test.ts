@@ -70,6 +70,9 @@ describe('sharing one photo', () => {
     });
     expect(await sharePhoto(deps, EVENT, A)).toBe('failed');
     expect(deps.discard).toHaveBeenCalledWith(`file:///cache/share-user-1-${A}.jpg`);
+    // A new URL would not open the sheet, so the photo is not signed or downloaded again.
+    expect(signed).toHaveLength(1);
+    expect(deps.download).toHaveBeenCalledTimes(1);
   });
 
   it('says there is no connection instead of signing when the phone is offline', async () => {

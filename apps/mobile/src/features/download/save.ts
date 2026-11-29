@@ -100,9 +100,10 @@ async function saveOne(
   owner: string,
 ): Promise<'saved' | 'failed' | 'account' | 'lost'> {
   const first = await holdAndSave(deps, url, owner, id);
-  if (first !== 'failed') return first;
+  if (first !== 'unfetched') return first;
   // R2 refused the file: a regeneration deleted the object the URL names, so the photo is signed
-  // once more and fetched on the new URL (arch §3, D-184).
+  // once more and fetched on the new URL (arch §3, D-184). A gallery failure is not signed again,
+  // because a new URL would not change it.
   let again: string | undefined;
   try {
     again = imageFor(
@@ -115,20 +116,26 @@ async function saveOne(
     return 'failed';
   }
   if (again === undefined) return 'failed';
-  return holdAndSave(deps, again, owner, id);
+  const second = await holdAndSave(deps, again, owner, id);
+  return second === 'unfetched' ? 'failed' : second;
 }
 
 // Downloads to the cache folder, saves that copy to the gallery, then deletes it whether the save
-// worked or not (D-184). The gallery keeps its own copy.
+// worked or not (D-184). The gallery keeps its own copy. `unfetched` is a download that failed,
+// and `failed` a gallery save that failed after the download worked.
 async function holdAndSave(
   deps: SaveDeps,
   url: string,
   owner: string,
   id: string,
-): Promise<'saved' | 'failed' | 'account'> {
+): Promise<'saved' | 'unfetched' | 'failed' | 'account'> {
   let uri: string | null = null;
   try {
-    uri = await deps.download(url, owner, id);
+    try {
+      uri = await deps.download(url, owner, id);
+    } catch {
+      return 'unfetched';
+    }
     if (deps.currentUser() !== owner) return 'account';
     await deps.saveToGallery(uri);
     return 'saved';
