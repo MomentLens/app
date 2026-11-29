@@ -4,7 +4,11 @@ import {
   AcceptConsentRequest,
   AcceptConsentResponse,
   CreateAvatarUploadResponse,
+  DeletePushTokenRequest,
+  DeletePushTokenResponse,
   ProfileResponse,
+  RegisterPushTokenRequest,
+  RegisterPushTokenResponse,
   SetAvatarRequest,
   SetAvatarResponse,
   UpdateProfileRequest,
@@ -17,12 +21,20 @@ import { parseInput } from '../middleware/body';
 import { ApiError } from '../middleware/errors';
 import {
   acceptConsent,
+  deletePushToken,
   getOwnProfile,
+  registerPushToken,
   setOwnAvatar,
   startAvatarUpload,
   updateOwnProfile,
 } from '../services/profiles';
-import type { ConsentStore, FindProfile, SetAvatar, UpdateProfile } from '../services/profiles';
+import type {
+  ConsentStore,
+  FindProfile,
+  PushTokenStore,
+  SetAvatar,
+  UpdateProfile,
+} from '../services/profiles';
 
 // GET /profiles/me. The user comes from the verified token and nothing else, so no request can
 // name another user's profile (D-109).
@@ -94,5 +106,26 @@ export function setAvatarController(
     const { uploadId } = parseInput(SetAvatarRequest, req.body);
     const result = await setOwnAvatar(setAvatar, objectExists, presignGet, id, uploadId);
     res.set('Cache-Control', 'no-store').json(SetAvatarResponse.parse(result));
+  };
+}
+
+// PUT /profiles/me/push-token (arch:push_token, D-186). The caller comes from the session, and the
+// strict body refuses a user id rather than drop it.
+export function registerPushTokenController(store: PushTokenStore) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const { id } = authenticatedUser(req);
+    const request = parseInput(RegisterPushTokenRequest, req.body);
+    const result = await registerPushToken(store, id, request);
+    res.set('Cache-Control', 'no-store').json(RegisterPushTokenResponse.parse(result));
+  };
+}
+
+// DELETE /profiles/me/push-token, which the app sends before it signs out (D-186).
+export function deletePushTokenController(store: PushTokenStore) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const { id } = authenticatedUser(req);
+    const request = parseInput(DeletePushTokenRequest, req.body);
+    const result = await deletePushToken(store, id, request);
+    res.set('Cache-Control', 'no-store').json(DeletePushTokenResponse.parse(result));
   };
 }
