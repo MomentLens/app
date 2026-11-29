@@ -49,8 +49,9 @@ export async function sharePhoto(
   if (image === undefined) return 'gone';
 
   const first = await holdAndShare(deps, image, owner, mediaId);
-  if (first !== 'failed') return first;
-  // R2 refused the file, so it is signed once more and fetched on the new URL (arch §3, D-184).
+  if (first !== 'unfetched') return first;
+  // R2 refused the file, so it is signed once more and fetched on the new URL (arch §3, D-184). A
+  // share sheet that failed is not signed again, because a new URL would not change it.
   let again: string | undefined;
   try {
     again = imageFor(
@@ -63,20 +64,26 @@ export async function sharePhoto(
     return 'failed';
   }
   if (again === undefined) return 'failed';
-  return holdAndShare(deps, again, owner, mediaId);
+  const second = await holdAndShare(deps, again, owner, mediaId);
+  return second === 'unfetched' ? 'failed' : second;
 }
 
 // The cache copy is deleted after the share sheet closes, whether it shared anything or not
 // (D-184). The sheet reads the file while it is open, so the delete waits for its answer.
+// `unfetched` is a download that failed, and `failed` a share sheet that failed after it.
 async function holdAndShare(
   deps: ShareDeps,
   url: string,
   owner: string,
   id: string,
-): Promise<'shared' | 'failed' | 'account'> {
+): Promise<'shared' | 'unfetched' | 'failed' | 'account'> {
   let uri: string | null = null;
   try {
-    uri = await deps.download(url, owner, id);
+    try {
+      uri = await deps.download(url, owner, id);
+    } catch {
+      return 'unfetched';
+    }
     if (deps.currentUser() !== owner) return 'account';
     await deps.share(uri);
     return 'shared';
