@@ -61,9 +61,9 @@ import type { Sql } from '../../src/db/sql';
 import { createServerClient } from '../../src/db/supabase';
 import { avatarKey, uploadKeys } from '../../src/lib/keys';
 import { createTokenVerifier } from '../../src/middleware/auth';
-import { createAlbumStore, listAlbum } from '../../src/services/album';
+import { createAlbumStore, listAlbum, listUploaders } from '../../src/services/album';
 import { createBlurRegionStore } from '../../src/services/blur-regions';
-import { createFaceStore } from '../../src/services/faces';
+import { createFaceStore, listPeople } from '../../src/services/faces';
 import { createReferenceStore } from '../../src/services/references';
 import {
   createEventParams,
@@ -77,9 +77,14 @@ import {
   accessVersion,
   attendeeMutationParams,
   createAttendeeStore,
+  listAttendees,
 } from '../../src/services/attendees';
 import { createDatabaseCheck } from '../../src/services/health';
-import { createJoinRequestStore, requestTargetsParam } from '../../src/services/join-requests';
+import {
+  createJoinRequestStore,
+  listPendingRequests,
+  requestTargetsParam,
+} from '../../src/services/join-requests';
 import type { RequestTarget } from '../../src/services/join-requests';
 import {
   createInviteManagementStore,
@@ -102,7 +107,9 @@ import {
   createConsentStore,
   createFindProfile,
   createSetAvatar,
+  createUpdateProfile,
   getOwnProfile,
+  updateOwnProfile,
 } from '../../src/services/profiles';
 import {
   addSubEventParams,
@@ -449,21 +456,18 @@ if (project === null) {
       for (const target of [ownId, other.id]) {
         await client.from('profile').update({ full_name: 'Changed' }).eq('user_id', target);
         await client.from('profile').delete().eq('user_id', target);
-        await client
-          .from('subject')
-          .update({ dnp_activated_at: new Date().toISOString() })
-          .eq('user_id', target);
+        await client.from('subject').update({ user_id: ownId }).eq('user_id', target);
         await client.from('subject').delete().eq('user_id', target);
       }
       expect((await readProfile(other.id))?.full_name).toBe('Other Person');
       expect(await readProfile(ownId)).not.toBeNull();
       await expect(countSubjects(other.id)).resolves.toBe(1);
-      const otherSubject = await admin
+      const droppedColumn = await admin
         .from('subject')
         .select('dnp_activated_at')
         .eq('user_id', other.id)
         .single();
-      expect(otherSubject.data).toEqual({ dnp_activated_at: null });
+      expect(droppedColumn.error).not.toBeNull();
 
       const stranger = randomUUID();
       await client.from('profile').insert({ user_id: stranger, full_name: 'Inserted' });
@@ -490,6 +494,8 @@ if (project === null) {
         fullName: 'Service Reader',
         avatarKey: null,
         dnpActive: false,
+        notifyApproval: true,
+        notifyAlbum: true,
       });
       await expect(find(randomUUID())).resolves.toBeNull();
     });
@@ -790,12 +796,14 @@ if (project === null) {
         membership: { role: 'admin', status: 'active' },
         event,
         verification: { everySubEvent: true, subEventIds: [] },
+        dnpActivatedAt: null,
       });
       await expect(store.findForCaller(event.id, b.id)).resolves.toEqual({
         deleted: false,
         membership: null,
         event: null,
         verification: null,
+        dnpActivatedAt: null,
       });
 
       await addMember(event.id, b.id, 'photographer', 'pending');
@@ -810,6 +818,7 @@ if (project === null) {
           membership: { role: 'photographer', status },
           event: null,
           verification: null,
+          dnpActivatedAt: null,
         });
       }
 
@@ -829,12 +838,14 @@ if (project === null) {
         membership: { role: 'admin', status: 'active' },
         event: null,
         verification: null,
+        dnpActivatedAt: null,
       });
       await expect(store.findForCaller(event.id, b.id)).resolves.toEqual({
         deleted: true,
         membership: { role: 'photographer', status: 'active' },
         event: null,
         verification: null,
+        dnpActivatedAt: null,
       });
     });
 
@@ -860,6 +871,7 @@ if (project === null) {
         verified_sub_event_ids: null,
         // Withheld with the rest, so a refused caller learns nothing about the album (D-161).
         album_open: null,
+        dnp_activated_at: null,
       };
       const row = async (userId: string) => {
         const result = await admin.rpc('get_my_event', {
@@ -1984,11 +1996,17 @@ if (project === null) {
           MAX_ACTIVE_GUESTS,
         );
 
-        await expect(invites.cancelJoinRequest(first.id, b.id)).resolves.toBeNull();
-        await expect(membershipRow(first.id, b.id)).resolves.toBeNull();
+        await expect(invites.cancelJoinRequest(first.id, b.id)).resolves.toEqual({
+          role: 'guest',
+          status: 'removed',
+        });
+        await expect(membershipRow(first.id, b.id)).resolves.toMatchObject({ status: 'removed' });
         await expect(membershipRow(first.id, c.id)).resolves.toMatchObject({ status: 'pending' });
         await expect(membershipRow(second.id, b.id)).resolves.toMatchObject({ status: 'pending' });
-        await expect(invites.cancelJoinRequest(first.id, b.id)).resolves.toBeNull();
+        await expect(invites.cancelJoinRequest(first.id, b.id)).resolves.toEqual({
+          role: 'guest',
+          status: 'removed',
+        });
 
         await expect(invites.cancelJoinRequest(first.id, a.id)).resolves.toEqual({
           role: 'admin',
@@ -4023,22 +4041,31 @@ if (project === null) {
       it('lists only active names, searches literal pattern characters, orders and paginates without private columns', async () => {
         const { a, t, x, event } = await fixture();
         await addMember(event.id, x.id, 'guest', 'pending');
+        const privateAvatarKey = `users/${t.id}/avatar_${randomUUID()}.jpg`;
         const privateAvatar = await admin
           .from('profile')
-          .update({ avatar_key: `users/${t.id}/avatar_${randomUUID()}.jpg` })
+          .update({ avatar_key: privateAvatarKey })
           .eq('user_id', t.id);
         expect(privateAvatar.error).toBeNull();
         const dnp = await admin
-          .from('subject')
+          .from('membership')
           .update({ dnp_activated_at: iso(T0) })
+          .eq('event_id', event.id)
           .eq('user_id', t.id);
         expect(dnp.error).toBeNull();
         const listed = await attendees.list(event.id, a.id, page);
         expect(listed).toMatchObject({ outcome: 'listed' });
         if (listed.outcome !== 'listed') throw new Error('No list');
         expect(listed.rows.map((r) => r.userId)).toEqual([a.id, t.id]);
-        expect(listed.rows[1]).toMatchObject({ fullName: 'Ayesha_% Studio', version: '1' });
+        expect(listed.rows[1]).toMatchObject({
+          fullName: 'Ayesha_% Studio',
+          version: '1',
+          avatarKey: privateAvatarKey,
+          dnpActive: true,
+        });
         expect(Object.keys(listed.rows[1]!).sort()).toEqual([
+          'avatarKey',
+          'dnpActive',
           'fullName',
           'id',
           'requestedAt',
@@ -4670,6 +4697,8 @@ if (project === null) {
         const result = await attendees.list(event.id, a.id, page);
         if (result.outcome !== 'listed') throw new Error('List refused');
         expect(Object.keys(result.rows[0]!).sort()).toEqual([
+          'avatarKey',
+          'dnpActive',
           'fullName',
           'id',
           'requestedAt',
@@ -5286,15 +5315,18 @@ if (project === null) {
         await addRequest(event.id, p.id, 'photographer', '2026-10-04T10:00:00.000002Z');
         await addMember(event.id, x.id, 'guest', 'active');
         await addMember(event.id, r.id, 'guest', 'removed');
-        // A Do Not Publish subject with an avatar: the list must not read it (D-143, D-144).
+        // A Do Not Publish subject with an avatar: list_pending_requests returns dnpActive: true so
+        // presignAvatar hides it from the Admin (D-143, D-144, D-183).
+        const g1AvatarKey = `users/${g1.id}/avatar_${randomUUID()}.jpg`;
         const avatar = await admin
           .from('profile')
-          .update({ avatar_key: `users/${g1.id}/avatar_${randomUUID()}.jpg` })
+          .update({ avatar_key: g1AvatarKey })
           .eq('user_id', g1.id);
         expect(avatar.error).toBeNull();
         const dnp = await admin
-          .from('subject')
+          .from('membership')
           .update({ dnp_activated_at: iso(T0) })
+          .eq('event_id', event.id)
           .eq('user_id', g1.id);
         expect(dnp.error).toBeNull();
 
@@ -5302,6 +5334,10 @@ if (project === null) {
         if (listed.outcome !== 'listed') throw new Error(`expected listed, got ${listed.outcome}`);
         const tied = [g1.id, g2.id].sort();
         expect(listed.rows.map((one) => one.userId)).toEqual([...tied, p.id]);
+        expect(listed.rows.find((one) => one.userId === g1.id)).toMatchObject({
+          avatarKey: g1AvatarKey,
+          dnpActive: true,
+        });
         expect(listed.rows.map((one) => one.requestedAt)).toEqual([
           '2026-10-04T10:00:00.000001Z',
           '2026-10-04T10:00:00.000001Z',
@@ -5314,6 +5350,8 @@ if (project === null) {
           version: '1',
         });
         expect(Object.keys(listed.rows[0]!).sort()).toEqual([
+          'avatarKey',
+          'dnpActive',
           'fullName',
           'id',
           'requestedAt',
@@ -5435,12 +5473,18 @@ if (project === null) {
           .eq('event_id', event.id)
           .eq('user_id', stale.id);
         expect(bumped.error).toBeNull();
-        // A request cancelled and made again through the other link is a new row (D-143).
+        // A request cancelled and made again through the link keeps the row as removed and
+        // advances access_version, so the loaded token is stale (D-143, D-183).
         const remadeToken = await target(event.id, remade.id);
         const cancelled = await invites.cancelJoinRequest(event.id, remade.id);
-        expect(cancelled).toBeNull();
-        await addRequest(event.id, remade.id, 'guest');
-        await expect(row(event.id, remade.id)).resolves.toMatchObject({ access_version: 1 });
+        expect(cancelled).toEqual({ role: 'photographer', status: 'removed' });
+        await expect(
+          invites.join(remade.id, { token: await token(event.id, 'guest') }, CAP),
+        ).resolves.toMatchObject({
+          outcome: 'rejoined',
+          membership: { role: 'guest', status: 'pending' },
+        });
+        await expect(row(event.id, remade.id)).resolves.toMatchObject({ access_version: 3 });
 
         const elsewhereRow = await row(other.id, elsewhere.id);
         const adminRow = await row(event.id, a.id);
@@ -5631,8 +5675,11 @@ if (project === null) {
           await expect(row(cancel.id, p.id)).resolves.toMatchObject({ status: 'active' });
         } else {
           expect(kept).toEqual({ outcome: 'membership_changed' });
-          expect(left).toBeNull();
-          await expect(row(cancel.id, p.id)).resolves.toBeNull();
+          expect(left).toEqual({ role: 'guest', status: 'removed' });
+          await expect(row(cancel.id, p.id)).resolves.toMatchObject({
+            status: 'removed',
+            access_version: 2,
+          });
         }
 
         // Approve against a switch to auto, which admits the oldest pending Guest first.
@@ -7174,15 +7221,29 @@ if (project === null) {
 
       it('lists the subject in People to the subject only, and never a removed or blocked member', async () => {
         const f = await fixture();
-        const guest = { userId: f.g.id, fullName: 'Faces Guest', photoCount: 2 };
-        const subject = { userId: f.s.id, fullName: 'Faces Subject', photoCount: 2 };
+        const guest = {
+          userId: f.g.id,
+          fullName: 'Faces Guest',
+          photoCount: 2,
+          avatarKey: null,
+          dnpActive: false,
+        };
+        const subject = {
+          userId: f.s.id,
+          fullName: 'Faces Subject',
+          photoCount: 2,
+          avatarKey: null,
+          dnpActive: true,
+        };
 
         // Both have two published photos; the tie sorts by name.
         expect(await faceStore.people(f.event.id, f.s.id)).toEqual([guest, subject]);
         for (const viewer of [f.a.id, f.g.id]) {
           expect(await faceStore.people(f.event.id, viewer)).toEqual([guest]);
         }
-        expect(await faceStore.people(f.other.id, f.a.id)).toEqual([{ ...subject, photoCount: 1 }]);
+        expect(await faceStore.people(f.other.id, f.a.id)).toEqual([
+          { ...subject, photoCount: 1, dnpActive: false },
+        ]);
       }, 120_000);
 
       it('finds an Unknown cluster only in published photos, and never through a matched face', async () => {
@@ -8541,6 +8602,380 @@ if (project === null) {
           // The blur stays on the photo, so nothing is regenerated.
           expect(await blurMessagesFor(tx, f.photo)).toBe(before);
         });
+      });
+    });
+
+    describe('S-29: activate_dnp, last-reference guard, event-scoped avatars and cancelJoinRequest retention (D-183)', () => {
+      const events = createEventStore(db);
+      const attendees = createAttendeeStore(db);
+      const joinRequests = createJoinRequestStore(db);
+      const albumStore = createAlbumStore(db);
+      const faceStore = createFaceStore(db);
+      const subEvents = createSubEventStore(db);
+      const findProfile = createFindProfile(db);
+      const updateProfile = createUpdateProfile(db);
+      const consent = createConsentStore(db);
+      const setAvatar = createSetAvatar(db);
+      const invites = createInviteStore(db);
+
+      class Rollback extends Error {}
+
+      async function rolledBack(
+        body: (tx: postgres.TransactionSql) => Promise<void>,
+      ): Promise<void> {
+        try {
+          await owner.begin(async (tx) => {
+            await body(tx);
+            throw new Rollback();
+          });
+        } catch (error) {
+          if (!(error instanceof Rollback)) throw error;
+        }
+      }
+
+      async function reprocessCount(
+        tx: postgres.TransactionSql,
+        eventId: string,
+        subjectId: string,
+      ): Promise<number> {
+        await tx`reset role`;
+        try {
+          const rows = await tx`
+            select msg_id from pgmq.q_jobs
+            where message->>'job' = 'reprocess'
+              and message->>'event_id' = ${eventId}
+              and message->>'subject_id' = ${subjectId}
+            union all
+            select msg_id from pgmq.a_jobs
+            where message->>'job' = 'reprocess'
+              and message->>'event_id' = ${eventId}
+              and message->>'subject_id' = ${subjectId}`;
+          return rows.length;
+        } finally {
+          await tx`set local role service_role`;
+        }
+      }
+
+      it('persists profile notification toggles for the caller only', async () => {
+        const [a, b] = await Promise.all([
+          createNamedUser('Notify A'),
+          createNamedUser('Notify B'),
+        ]);
+        const presignGet = (key: string) => Promise.resolve(`https://signed.test/${key}`);
+
+        await expect(getOwnProfile(findProfile, consent, presignGet, a.id)).resolves.toMatchObject({
+          notifyApproval: true,
+          notifyAlbum: true,
+        });
+        await expect(
+          updateOwnProfile(updateProfile, a.id, { notifyApproval: false }),
+        ).resolves.toEqual({
+          notifyApproval: false,
+          notifyAlbum: true,
+        });
+        await expect(getOwnProfile(findProfile, consent, presignGet, a.id)).resolves.toMatchObject({
+          notifyApproval: false,
+          notifyAlbum: true,
+        });
+        await expect(getOwnProfile(findProfile, consent, presignGet, b.id)).resolves.toMatchObject({
+          notifyApproval: true,
+          notifyAlbum: true,
+        });
+        await expect(
+          updateOwnProfile(updateProfile, randomUUID(), { notifyAlbum: false }),
+        ).rejects.toMatchObject({ code: 'no_session' });
+      });
+
+      it('blocks activate_dnp and direct membership.dnp_activated_at writes for anon and authenticated', async () => {
+        const [a, g] = await Promise.all([
+          createNamedUser('DNP Admin'),
+          createNamedUser('DNP Guest'),
+        ]);
+        const event = await createdEvent(a.id);
+        await addMember(event.id, g.id, 'guest', 'active');
+
+        for (const client of [anon, await signedInClient(g), await signedInClient(a)]) {
+          const rpc = await client.rpc('activate_dnp', {
+            p_event_id: event.id,
+            p_user_id: g.id,
+          });
+          expect(rpc.error).not.toBeNull();
+          await client
+            .from('membership')
+            .update({ dnp_activated_at: new Date().toISOString() })
+            .eq('event_id', event.id)
+            .eq('user_id', g.id);
+        }
+        const row = await admin
+          .from('membership')
+          .select('dnp_activated_at')
+          .eq('event_id', event.id)
+          .eq('user_id', g.id)
+          .single();
+        expect(row.data).toEqual({ dnp_activated_at: null });
+      });
+
+      it('enforces activate_dnp preconditions, idempotency, archived vs deleted, and last-reference guard', async () => {
+        const [a, g, pen, rem, blk, out] = await Promise.all([
+          createNamedUser('S29 Admin'),
+          createNamedUser('S29 Guest'),
+          createNamedUser('S29 Pending'),
+          createNamedUser('S29 Removed'),
+          createNamedUser('S29 Blocked'),
+          createNamedUser('S29 Outsider'),
+        ]);
+        const [event, other] = await Promise.all([createdEvent(a.id), createdEvent(a.id)]);
+        await Promise.all([
+          addMember(event.id, g.id, 'guest', 'active'),
+          addMember(event.id, pen.id, 'guest', 'pending'),
+          addMember(event.id, rem.id, 'guest', 'removed'),
+          addMember(event.id, blk.id, 'guest', 'blocked'),
+          addMember(other.id, g.id, 'guest', 'active'),
+        ]);
+
+        await rolledBack(async (tx) => {
+          const txSql = tx as unknown as Sql;
+          const txEvents = createEventStore(txSql);
+          const txRefs = createReferenceStore(txSql);
+
+          await tx`set local role service_role`;
+          // 0 references -> no_accepted_reference
+          await expect(txEvents.activateDoNotPublish(event.id, g.id)).resolves.toEqual({
+            outcome: 'no_accepted_reference',
+          });
+
+          // Pending + rejected references only -> no_accepted_reference; accepted in other event -> still refused
+          const [sub] = await tx`
+            insert into public.subject (user_id) values (${g.id}) returning id`;
+          const subjectId = (sub as { id: string }).id;
+          const unitEmbedding = `[${[1, ...Array<number>(511).fill(0)].join(',')}]`;
+          const pendingRef = randomUUID();
+          const rejectedRef = randomUUID();
+          const otherAcceptedRef = randomUUID();
+          await tx`
+            insert into public.face_reference (id, subject_id, event_id, photo_key, status, reject_reason, embedding)
+            values
+              (${pendingRef}, ${subjectId}, ${event.id}, ${`users/${g.id}/events/${event.id}/reference_${pendingRef}.jpg`}, 'pending', null, null),
+              (${rejectedRef}, ${subjectId}, ${event.id}, ${`users/${g.id}/events/${event.id}/reference_${rejectedRef}.jpg`}, 'rejected', 'no_face', null),
+              (${otherAcceptedRef}, ${subjectId}, ${other.id}, ${`users/${g.id}/events/${other.id}/reference_${otherAcceptedRef}.jpg`}, 'accepted', null, ${unitEmbedding}::vector)`;
+
+          await expect(txEvents.activateDoNotPublish(event.id, g.id)).resolves.toEqual({
+            outcome: 'no_accepted_reference',
+          });
+
+          // Non-active members -> not_member
+          for (const userId of [pen.id, rem.id, blk.id, out.id]) {
+            await expect(txEvents.activateDoNotPublish(event.id, userId)).resolves.toEqual({
+              outcome: 'not_member',
+            });
+          }
+
+          // Add two accepted references in this event, activate DNP, verify idempotency and get_my_event
+          const accepted1 = randomUUID();
+          const accepted2 = randomUUID();
+          await tx`
+            insert into public.face_reference (id, subject_id, event_id, photo_key, status, embedding)
+            values
+              (${accepted1}, ${subjectId}, ${event.id}, ${`users/${g.id}/events/${event.id}/reference_${accepted1}.jpg`}, 'accepted', ${unitEmbedding}::vector),
+              (${accepted2}, ${subjectId}, ${event.id}, ${`users/${g.id}/events/${event.id}/reference_${accepted2}.jpg`}, 'accepted', ${unitEmbedding}::vector)`;
+
+          const first = await txEvents.activateDoNotPublish(event.id, g.id);
+          expect(first.outcome).toBe('activated');
+          if (first.outcome !== 'activated') throw new Error('expected activated');
+          expect(await reprocessCount(tx, event.id, subjectId)).toBe(1);
+
+          const repeat = await txEvents.activateDoNotPublish(event.id, g.id);
+          expect(repeat).toEqual({
+            outcome: 'already_active',
+            dnpActivatedAt: first.dnpActivatedAt,
+          });
+          expect(await reprocessCount(tx, event.id, subjectId)).toBe(1);
+
+          const caller = await txEvents.findForCaller(event.id, g.id);
+          expect(caller?.dnpActivatedAt).toBe(first.dnpActivatedAt);
+
+          // Pending/rejected reference can still be deleted while DNP is active
+          await expect(txRefs.remove(pendingRef, event.id, g.id)).resolves.toMatchObject({
+            outcome: 'removed',
+          });
+          await expect(txRefs.remove(rejectedRef, event.id, g.id)).resolves.toMatchObject({
+            outcome: 'removed',
+          });
+          // Deleting 1 of 2 accepted references succeeds and enqueues reprocess
+          await expect(txRefs.remove(accepted1, event.id, g.id)).resolves.toMatchObject({
+            outcome: 'removed',
+          });
+          expect(await reprocessCount(tx, event.id, subjectId)).toBe(2);
+
+          // Deleting the last accepted reference while DNP is active in this event is refused
+          await expect(txRefs.remove(accepted2, event.id, g.id)).resolves.toEqual({
+            outcome: 'last_accepted_reference',
+          });
+          expect(await reprocessCount(tx, event.id, subjectId)).toBe(2);
+
+          // Deleting the only accepted reference in `other` (where DNP is off) succeeds
+          await expect(txRefs.remove(otherAcceptedRef, other.id, g.id)).resolves.toMatchObject({
+            outcome: 'removed',
+          });
+
+          // Archived event allows activation; soft-deleted event returns not_found
+          const archivedRef = randomUUID();
+          await tx`update public.event set archived_at = now() where id = ${other.id}`;
+          await tx`
+            insert into public.face_reference (id, subject_id, event_id, photo_key, status, embedding)
+            values (${archivedRef}, ${subjectId}, ${other.id}, ${`users/${g.id}/events/${other.id}/reference_${archivedRef}.jpg`}, 'accepted', ${unitEmbedding}::vector)`;
+          await expect(txEvents.activateDoNotPublish(other.id, g.id)).resolves.toMatchObject({
+            outcome: 'activated',
+          });
+
+          await tx`update public.event set deleted_at = now() where id = ${other.id}`;
+          await expect(txEvents.activateDoNotPublish(other.id, g.id)).resolves.toEqual({
+            outcome: 'not_found',
+          });
+        });
+      });
+
+      it('retains removed row with dnp_activated_at intact and advances access_version on cancelJoinRequest', async () => {
+        const [a, g] = await Promise.all([
+          createNamedUser('Cancel Admin'),
+          createNamedUser('Cancel Guest'),
+        ]);
+        const event = await createdEvent(a.id, request({ approvalMode: 'manual' }));
+        const { guest } = await admin
+          .from('invite')
+          .select('token')
+          .eq('event_id', event.id)
+          .eq('role', 'guest')
+          .is('revoked_at', null)
+          .single()
+          .then((r) => ({ guest: r.data as { token: string } }));
+        await invites.join(g.id, { token: guest.token }, MAX_ACTIVE_GUESTS);
+        const dnpTime = '2026-11-29T10:00:00.000Z';
+        await admin
+          .from('membership')
+          .update({ dnp_activated_at: dnpTime })
+          .eq('event_id', event.id)
+          .eq('user_id', g.id);
+
+        const result = await invites.cancelJoinRequest(event.id, g.id);
+        expect(result).toEqual({ role: 'guest', status: 'removed' });
+
+        const row = await admin
+          .from('membership')
+          .select('status, access_version, dnp_activated_at')
+          .eq('event_id', event.id)
+          .eq('user_id', g.id)
+          .single();
+        expect(row.data).toMatchObject({ status: 'removed', access_version: 2 });
+        expect(
+          new Date((row.data as { dnp_activated_at: string }).dnp_activated_at).toISOString(),
+        ).toBe(dnpTime);
+      });
+
+      it('returns event-scoped avatars across attendees, join-requests, uploaders, and people', async () => {
+        const [a, subject, viewer, rejoiner] = await Promise.all([
+          createNamedUser('Avatar Admin'),
+          createNamedUser('Avatar Subject'),
+          createNamedUser('Avatar Viewer'),
+          createNamedUser('Avatar Rejoiner'),
+        ]);
+        const [event1, event2] = await Promise.all([
+          createdEvent(a.id, request({ approvalMode: 'manual' })),
+          createdEvent(a.id),
+        ]);
+        await Promise.all([
+          addMember(event1.id, subject.id, 'guest', 'active'),
+          addMember(event1.id, viewer.id, 'guest', 'active'),
+          addMember(event1.id, rejoiner.id, 'guest', 'pending'),
+          addMember(event2.id, subject.id, 'guest', 'active'),
+          addMember(event2.id, viewer.id, 'guest', 'active'),
+        ]);
+        const subjectKey = avatarKey(subject.id, randomUUID());
+        const viewerKey = avatarKey(viewer.id, randomUUID());
+        const rejoinerKey = avatarKey(rejoiner.id, randomUUID());
+        await Promise.all([
+          setAvatar(subject.id, subjectKey),
+          setAvatar(viewer.id, viewerKey),
+          setAvatar(rejoiner.id, rejoinerKey),
+        ]);
+        // Enable DNP only in event1 for subject and rejoiner; event2 has DNP off for everyone.
+        await Promise.all([
+          admin
+            .from('membership')
+            .update({ dnp_activated_at: iso(T0) })
+            .eq('event_id', event1.id)
+            .in('user_id', [subject.id, rejoiner.id]),
+        ]);
+
+        const [sub1] = (await subEvents.schedule(event1.id)) ?? [];
+        const [sub2] = (await subEvents.schedule(event2.id)) ?? [];
+        const [subjectRow] = await owner`
+          insert into public.subject (user_id) values (${subject.id}) returning id`;
+        const subjectId = (subjectRow as { id: string }).id;
+        const m1 = randomUUID();
+        const m2 = randomUUID();
+        await owner`
+          insert into public.media (
+            id, event_id, sub_event_id, uploader_user_id, uploader_role_at_upload,
+            captured_at, content_hash, size_bytes, upload_key, upload_thumb_key,
+            public_key, public_thumb_key, uploaded_at, processed_at, variant_version
+          ) values
+            (${m1}, ${event1.id}, ${sub1!.id}, ${subject.id}, 'guest', now(), ${randomBytes(32).toString('hex')}, 100, ${`${m1}/upload.jpg`}, ${`${m1}/upload_thumb.webp`}, ${`${m1}/public_v1.jpg`}, ${`${m1}/public_thumb_v1.webp`}, now(), now(), 1),
+            (${m2}, ${event2.id}, ${sub2!.id}, ${subject.id}, 'guest', now(), ${randomBytes(32).toString('hex')}, 100, ${`${m2}/upload.jpg`}, ${`${m2}/upload_thumb.webp`}, ${`${m2}/public_v1.jpg`}, ${`${m2}/public_thumb_v1.webp`}, now(), now(), 1)`;
+        const faceEmbedding = `[${[1, ...Array<number>(511).fill(0)].join(',')}]`;
+        await owner`
+          insert into public.face (media_id, x, y, width, height, embedding, matched_subject_id, similarity)
+          values
+            (${m1}, 0.1, 0.1, 0.2, 0.2, ${faceEmbedding}::vector, ${subjectId}, 0.95),
+            (${m2}, 0.1, 0.1, 0.2, 0.2, ${faceEmbedding}::vector, ${subjectId}, 0.95)`;
+
+        const presignGet = (key: string) => Promise.resolve(`https://signed.test/${key}`);
+
+        // Attendees (Admin view): DNP subject's avatar is null; non-DNP viewer's is presigned.
+        const attendeesRes = await listAttendees(
+          events,
+          attendees,
+          event1.id,
+          a.id,
+          {},
+          presignGet,
+        );
+        expect(attendeesRes.attendees.find((x) => x.userId === subject.id)?.avatar).toBeNull();
+        expect(attendeesRes.attendees.find((x) => x.userId === viewer.id)?.avatar?.cacheKey).toBe(
+          viewerKey,
+        );
+
+        // Pending Approvals (Admin view): returning DNP rejoiner's avatar is null.
+        const pendingRes = await listPendingRequests(
+          events,
+          joinRequests,
+          event1.id,
+          a.id,
+          {},
+          presignGet,
+        );
+        expect(pendingRes.requests.find((x) => x.userId === rejoiner.id)?.avatar).toBeNull();
+
+        // Uploaders in event1: subject sees own avatar; viewer/Admin see null.
+        const upSelf = await listUploaders(events, albumStore, event1.id, subject.id, presignGet);
+        expect(upSelf.uploaders[0]?.avatar?.cacheKey).toBe(subjectKey);
+        const upOther = await listUploaders(events, albumStore, event1.id, viewer.id, presignGet);
+        expect(upOther.uploaders[0]?.avatar).toBeNull();
+
+        // Uploaders in event2 (no DNP): viewer sees subject's presigned avatar.
+        const upEvent2 = await listUploaders(events, albumStore, event2.id, viewer.id, presignGet);
+        expect(upEvent2.uploaders[0]?.avatar?.cacheKey).toBe(subjectKey);
+
+        // People in event1: subject sees self with avatar; viewer does not see DNP subject.
+        const pplSelf = await listPeople(events, faceStore, event1.id, subject.id, presignGet);
+        expect(pplSelf.people).toHaveLength(1);
+        expect(pplSelf.people[0]?.avatar?.cacheKey).toBe(subjectKey);
+        const pplOther = await listPeople(events, faceStore, event1.id, viewer.id, presignGet);
+        expect(pplOther.people).toEqual([]);
+
+        // People in event2 (no DNP): viewer sees subject with presigned avatar.
+        const pplEvent2 = await listPeople(events, faceStore, event2.id, viewer.id, presignGet);
+        expect(pplEvent2.people[0]?.avatar?.cacheKey).toBe(subjectKey);
       });
     });
   });

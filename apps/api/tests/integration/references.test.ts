@@ -588,6 +588,15 @@ describe('DELETE /events/{eventId}/references/{referenceId}', () => {
     expect(deleted).toEqual([]);
   });
 
+  it('answers 409 last_accepted_reference when deleting the last accepted reference under DNP', async () => {
+    const row = references.seed(OWNER, EVENT, 'accepted');
+    references.forceRemove = { outcome: 'last_accepted_reference' };
+    const response = await send('DELETE', onePath(row.id), 'owner');
+    expect(response.status).toBe(409);
+    expect(await errorCode(response)).toBe('last_accepted_reference');
+    expect(deleted).toEqual([]);
+  });
+
   it('still answers 200 when R2 fails to delete the object, which is logged', async () => {
     const row = references.seed(OWNER, EVENT);
     failDeletes = true;

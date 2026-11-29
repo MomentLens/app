@@ -39,6 +39,7 @@ const noEvents: EventStore = {
   updateSettings: () => Promise.reject(new Error('no event store in this test')),
   albumStatus: () => Promise.resolve(null),
   setAlbum: () => Promise.resolve(null),
+  activateDoNotPublish: () => Promise.reject(new Error('no event store in this test')),
 };
 
 // An invite store where every invite is dead and no one has a join request.
@@ -119,6 +120,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     checkDatabase: () => Promise.resolve('ok'),
     verifyToken: () => Promise.resolve(null),
     findProfile: () => Promise.resolve(null),
+    updateProfile: () => Promise.reject(new Error('no profile writes in this test')),
     setAvatar: () => Promise.reject(new Error('no profile writes in this test')),
     consent: {
       accepted: () => Promise.resolve(false),
