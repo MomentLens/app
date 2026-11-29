@@ -19,6 +19,14 @@ const ROLE_LINE: Record<MembershipRole, string> = {
 
 interface EventTabScreenProps {
   actions?: BarAction[];
+  // The bar's title while the screen replaces the event's own, such as Home's selection count
+  // (S-28). Left out, it is the event's name.
+  title?: string;
+  // The line under the large title. `null` hides it, which selection does.
+  subtitle?: string | null;
+  leading?: BarAction;
+  compact?: boolean;
+  hideAvatar?: boolean;
   refreshControl?: ReactElement<RefreshControlProps>;
   bottomInset?: number;
   overlay?: ReactNode;
@@ -31,32 +39,48 @@ interface EventTabScreenProps {
 // the platform's back button to Events, the event's name as the large title, which stays in the
 // bar once it collapses, its dates and the caller's role under it, and the avatar at the bar's
 // trailing end opening Event Preferences (spec §2.5.11, D-132). No cover (D-119).
-export function EventTabScreen({ children, actions, ...screen }: EventTabScreenProps) {
+export function EventTabScreen({
+  children,
+  actions,
+  title,
+  subtitle,
+  leading,
+  compact,
+  hideAvatar,
+  ...screen
+}: EventTabScreenProps) {
   const router = useRouter();
   const eventId = useEventId();
   const event = useEvent(eventId).data?.event;
-  const subtitle = event
-    ? `${formatEventDates(new Date(event.startsAt), new Date(event.endsAt))} · ${ROLE_LINE[event.role]}`
-    : undefined;
+  const line =
+    subtitle === undefined
+      ? event
+        ? `${formatEventDates(new Date(event.startsAt), new Date(event.endsAt))} · ${ROLE_LINE[event.role]}`
+        : undefined
+      : (subtitle ?? undefined);
 
   return (
     <LargeTitleScreen
-      title={event?.name ?? ''}
-      subtitle={subtitle}
+      title={title ?? event?.name ?? ''}
+      subtitle={line}
       // router.back() inside the tabs would step back through them first on Android.
-      back={{ label: 'Back to Events', onPress: () => router.dismissTo('/') }}
+      back={leading ? undefined : { label: 'Back to Events', onPress: () => router.dismissTo('/') }}
+      leading={leading}
+      compact={compact}
       actions={actions}
       trailing={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={byPlatform('Event Preferences', 'Event preferences')}
-          hitSlop={8}
-          onPress={() =>
-            router.push({ pathname: '/event-preferences/[eventId]', params: { eventId } })
-          }
-          className="active:opacity-80">
-          <Avatar size={32} />
-        </Pressable>
+        hideAvatar ? undefined : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={byPlatform('Event Preferences', 'Event preferences')}
+            hitSlop={8}
+            onPress={() =>
+              router.push({ pathname: '/event-preferences/[eventId]', params: { eventId } })
+            }
+            className="active:opacity-80">
+            <Avatar size={32} />
+          </Pressable>
+        )
       }
       {...screen}>
       {children}
