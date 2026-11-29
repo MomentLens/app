@@ -5,6 +5,8 @@
 -- 1. deleted_event_readable(p_deleted_at, p_role), the window's one definition in SQL.
 -- 2. list_my_events, create_event and get_my_event replaced to return deleted_at, and
 --    list_my_events and get_my_event to answer a deleted event inside the window.
+-- 3. sub_event_schedule replaced to read a deleted event's schedule, for GET
+--    /events/{eventId}/sub-events inside the window (D-185).
 --
 -- POST /events/{eventId}/delete and POST /events/{eventId}/archive write with one update each
 -- from the API, filtered on deleted_at is null, and need no function. join_event, start_upload,
@@ -316,3 +318,40 @@ as $$
 $$;
 revoke execute on function public.get_my_event(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.get_my_event(uuid, uuid) to service_role;
+
+-- 3. sub_event_schedule as 20261001203656_sub_event_writes.sql wrote it, without the deleted_at
+-- filter (D-185). GET /events/{eventId}/sub-events is one of the reads the window opens, and the
+-- old filter answered it null, so a Guest inside the window got 404 after the API had let them in.
+-- Null now means only that no event has this id. Every caller checks first: GET runs the API's
+-- readable-member check, pre-flight runs the active-member check that refuses a deleted event, and
+-- add_sub_event, update_sub_event and delete_sub_event refuse a deleted event under the event lock
+-- before they read the schedule. `create or replace` keeps the signature, so the grants stand.
+create or replace function public.sub_event_schedule(p_event_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'id', se.id,
+          'name', se.name,
+          'description', se.description,
+          'starts_at', se.starts_at,
+          'ends_at', se.ends_at,
+          'verification_radius_m', se.verification_radius_m,
+          'venue', jsonb_build_object('id', v.id, 'name', v.name, 'lat', v.lat, 'lng', v.lng)
+        )
+        order by se.starts_at, se.ends_at, se.id
+      )
+      from public.sub_event se
+      join public.venue v on v.id = se.venue_id
+      where se.event_id = e.id
+    ),
+    '[]'::jsonb
+  )
+  from public.event e
+  where e.id = p_event_id
+$$;

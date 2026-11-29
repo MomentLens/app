@@ -2586,14 +2586,17 @@ if (project === null) {
         await expect(store.listForMember(a.id)).resolves.toMatchObject([{ id: event.id }]);
       });
 
-      it('refuses every write to a soft-deleted event, and reads no schedule for it', async () => {
+      it('refuses every write to a soft-deleted event, and still reads its schedule', async () => {
         const a = await createNamedUser();
         const event = await createdEvent(a.id);
         const schedule = await scheduleOf(event.id);
         const mehndi = named(schedule, 'Mehndi');
         await softDelete(event.id);
 
-        await expect(subEvents.schedule(event.id)).resolves.toBeNull();
+        // GET /events/{eventId}/sub-events is a windowed read, so the schedule reads as it did, and
+        // the API's readable-member check decides who gets it (D-185). An unknown event reads null.
+        await expect(subEvents.schedule(event.id)).resolves.toEqual(schedule);
+        await expect(subEvents.schedule(randomUUID())).resolves.toBeNull();
         await expect(subEvents.add(event.id, addRequest({ id: mehndi.venue.id }))).resolves.toEqual(
           { outcome: 'not_found' },
         );
