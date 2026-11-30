@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { readPendingInvite } from '@/features/join/pending-invite';
+import { usePush } from '@/features/push/use-push';
 import { useTokenColor } from '@/hooks/use-token-color';
 
 // A link or a code that opens a screen in this group directly still has the Events list under it,
@@ -21,6 +22,7 @@ export default function AppLayout() {
   const pathname = usePathname();
   const checked = useRef(false);
   const background = useTokenColor('background');
+  usePush();
 
   // The group mounts at launch and right after a login or signup. Either way, an invite opened and
   // not yet joined or dismissed opens Join Confirmation over Events (D-115). A link that is already
