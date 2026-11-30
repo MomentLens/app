@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 
 import { clearPendingInvite } from '@/features/join/pending-invite';
+import { unregisterForPush } from '@/features/push/register';
 import { clearQueries } from '@/lib/query-client';
 import { removeStoredSession, storedSessionUserId, supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/auth';
@@ -30,6 +31,10 @@ export async function logout(): Promise<void> {
   clearPendingInvite();
   chosenLogoutInProgress = true;
   try {
+    // This phone stops getting the account's pushes. It runs while the session still works, and
+    // inside the flag, so a refresh it finds rejected still reads as this logout. Offline it gives
+    // up after a few seconds (D-186).
+    await unregisterForPush();
     // auth-js removes the stored session and sends SIGNED_OUT even when it cannot reach Supabase
     // to revoke it. session.ts moves the app to Login and clears the caches in response.
     await supabase.auth.signOut({ scope: 'local' });

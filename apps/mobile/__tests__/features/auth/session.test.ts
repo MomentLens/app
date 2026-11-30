@@ -64,6 +64,12 @@ jest.mock('@/features/join/pending-invite', () => ({
   clearPendingInvite: mockClearPendingInvite,
 }));
 
+// Deletes this phone's push token from the account (D-186). Each test may set what it does.
+const mockUnregisterForPush = jest.fn(() => Promise.resolve());
+jest.mock('@/features/push/register', () => ({
+  unregisterForPush: () => mockUnregisterForPush(),
+}));
+
 function sessionFor(userId: string): Session {
   return {
     access_token: `access-${userId}`,
@@ -202,6 +208,39 @@ describe('logout', () => {
 
     expect(app.useAuthStore.getState()).toEqual({ status: 'signedOut', userId: null });
     expect(mockSupabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('deletes the push token while the session still works, before signing out (D-186)', async () => {
+    const app = start({ userIdAtLaunch: 'user-a' });
+    await settle();
+    let seen: { status: string; signedOut: boolean } | null = null;
+    mockUnregisterForPush.mockImplementationOnce(() => {
+      seen = {
+        status: app.useAuthStore.getState().status,
+        signedOut: mockSupabase.auth.signOut.mock.calls.length > 0,
+      };
+      return Promise.resolve();
+    });
+    jest.clearAllMocks();
+
+    await app.logout();
+
+    expect(mockUnregisterForPush).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual({ status: 'signedIn', signedOut: false });
+  });
+
+  // The delete can find the refresh token rejected, and api.ts then signs out itself. That is still
+  // the logout the person asked for, so it goes to Login, not Forced Logout.
+  it('goes to Login when the push token delete ends the session itself', async () => {
+    const app = start({ userIdAtLaunch: 'user-a' });
+    await settle();
+    mockUnregisterForPush.mockImplementationOnce(async () => {
+      await mockSupabase.auth.signOut({ scope: 'local' });
+    });
+
+    await app.logout();
+
+    expect(app.useAuthStore.getState()).toEqual({ status: 'signedOut', userId: null });
   });
 
   it('clears the query cache and both expo-image caches before it resolves', async () => {
