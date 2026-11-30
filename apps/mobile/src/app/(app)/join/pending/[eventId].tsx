@@ -13,12 +13,15 @@ import { eventHref } from '@/features/event-shell/tabs';
 import { ROLE_LABEL } from '@/features/events/event-card';
 import { EVENTS_QUERY_KEY, forgetJoinRequest, useEvents } from '@/features/events/use-events';
 import { RolePill } from '@/features/join/role-pill';
+import { askAndRegisterForPush } from '@/features/push/register';
 import { cancelJoinRequest } from '@/lib/api';
 import { queryClient } from '@/lib/query-client';
 import { byPlatform } from '@/lib/copy';
+import { useAuthStore } from '@/stores/auth';
 
 // How often the screen asks whether the organizer has answered, on top of every return to the
-// foreground (D-115). The Approval Alerts push replaces waiting on it in Phase 6 (hb §14.6).
+// foreground (D-115). The Approval Alerts push refetches at once when it arrives, but a push is
+// best effort and may never come (D-186), so the poll stays.
 const POLL_MS = 30_000;
 
 // Pending Approval (spec §2.3.1 step 3, §2.5.8): a waiting state, not a spinner, with Cancel
@@ -46,6 +49,13 @@ export default function PendingApprovalScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   // Set once the screen starts leaving, so a refetch landing mid-transition cannot navigate twice.
   const leaving = useRef(false);
+  const userId = useAuthStore((state) => state.userId);
+
+  // The organizer's answer comes as an Approval Alert, so this is one of the two places that ask
+  // for notifications, once per device (D-186).
+  useEffect(() => {
+    if (userId !== null) void askAndRegisterForPush(userId);
+  }, [userId]);
 
   function toEvents() {
     if (leaving.current) {
