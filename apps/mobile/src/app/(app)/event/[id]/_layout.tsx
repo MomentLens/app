@@ -19,6 +19,7 @@ import { LoadFailed, Loading, NoAccess } from '@/features/event-shell/no-access'
 import { lostBody, shellBody } from '@/features/event-shell/shell-state';
 import { redirectFor, tabHref, tabsFor, type EventTab } from '@/features/event-shell/tabs';
 import { lostAccess, useEvent, type LostAccess } from '@/features/event-shell/use-event';
+import { useMarkViewed } from '@/features/event-shell/use-mark-viewed';
 import { useMediaRealtime } from '@/features/event-shell/use-media-realtime';
 import { useEvents } from '@/features/events/use-events';
 import { useGpsCheck } from '@/features/verification/use-gps-check';
@@ -62,6 +63,8 @@ export default function EventShellLayout() {
     isError: event.isError,
     isFetching: event.isFetching,
   });
+  // The visit the Events card's dot compares against (D-186).
+  useMarkViewed(id, view === 'tabs' && event.data !== undefined);
 
   // Back to the Events tab from whichever tab is open. router.back() inside the tabs would step
   // back through them first on Android.
