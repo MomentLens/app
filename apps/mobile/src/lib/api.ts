@@ -45,6 +45,9 @@ import {
   PreflightUploadResponse,
   RegenerateInviteResponse,
   ListVenueQrsResponse,
+  MarkEventViewedResponse,
+  RegisterPushTokenResponse,
+  DeletePushTokenResponse,
   RegenerateVenueQrResponse,
   ResolveInviteResponse,
   RemoveAttendeeResponse,
@@ -529,6 +532,55 @@ export async function getEvent(eventId: string, signal?: AbortSignal): Promise<G
     throw await errorFrom('GET /events/{eventId}', response);
   }
   return parseBody('GET /events/{eventId}', response, GetEventResponse);
+}
+
+// Records that the caller opened the event, for the Events card's "new since last visit" dot
+// (spec §2.5.10, D-186). The Event shell sends it when its tabs show, on each return to the
+// foreground inside it, and when the person leaves it. The API keeps the later of the stored visit
+// and now, so an old request landing late never moves the visit back.
+export async function markEventViewed(eventId: string): Promise<MarkEventViewedResponse> {
+  const path = `/events/${encodeURIComponent(eventId)}/viewed`;
+  const response = await authenticatedRequest(path, { method: 'POST' });
+  if (response.status !== 200) {
+    throw await errorFrom('POST /events/{eventId}/viewed', response);
+  }
+  return parseBody('POST /events/{eventId}/viewed', response, MarkEventViewedResponse);
+}
+
+// Registers this phone's Expo push token for `owner`, moving it off any account that held it
+// before (arch:push_token, D-186). Pinned to the owner, so a sign-in that changed accounts while
+// the token was fetched cannot register it for the wrong one.
+export async function registerPushToken(
+  owner: string,
+  token: string,
+): Promise<RegisterPushTokenResponse> {
+  const response = await authenticatedRequest(
+    '/profiles/me/push-token',
+    { method: 'PUT', body: { token } },
+    owner,
+  );
+  if (response.status !== 200) {
+    throw await errorFrom('PUT /profiles/me/push-token', response);
+  }
+  return parseBody('PUT /profiles/me/push-token', response, RegisterPushTokenResponse);
+}
+
+// Deletes this phone's token from `owner`'s account, before a sign-out (D-186). The API answers
+// 200 whether or not the caller held it.
+export async function deletePushToken(
+  owner: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<DeletePushTokenResponse> {
+  const response = await authenticatedRequest(
+    '/profiles/me/push-token',
+    { method: 'DELETE', body: { token }, signal },
+    owner,
+  );
+  if (response.status !== 200) {
+    throw await errorFrom('DELETE /profiles/me/push-token', response);
+  }
+  return parseBody('DELETE /profiles/me/push-token', response, DeletePushTokenResponse);
 }
 
 // Permanently activates Do Not Publish for `owner` in one event (spec §2.5.11, D-129, D-183).
