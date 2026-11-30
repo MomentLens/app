@@ -1,4 +1,4 @@
-import type { EventSummary, MembershipRole } from '@momentlens/shared-types';
+import type { EventListItem, EventSummary, MembershipRole } from '@momentlens/shared-types';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -11,6 +11,7 @@ import {
   formatShortDate,
   formatStartsIn,
 } from '@/features/events/format';
+import { hasNewActivity } from '@/features/events/new-activity';
 import { useTokenColor } from '@/hooks/use-token-color';
 import { presignedSource } from '@/lib/images';
 
@@ -52,6 +53,22 @@ export function CoverThumb({ event, size }: { event: EventSummary; size: number 
   );
 }
 
+// Read after the rest of a card's label.
+const NEW_LABEL = ', new since your last visit';
+
+// The "new since last visit" dot (spec §2.5.10, D-126): gold, the brand's mark for what wants a
+// look, at a card's top corner or a row's trailing end.
+function NewDot({ size }: { size: number }) {
+  return (
+    <View
+      style={{ width: size, height: size, borderRadius: size / 2 }}
+      className="bg-accent"
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
+}
+
 // The dark fade under the text at a cover's foot, so white text reads on any photo.
 function PhotoShade() {
   const scrim = useTokenColor('scrim');
@@ -69,7 +86,7 @@ function PhotoShade() {
 }
 
 interface CoverCardProps {
-  event: EventSummary;
+  event: EventListItem;
   // Happening now: a taller card with a Live badge.
   live?: boolean;
   now: Date;
@@ -83,11 +100,12 @@ export function CoverCard({ event, live = false, now, onPress }: CoverCardProps)
   const dates = formatEventDates(new Date(event.startsAt), new Date(event.endsAt));
   const line = live ? dates : `${dates} · ${formatStartsIn(new Date(event.startsAt), now)}`;
   const photo = event.cover !== null;
+  const unseen = hasNewActivity(event);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${event.name}, ${live ? 'happening now, ' : ''}${line}, ${ROLE_LABEL[event.role]}`}
+      accessibilityLabel={`${event.name}, ${live ? 'happening now, ' : ''}${line}, ${ROLE_LABEL[event.role]}${unseen ? NEW_LABEL : ''}`}
       onPress={onPress}
       android_ripple={{ color: ripple, foreground: true }}
       style={{ height: live ? 240 : 196 }}
@@ -108,7 +126,7 @@ export function CoverCard({ event, live = false, now, onPress }: CoverCardProps)
           <Icon name="aperture" size={56} className="text-textMuted/50" />
         </View>
       )}
-      <View className="absolute left-3.5 right-3.5 top-3.5 flex-row">
+      <View className="absolute left-3.5 right-3.5 top-3.5 flex-row items-center justify-between">
         {live ? (
           <View
             className={`flex-row items-center gap-1.5 rounded-full px-2.5 py-1 ${photo ? 'bg-scrim/45' : 'bg-textPrimary/10'}`}>
@@ -121,6 +139,7 @@ export function CoverCard({ event, live = false, now, onPress }: CoverCardProps)
         ) : (
           <RoleBadge role={event.role} onPhoto={photo} />
         )}
+        {unseen ? <NewDot size={12} /> : null}
       </View>
       <View className="absolute bottom-0 left-0 right-0 gap-1 p-4">
         <Text
@@ -139,8 +158,9 @@ export function CoverCard({ event, live = false, now, onPress }: CoverCardProps)
 
 // A Past event: a compact row with a small cover (D-126). A deleted event stays listed for 14
 // days with the date saving ends (D-185), and an archived event notes it is archived.
-export function PastEventRow({ event, onPress }: { event: EventSummary; onPress: () => void }) {
+export function PastEventRow({ event, onPress }: { event: EventListItem; onPress: () => void }) {
   const dates = formatEventDates(new Date(event.startsAt), new Date(event.endsAt));
+  const unseen = hasNewActivity(event);
   let subtitle = dates;
   let status = '';
   if (event.deletedAt !== null) {
@@ -157,9 +177,10 @@ export function PastEventRow({ event, onPress }: { event: EventSummary; onPress:
       leadingWidth={44}
       title={event.name}
       subtitle={subtitle}
+      trailing={unseen ? <NewDot size={8} /> : undefined}
       chevron
       onPress={onPress}
-      accessibilityLabel={`${event.name}, ${status}${dates}, ${ROLE_LABEL[event.role]}`}
+      accessibilityLabel={`${event.name}, ${status}${dates}, ${ROLE_LABEL[event.role]}${unseen ? NEW_LABEL : ''}`}
     />
   );
 }

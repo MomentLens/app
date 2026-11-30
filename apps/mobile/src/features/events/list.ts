@@ -1,6 +1,6 @@
 import { eventTiming, type EventSummary, type EventTiming } from '@momentlens/shared-types';
 
-export type EventGroups = Record<EventTiming, EventSummary[]>;
+export type EventGroups<T extends EventSummary = EventSummary> = Record<EventTiming, T[]>;
 
 function byTime(pick: (event: EventSummary) => string, direction: 1 | -1) {
   return (a: EventSummary, b: EventSummary) =>
@@ -10,8 +10,11 @@ function byTime(pick: (event: EventSummary) => string, direction: 1 | -1) {
 // The Events tab's three lists at `now` (spec §2.5.1, D-110). The API promises no order, so each
 // tab is sorted here: Active and Upcoming by start, soonest first, and Past by end, latest first.
 // A tie falls back to the name, so the order stays put between fetches.
-export function groupByTiming(events: readonly EventSummary[], now: Date): EventGroups {
-  const groups: EventGroups = { active: [], upcoming: [], past: [] };
+export function groupByTiming<T extends EventSummary>(
+  events: readonly T[],
+  now: Date,
+): EventGroups<T> {
+  const groups: EventGroups<T> = { active: [], upcoming: [], past: [] };
   for (const event of events) {
     groups[eventTiming(event, now)].push(event);
   }
