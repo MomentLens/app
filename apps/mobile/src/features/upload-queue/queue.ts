@@ -2,10 +2,9 @@ import { onlineManager, type QueryCacheNotifyEvent } from '@tanstack/react-query
 import { randomUUID } from 'expo-crypto';
 import { File } from 'expo-file-system';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
-import { getPermissionsAsync, requestPermissionsAsync } from 'expo-notifications';
 import { openDatabaseAsync } from 'expo-sqlite';
 import { useSyncExternalStore } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 import type { GetEventResponse, ListSubEventsResponse } from '@momentlens/shared-types';
 
@@ -21,6 +20,7 @@ import { subEventsQueryKey } from '@/features/schedule/use-sub-events';
 import { VerificationGate } from '@/features/verification/gate';
 import { GpsReadings } from '@/features/verification/readings';
 import { QrScans } from '@/features/verification/qr-scans';
+import { askNotificationsOnceOnDevice } from '@/features/push/permission';
 
 import {
   addEndedListener,
@@ -28,7 +28,7 @@ import {
   stopProtection,
 } from '../../../modules/background-upload';
 
-import { askNotificationsOnce, BackgroundCoordinator } from './background';
+import { BackgroundCoordinator } from './background';
 import { registerBackgroundHold } from './background-task';
 import { queueFiles } from './files';
 import { prepareUpload } from './prepare';
@@ -185,9 +185,6 @@ const runner = new UploadRunner({
   warn: (message, error) => console.warn(message, error),
 });
 
-// Android's notification prompt for the upload service, asked once on this device (D-158).
-const NOTIFICATIONS_ASKED_KEY = 'uploadNotificationsAsked';
-
 // Keeps the runner going in the background while the system allows it, and suspends it once
 // protection ends (D-158). It starts suspended when the app loads in the background.
 const coordinator = new BackgroundCoordinator(
@@ -196,14 +193,9 @@ const coordinator = new BackgroundCoordinator(
     runner,
     userId: () => useAuthStore.getState().userId,
     makeId: randomUUID,
-    askNotifications: () =>
-      askNotificationsOnce({
-        android: Platform.OS === 'android',
-        asked: () => preferences.getBoolean(NOTIFICATIONS_ASKED_KEY) === true,
-        markAsked: () => preferences.set(NOTIFICATIONS_ASKED_KEY, true),
-        current: getPermissionsAsync,
-        request: requestPermissionsAsync,
-      }),
+    // Android's notification prompt, asked once on this device by whichever needs it first: the
+    // upload service (D-158) or push (D-186).
+    askNotifications: askNotificationsOnceOnDevice,
     warn: (message, error) => console.warn(message, error),
   },
   AppState.currentState !== 'background',
