@@ -257,9 +257,19 @@ async function releaseCachedVerifications(): Promise<void> {
   }
 }
 
+// A soft-deleted event stays readable for 14 days so Guests and the Admin can save photos, and
+// must never release waiting or stopped uploads (D-185, arch §4.3). Older test fixtures omit
+// deletedAt, so only a non-empty string means deleted.
+function isDeletedEvent(event: unknown): boolean {
+  if (typeof event !== 'object' || event === null) return false;
+  const { deletedAt } = event as { deletedAt?: unknown };
+  return typeof deletedAt === 'string' && deletedAt.length > 0;
+}
+
 // A fresh 200 from GET /events/{eventId} releases the account's photos stopped there by
-// not_member or not_found (D-146). Only a fetch counts. A setQueryData write is marked manual, and
-// a copy restored from disk or seeded from the Events list never arrives as a success.
+// not_member or not_found (D-146), unless the event is soft-deleted (D-185). Only a fetch counts.
+// A setQueryData write is marked manual, and a copy restored from disk or seeded from the Events
+// list never arrives as a success.
 function releaseOnFreshEvent(event: QueryCacheNotifyEvent): void {
   if (event.type !== 'updated' && event.type !== 'added') return;
   const { queryKey } = event.query;
@@ -268,6 +278,8 @@ function releaseOnFreshEvent(event: QueryCacheNotifyEvent): void {
   if (!sameKey(queryKey, eventQueryKey(eventId))) return;
   const userId = useAuthStore.getState().userId;
   if (userId === null) return;
+  const rawEvent = (event.query.state.data as { event?: unknown } | undefined)?.event;
+  if (isDeletedEvent(rawEvent)) return;
   // Restoration and Events-list seeds can arrive after startUploads. A held fix and any cached
   // verification still recover the kill between storing and releasing (D-155).
   if (event.query.state.data !== undefined) {
@@ -288,7 +300,8 @@ function sameKey(queryKey: readonly unknown[], expected: readonly unknown[]): bo
 }
 
 // Each event's album state in a fetched answer from GET /events/{eventId} or GET /events. Read
-// field by field, because the cache holds whatever the query returned.
+// field by field, because the cache holds whatever the query returned. Soft-deleted events are
+// excluded so they never record open or release waiting_album photos (D-185).
 function albumStates(queryKey: readonly unknown[], data: unknown): { id: string; open: boolean }[] {
   if (typeof data !== 'object' || data === null) return [];
   const eventId = queryKey[1];
@@ -301,6 +314,7 @@ function albumStates(queryKey: readonly unknown[], data: unknown): { id: string;
   }
   return events.flatMap((event) => {
     if (typeof event !== 'object' || event === null) return [];
+    if (isDeletedEvent(event)) return [];
     const { id, albumOpen } = event as { id?: unknown; albumOpen?: unknown };
     return typeof id === 'string' && typeof albumOpen === 'boolean'
       ? [{ id, open: albumOpen }]

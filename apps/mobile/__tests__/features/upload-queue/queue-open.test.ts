@@ -377,6 +377,101 @@ describe('S-31 album release', () => {
   });
 });
 
+// A soft-deleted event still answers 200 to its Admin and Guests for 14 days so they can save
+// photos, and nothing there may upload or release waiting photos (D-185, arch §4.3).
+describe('S-31a deleted-event release guard', () => {
+  const DELETED_AT = '2026-12-01T00:00:00.000Z';
+
+  async function settle() {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  it('keeps stopped (lost_access), waiting_album, and waiting_verification stopped after a deleted event 200', async () => {
+    const store = await queue.getQueue();
+    const lost = await store.enqueue('A', EVENT, SUB, {
+      uri: 'file:///lost.jpg',
+      capturedAt: null,
+    });
+    await store.update('A', lost.id, { state: 'stopped', stoppedReason: 'not_found' });
+    const waitingAlbum = await store.enqueue('A', EVENT, SUB, {
+      uri: 'file:///album.jpg',
+      capturedAt: null,
+    });
+    await store.update('A', waitingAlbum.id, { state: 'waiting_album' });
+    const waitingVerification = await store.enqueue('A', EVENT, SUB, {
+      uri: 'file:///verify.jpg',
+      capturedAt: null,
+    });
+    await store.update('A', waitingVerification.id, { state: 'waiting_verification' });
+
+    queue.startUploads();
+    await queue.runUploads();
+    await mockQueryClient.fetchQuery({
+      queryKey: ['event', EVENT],
+      queryFn: async () => ({
+        event: { id: EVENT, albumOpen: true, deletedAt: DELETED_AT },
+        verification: { everySubEvent: true, subEventIds: [] },
+      }),
+    });
+    await settle();
+
+    const rows = await store.listForEvent('A', EVENT);
+    expect(rows.find((row) => row.id === lost.id)).toMatchObject({
+      state: 'stopped',
+      stoppedReason: 'not_found',
+    });
+    expect(rows.find((row) => row.id === waitingAlbum.id)?.state).toBe('waiting_album');
+    expect(rows.find((row) => row.id === waitingVerification.id)?.state).toBe(
+      'waiting_verification',
+    );
+    expect(mockPreflight).not.toHaveBeenCalled();
+  });
+
+  it('keeps waiting_album stopped when GET /events lists a deleted event with albumOpen true', async () => {
+    const store = await queue.getQueue();
+    const item = await store.enqueue('A', EVENT, SUB, {
+      uri: 'file:///list.jpg',
+      capturedAt: null,
+    });
+    await store.update('A', item.id, { state: 'waiting_album' });
+
+    queue.startUploads();
+    await queue.runUploads();
+    await mockQueryClient.fetchQuery({
+      queryKey: ['events'],
+      queryFn: async () => ({
+        events: [{ id: EVENT, albumOpen: true, deletedAt: DELETED_AT }],
+        joinRequests: [],
+      }),
+    });
+    await settle();
+
+    expect(await store.listForEvent('A', EVENT)).toMatchObject([{ state: 'waiting_album' }]);
+    expect(mockPreflight).not.toHaveBeenCalled();
+  });
+
+  it('releases stopped lost_access when a fresh GET /events/{eventId} has deletedAt null', async () => {
+    const store = await queue.getQueue();
+    const item = await store.enqueue('A', EVENT, SUB, {
+      uri: 'file:///live.jpg',
+      capturedAt: null,
+    });
+    await store.update('A', item.id, { state: 'stopped', stoppedReason: 'not_found' });
+
+    queue.startUploads();
+    await queue.runUploads();
+    await mockQueryClient.fetchQuery({
+      queryKey: ['event', EVENT],
+      queryFn: async () => ({ event: { id: EVENT, albumOpen: true, deletedAt: null } }),
+    });
+    await until(async () =>
+      (await store.listForEvent('A', EVENT)).every(
+        (row) => row.state === 'queued' && row.stoppedReason === null,
+      ),
+    );
+  });
+});
+
 describe('a failed backup exclusion', () => {
   it('does not block the queue from opening or its reads', async () => {
     await expect(queue.getQueue()).resolves.toBeDefined();
