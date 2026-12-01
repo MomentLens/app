@@ -226,3 +226,56 @@ function reason(error: SaveFailure, part: SavePart): string {
   }
   return 'Something went wrong on our side. Try again in a moment.';
 }
+
+export type DangerAction = 'archive' | 'delete';
+
+// Confirm copy for Event Settings' Danger Zone (spec §4.21, D-185). Archive is final, and the
+// confirm says so.
+export function archiveConfirmCopy(
+  eventName: string,
+  ios: boolean,
+): { title?: string; message: string; action: string } {
+  const shared =
+    "moves to Past for everyone, and both invite links stop working. The album stays as it is, and you can still edit the event. This can't be undone.";
+  if (ios) {
+    return { message: `${eventName} ${shared}`, action: 'Archive Event' };
+  }
+  return { title: `Archive ${eventName}?`, message: `It ${shared}`, action: 'Archive' };
+}
+
+export function deleteConfirmCopy(eventName: string): {
+  title: string;
+  message: string;
+  action: string;
+} {
+  return {
+    title: `Delete ${eventName}?`,
+    message:
+      'Guests are told and get 14 days to save their photos. Then the event and its photos are deleted for good. Invite links stop working now.',
+    action: 'Delete',
+  };
+}
+
+// What the Admin reads when Archive or Delete fails (spec §4.21, D-185). Neither is queued.
+export function dangerProblem(error: SaveFailure, action: DangerAction): string {
+  const verb = action === 'archive' ? 'archived' : 'deleted';
+  if (error.status === undefined) {
+    if (error.timedOut) {
+      return `MomentLens did not answer in time, so the event may or may not have been ${verb}. Check once it refreshes and try again if needed.`;
+    }
+    return `MomentLens could not be reached, so the event was not ${verb}. Check the connection and try again.`;
+  }
+  switch (error.code) {
+    case 'not_member':
+    case 'wrong_role':
+      return 'You can no longer change this event.';
+    case 'not_found':
+      return 'This event is no longer available.';
+    default:
+      break;
+  }
+  if (error.status === 401) {
+    return 'Your sign-in could not be confirmed. Try again.';
+  }
+  return 'Something went wrong on our side. Try again in a moment.';
+}

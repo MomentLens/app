@@ -12,12 +12,20 @@ import { uploadCover } from '@/features/events/cover';
 import { CoverUploadError } from '@/features/events/cover-error';
 import { EVENTS_QUERY_KEY } from '@/features/events/use-events';
 import {
+  archiveThisEvent,
+  deleteThisEvent,
   eventSettingsQueryKey,
   freshSettings,
   saveCover,
   saveDetails,
 } from '@/features/manage/use-event-settings';
-import { ApiError, getEventSettings, updateEventSettings } from '@/lib/api';
+import {
+  ApiError,
+  archiveEvent,
+  deleteEvent,
+  getEventSettings,
+  updateEventSettings,
+} from '@/lib/api';
 import { queryClient } from '@/lib/query-client';
 
 // lib/query-client keeps its saved cache in MMKV, which needs native code Jest does not have.
@@ -30,11 +38,15 @@ jest.mock('@/lib/api', () => ({
   ...jest.requireActual<object>('@/lib/api'),
   getEventSettings: jest.fn(),
   updateEventSettings: jest.fn(),
+  archiveEvent: jest.fn(),
+  deleteEvent: jest.fn(),
 }));
 jest.mock('@/features/events/cover', () => ({ uploadCover: jest.fn() }));
 
 const mockGet = jest.mocked(getEventSettings);
 const mockUpdate = jest.mocked(updateEventSettings);
+const mockArchive = jest.mocked(archiveEvent);
+const mockDelete = jest.mocked(deleteEvent);
 const mockUpload = jest.mocked(uploadCover);
 
 const EVENT_ID = '0b6f1c2a-3d4e-4f5a-8b9c-0d1e2f3a4b5c';
@@ -246,5 +258,51 @@ describe('saveCover', () => {
       ok: false,
       problem: 'The cover did not finish uploading. Try again.',
     });
+  });
+});
+
+describe('archiveThisEvent and deleteThisEvent', () => {
+  it('updates archivedAt in the shell and Events list on archive', async () => {
+    seed();
+    const archivedAt = '2026-12-01T12:00:00.000Z';
+    mockArchive.mockResolvedValue({ archivedAt });
+
+    await expect(archiveThisEvent(EVENT_ID)).resolves.toEqual({ ok: true, value: archivedAt });
+    expect(mockArchive).toHaveBeenCalledWith(EVENT_ID);
+    const { event, listed } = cached();
+    expect(event?.archivedAt).toBe(archivedAt);
+    expect(listed?.archivedAt).toBe(archivedAt);
+  });
+
+  it('updates deletedAt in the shell and Events list on delete', async () => {
+    seed();
+    const deletedAt = '2026-12-01T13:00:00.000Z';
+    mockDelete.mockResolvedValue({ deletedAt });
+
+    await expect(deleteThisEvent(EVENT_ID)).resolves.toEqual({ ok: true, value: deletedAt });
+    expect(mockDelete).toHaveBeenCalledWith(EVENT_ID);
+    const { event, listed } = cached();
+    expect(event?.deletedAt).toBe(deletedAt);
+    expect(listed?.deletedAt).toBe(deletedAt);
+  });
+
+  it('rechecks the event on 403/404 and leaves cached timestamps unchanged', async () => {
+    seed();
+    mockArchive.mockRejectedValue(new ApiError('gone', 404, 'not_found'));
+    mockDelete.mockRejectedValue(new ApiError('offline'));
+
+    await expect(archiveThisEvent(EVENT_ID)).resolves.toEqual({
+      ok: false,
+      problem: 'This event is no longer available.',
+    });
+    expect(queryClient.getQueryState(eventQueryKey(EVENT_ID))?.isInvalidated).toBe(true);
+    expect(cached().event?.archivedAt).toBeNull();
+
+    await expect(deleteThisEvent(EVENT_ID)).resolves.toEqual({
+      ok: false,
+      problem:
+        'MomentLens could not be reached, so the event was not deleted. Check the connection and try again.',
+    });
+    expect(cached().event?.deletedAt).toBeNull();
   });
 });

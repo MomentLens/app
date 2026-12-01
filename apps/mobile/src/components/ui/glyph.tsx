@@ -21,6 +21,7 @@ export const GLYPH = {
   search: { ios: 'magnifyingglass', android: 'search' },
   chevron: { ios: 'chevron.forward', android: 'chevron_right' },
   logout: { ios: 'rectangle.portrait.and.arrow.right', android: 'logout' },
+  archive: { ios: 'archivebox', android: 'archive' },
   trash: { ios: 'trash', android: 'delete' },
   qr: { ios: 'qrcode', android: 'qr_code_2' },
   clock: { ios: 'clock', android: 'schedule' },
