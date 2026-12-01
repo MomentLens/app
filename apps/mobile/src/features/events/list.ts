@@ -23,12 +23,12 @@ export function groupByTiming(events: readonly EventSummary[], now: Date): Event
 
 // The next moment any event moves tab: the earliest start or end after `now`. The Events screen
 // sets a timer for it, so an event moves from Upcoming to Active while the screen is open. An
-// archived event is Past for good and has no such moment.
+// archived or deleted event is Past for good and has no such moment (D-185).
 export function nextTimingChange(events: readonly EventSummary[], now: Date): Date | null {
   const at = now.getTime();
   let next = Infinity;
   for (const event of events) {
-    if (event.archivedAt !== null) continue;
+    if (event.archivedAt !== null || event.deletedAt !== null) continue;
     for (const boundary of [Date.parse(event.startsAt), Date.parse(event.endsAt)]) {
       if (boundary > at && boundary < next) next = boundary;
     }

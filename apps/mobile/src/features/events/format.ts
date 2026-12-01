@@ -1,3 +1,5 @@
+import { DELETED_EVENT_WINDOW_DAYS } from '@momentlens/shared-types';
+
 import { dayKey } from '@/features/events/time';
 
 // Dates and times as the Events tab and the wizard show them, in the phone's own zone and locale
@@ -90,4 +92,14 @@ export function formatStartsIn(startsAt: Date, now: Date): string {
   if (days < 14) return `In ${days} days`;
   if (days < 60) return `In ${Math.floor(days / 7)} weeks`;
   return `In ${Math.round(days / 30.44)} months`;
+}
+
+// When the 14-day read-only window after a soft delete ends (spec §4.21, D-185).
+export function deletedWindowEnd(deletedAt: string): Date {
+  return new Date(Date.parse(deletedAt) + DELETED_EVENT_WINDOW_DAYS * 86_400_000);
+}
+
+// A single date in the phone's zone and locale: "Oct 17, 2026".
+export function formatShortDate(value: Date): string {
+  return date(value, DAY_YEAR);
 }
