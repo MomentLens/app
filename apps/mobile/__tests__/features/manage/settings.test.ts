@@ -3,6 +3,9 @@ import { UpdateEventSettingsRequest, type EventSettings } from '@momentlens/shar
 
 import {
   approvalNote,
+  archiveConfirmCopy,
+  dangerProblem,
+  deleteConfirmCopy,
   listNames,
   saveProblem,
   settingsPatch,
@@ -335,6 +338,42 @@ describe('saveProblem', () => {
     );
     expect(saveProblem({ status: 500, code: 'internal_error' }, 'details')).toBe(
       'Something went wrong on our side. Try again in a moment.',
+    );
+  });
+});
+
+describe('Danger Zone copy and errors', () => {
+  it('names the event and states that archiving cannot be undone (D-185)', () => {
+    const ios = archiveConfirmCopy('Him & Her', true);
+    expect(ios.message).toContain('Him & Her');
+    expect(ios.message).toContain("can't be undone");
+    const android = archiveConfirmCopy('Him & Her', false);
+    expect(android.title).toContain('Him & Her');
+    expect(android.message).toContain("can't be undone");
+  });
+
+  it('names the event and the 14-day window in delete confirm copy', () => {
+    const copy = deleteConfirmCopy('Him & Her');
+    expect(copy.title).toBe('Delete Him & Her?');
+    expect(copy.message).toContain('14 days');
+    expect(copy.action).toBe('Delete');
+  });
+
+  it('explains offline, timeout, refusal and auth failures for archive and delete', () => {
+    expect(dangerProblem({}, 'archive')).toBe(
+      'MomentLens could not be reached, so the event was not archived. Check the connection and try again.',
+    );
+    expect(dangerProblem({ timedOut: true }, 'delete')).toBe(
+      'MomentLens did not answer in time, so the event may or may not have been deleted. Check once it refreshes and try again if needed.',
+    );
+    expect(dangerProblem({ status: 403, code: 'wrong_role' }, 'archive')).toBe(
+      'You can no longer change this event.',
+    );
+    expect(dangerProblem({ status: 404, code: 'not_found' }, 'delete')).toBe(
+      'This event is no longer available.',
+    );
+    expect(dangerProblem({ status: 401, code: 'no_session' }, 'archive')).toBe(
+      'Your sign-in could not be confirmed. Try again.',
     );
   });
 });
