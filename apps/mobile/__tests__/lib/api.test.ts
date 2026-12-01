@@ -2444,4 +2444,39 @@ describe('Settings & Do Not Publish endpoints (S-29)', () => {
     });
     expect(fetched).toHaveBeenCalledTimes(1);
   });
+
+  it('deleteEvent sends bodyless POST /events/{eventId}/delete', async () => {
+    signInAs();
+    const deletedAt = '2026-12-01T12:00:00.000Z';
+    const fetched = answers(200, { deletedAt });
+    globalThis.fetch = fetched;
+    await expect(loadApi(BASE_URL).deleteEvent(eventId)).resolves.toEqual({ deletedAt });
+    expect(fetched.mock.calls[0]?.[0]).toBe(`https://api.example.test/events/${eventId}/delete`);
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect(fetched.mock.calls[0]?.[1]?.body).toBeUndefined();
+  });
+
+  it('archiveEvent sends bodyless POST /events/{eventId}/archive', async () => {
+    signInAs();
+    const archivedAt = '2026-12-01T12:00:00.000Z';
+    const fetched = answers(200, { archivedAt });
+    globalThis.fetch = fetched;
+    await expect(loadApi(BASE_URL).archiveEvent(eventId)).resolves.toEqual({ archivedAt });
+    expect(fetched.mock.calls[0]?.[0]).toBe(`https://api.example.test/events/${eventId}/archive`);
+    expect(fetched.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect(fetched.mock.calls[0]?.[1]?.body).toBeUndefined();
+  });
+
+  it.each<[number, string]>([
+    [403, 'wrong_role'],
+    [404, 'not_found'],
+  ])('deleteEvent and archiveEvent preserve %i %s without retry', async (status, code) => {
+    signInAs();
+    const fetched = answers(status, { error: { code, message: 'refused' } });
+    globalThis.fetch = fetched;
+    const api = loadApi(BASE_URL);
+    await expect(api.deleteEvent(eventId)).rejects.toMatchObject({ status, code });
+    await expect(api.archiveEvent(eventId)).rejects.toMatchObject({ status, code });
+    expect(fetched).toHaveBeenCalledTimes(2);
+  });
 });

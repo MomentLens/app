@@ -3,6 +3,7 @@ import {
   ActivateDoNotPublishResponse,
   AlbumStatusResponse,
   ApproveRequestsResponse,
+  ArchiveEventResponse,
   BlockRequestResponse,
   ListPendingRequestsResponse,
   ListReferencesResponse,
@@ -14,6 +15,7 @@ import {
   CreateCoverUploadResponse,
   CreateReferenceUploadResponse,
   CreateEventResponse,
+  DeleteEventResponse,
   DeleteMediaResponse,
   ErrorResponse,
   GetEventResponse,
@@ -690,6 +692,28 @@ export async function updateEventSettings(
     throw await errorFrom('PATCH /events/{eventId}/settings', response);
   }
   return parseBody('PATCH /events/{eventId}/settings', response, UpdateEventSettingsResponse);
+}
+
+// Soft-deletes an event, for its Admin only (spec §4.21, D-185). No signal and never queued: a
+// write that goes out before the screen closes may still land.
+export async function deleteEvent(eventId: string): Promise<DeleteEventResponse> {
+  const path = `/events/${encodeURIComponent(eventId)}/delete`;
+  const response = await authenticatedRequest(path, { method: 'POST' });
+  if (response.status !== 200) {
+    throw await errorFrom('POST /events/{eventId}/delete', response);
+  }
+  return parseBody('POST /events/{eventId}/delete', response, DeleteEventResponse);
+}
+
+// Permanently archives an event, for its Admin only (spec §4.21, D-185). No signal and never
+// queued.
+export async function archiveEvent(eventId: string): Promise<ArchiveEventResponse> {
+  const path = `/events/${encodeURIComponent(eventId)}/archive`;
+  const response = await authenticatedRequest(path, { method: 'POST' });
+  if (response.status !== 200) {
+    throw await errorFrom('POST /events/{eventId}/archive', response);
+  }
+  return parseBody('POST /events/{eventId}/archive', response, ArchiveEventResponse);
 }
 
 export async function listAttendees(
