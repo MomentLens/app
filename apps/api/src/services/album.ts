@@ -12,7 +12,7 @@ import type { Sql } from '../db/sql';
 import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { presignAvatar } from './avatar';
-import { requireMember, toTimestamp } from './events';
+import { requireReadableMember, toTimestamp } from './events';
 import type { EventStore } from './events';
 
 // A timestamp exactly as Postgres wrote it, microseconds and offset included. The cursor carries
@@ -204,7 +204,9 @@ export async function listAlbum(
   userId: string,
   request: ListAlbumRequest,
 ): Promise<ListAlbumResponse> {
-  const role = await requireMember(events, eventId, userId);
+  // A read in D-184's window: a deleted event's Admin and Guests keep the album for 14 days, and
+  // list_album filters nothing on the event, so this check alone decides (D-185).
+  const role = await requireReadableMember(events, eventId, userId);
   if (role === 'photographer') {
     throw new ApiError('wrong_role', 'Photographers cannot access the album');
   }
@@ -283,7 +285,8 @@ export async function listUploaders(
   userId: string,
   presignGet: PresignGet,
 ): Promise<ListUploadersResponse> {
-  const role = await requireMember(events, eventId, userId);
+  // A read in D-184's window, as listAlbum (D-185).
+  const role = await requireReadableMember(events, eventId, userId);
   if (role === 'photographer') {
     throw new ApiError('wrong_role', 'Photographers cannot access uploaders');
   }

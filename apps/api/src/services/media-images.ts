@@ -4,7 +4,7 @@ import type { MediaImage, MediaImagesRequest, MediaImagesResponse } from '@momen
 
 import type { Sql } from '../db/sql';
 import type { PresignGet } from '../lib/r2';
-import { requireMember } from './events';
+import { requireReadableMember } from './events';
 import type { EventStore } from './events';
 
 export interface MediaImagesRecord {
@@ -97,13 +97,16 @@ export interface ServeImagesDeps {
 // Omitted: foreign event rows, unprocessed rows, soft-deleted rows, and other uploaders'
 // rows when requested by a Photographer. The visibility check comes first; being a subject says
 // which file, never whether the requester may have one (hb §5.2).
+// A read in D-184's window: for 14 days after deletion the event's Admin and active Guests get
+// their photos as for a live event, by the same steps, and a Photographer and everyone from day 15
+// get 404 before any row is read (D-185).
 export async function serveMediaImages(
   deps: ServeImagesDeps,
   userId: string,
   eventId: string,
   request: MediaImagesRequest,
 ): Promise<MediaImagesResponse> {
-  const role = await requireMember(deps.events, eventId, userId);
+  const role = await requireReadableMember(deps.events, eventId, userId);
   const isPhotographer = role === 'photographer';
 
   const rows = await deps.mediaImages.findForServing(eventId, request.mediaIds, userId);
