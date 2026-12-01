@@ -10,7 +10,7 @@ import type {
 
 import type { Sql } from '../db/sql';
 import { ApiError } from '../middleware/errors';
-import { requireAdmin, requireMember, toTimestamp } from './events';
+import { requireAdmin, requireReadableMember, toTimestamp } from './events';
 import type { EventStore } from './events';
 
 // What add_sub_event, update_sub_event and delete_sub_event did
@@ -281,17 +281,19 @@ function refuse(outcome: string): never {
 }
 
 // GET /events/{eventId}/sub-events, for every active role (D-121). The schedule carries no
-// qr_secret, so a Guest and a Photographer read the same body as the Admin.
+// qr_secret, so a Guest and a Photographer read the same body as the Admin. A read in D-184's
+// window: a deleted event's Admin and Guests keep Home's chips and sections for 14 days, and
+// sub_event_schedule reads a deleted event's schedule, so this check alone decides (D-185).
 export async function listSubEvents(
   events: EventStore,
   subEvents: SubEventStore,
   userId: string,
   eventId: string,
 ): Promise<ListSubEventsResponse> {
-  await requireMember(events, eventId, userId);
+  await requireReadableMember(events, eventId, userId);
   const schedule = await subEvents.schedule(eventId);
   if (schedule === null) {
-    // Soft-deleted after the check.
+    // No event has this id; nothing hard-deletes one yet (D-44).
     throw new ApiError('not_found', 'No such event');
   }
   return { subEvents: schedule };

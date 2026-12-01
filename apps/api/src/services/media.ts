@@ -357,6 +357,9 @@ export function createMediaStore(sql: Sql): MediaStore {
       // Viewer-scoped detail for GET /media/{mediaId} (D-179, root invariant 4). has_privacy_blur
       // joins subject to compare subject.user_id with the authenticated viewer (D-63), so it is
       // false when the viewer is the sole Do Not Publish subject and never returns subject ids.
+      // A deleted event's photo is found only for an active member while deleted_event_readable
+      // holds for their role, its Admin and Guests for 14 days, so everyone else gets 404, as
+      // GET /events/{eventId} answers them (D-184, D-185).
       const rows = await sql`
         select
           mb.role,
@@ -385,7 +388,10 @@ export function createMediaStore(sql: Sql): MediaStore {
         where m.id = ${mediaId}
           and m.processed_at is not null
           and m.deleted_at is null
-          and e.deleted_at is null`;
+          and (
+            e.deleted_at is null
+            or (mb.status = 'active' and public.deleted_event_readable(e.deleted_at, mb.role))
+          )`;
       const found = z.array(DetailRow).parse(rows)[0];
       if (found === undefined) return { outcome: 'not_found' };
       if (found.status !== 'active' || found.role === null) return { outcome: 'not_member' };
