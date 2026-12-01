@@ -847,6 +847,111 @@ if (project === null) {
       }
     });
 
+    // The API's readable-member check reads findAccess, which asks deleted_event_readable (D-185).
+    // The strict check reads the same row and refuses any deleted event.
+    it('reads the window into findAccess for each role, an hour either side of day 14', async () => {
+      const [a, g, p, r] = [
+        await createNamedUser(),
+        await createNamedUser(),
+        await createNamedUser(),
+        await createNamedUser(),
+      ];
+      const event = await createdEvent(a.id);
+      await addMember(event.id, g.id, 'guest', 'active');
+      await addMember(event.id, p.id, 'photographer', 'active');
+      await addMember(event.id, r.id, 'guest', 'removed');
+      const stranger = (await createNamedUser()).id;
+      const readable = async (userId: string) =>
+        (await store.findAccess(event.id, userId))?.readable;
+
+      for (const userId of [a.id, g.id, p.id, r.id, stranger]) {
+        await expect(readable(userId)).resolves.toBe(true);
+      }
+      await expect(store.findAccess(event.id, g.id)).resolves.toEqual({
+        deleted: false,
+        albumOpen: false,
+        readable: true,
+        membership: { role: 'guest', status: 'active' },
+      });
+
+      await admin
+        .from('event')
+        .update({ deleted_at: daysAgo(14, -HOUR) })
+        .eq('id', event.id);
+      await expect(readable(a.id)).resolves.toBe(true);
+      await expect(readable(g.id)).resolves.toBe(true);
+      // The function sees the role alone; the check adds that the membership is active.
+      await expect(readable(r.id)).resolves.toBe(true);
+      await expect(store.findAccess(event.id, r.id)).resolves.toMatchObject({
+        deleted: true,
+        membership: { role: 'guest', status: 'removed' },
+      });
+      await expect(readable(p.id)).resolves.toBe(false);
+      await expect(store.findAccess(event.id, stranger)).resolves.toEqual({
+        deleted: true,
+        albumOpen: false,
+        readable: false,
+        membership: null,
+      });
+
+      await admin
+        .from('event')
+        .update({ deleted_at: daysAgo(14, HOUR) })
+        .eq('id', event.id);
+      for (const userId of [a.id, g.id, p.id, r.id, stranger]) {
+        await expect(readable(userId)).resolves.toBe(false);
+      }
+      await expect(store.findAccess(randomUUID(), a.id)).resolves.toBeNull();
+    });
+
+    // POST /events/{eventId}/delete and /archive, each one update filtered on deleted_at (D-185).
+    it('deletes and archives with one filtered update each, answering the time already set on a repeat', async () => {
+      const a = await createNamedUser();
+      const event = await createdEvent(a.id);
+      const column = async (name: 'deleted_at' | 'archived_at' | 'album_open') => {
+        const row = await admin.from('event').select(name).eq('id', event.id).single();
+        expect(row.error).toBeNull();
+        return (row.data as Record<string, unknown>)[name];
+      };
+      await admin.from('event').update({ album_open: true }).eq('id', event.id);
+
+      const archivedAt = await store.markArchived(event.id);
+      expect(archivedAt).not.toBeNull();
+      expect(new Date(String(await column('archived_at'))).toISOString()).toBe(archivedAt);
+      // Archive leaves the album as it is (D-122).
+      await expect(column('album_open')).resolves.toBe(true);
+      await expect(store.markArchived(event.id)).resolves.toBe(archivedAt);
+
+      // An archived event can be deleted, and the archive time stays.
+      const deletedAt = await store.markDeleted(event.id);
+      expect(deletedAt).not.toBeNull();
+      expect(new Date(String(await column('deleted_at'))).toISOString()).toBe(deletedAt);
+      await expect(store.markDeleted(event.id)).resolves.toBe(deletedAt);
+      expect(new Date(String(await column('archived_at'))).toISOString()).toBe(archivedAt);
+
+      // A deleted event takes no archive, inside the window too.
+      const second = await createdEvent(a.id);
+      const secondDeleted = await store.markDeleted(second.id);
+      expect(secondDeleted).not.toBeNull();
+      await expect(store.markArchived(second.id)).resolves.toBeNull();
+      const row = await admin.from('event').select('archived_at').eq('id', second.id).single();
+      expect(row.data).toEqual({ archived_at: null });
+
+      await expect(store.markDeleted(randomUUID())).resolves.toBeNull();
+      await expect(store.markArchived(randomUUID())).resolves.toBeNull();
+    });
+
+    it('answers two deletes at once with one deleted_at', async () => {
+      const a = await createNamedUser();
+      const event = await createdEvent(a.id);
+      const [first, second] = await Promise.all([
+        store.markDeleted(event.id),
+        store.markDeleted(event.id),
+      ]);
+      expect(first).not.toBeNull();
+      expect(second).toBe(first);
+    });
+
     it('keeps a deleted event from a member who is not active, inside the window too', async () => {
       const [a, g] = [await createNamedUser(), await createNamedUser()];
       const event = await createdEvent(a.id);
@@ -8236,6 +8341,43 @@ if (project === null) {
         });
         await expect(media.detail(f.photo, f.out.id)).resolves.toEqual({ outcome: 'not_member' });
         await expect(media.detail(randomUUID(), f.g.id)).resolves.toEqual({ outcome: 'not_found' });
+      });
+
+      // GET /media/{mediaId} is a read in D-184's window, and DELETE /media/{mediaId} a write that
+      // stays refused (D-185).
+      it('reads a deleted event photo for its Admin and Guests for 14 days, and deletes it for nobody', async () => {
+        const f = await fixture();
+        await admin
+          .from('event')
+          .update({ deleted_at: daysAgo(14, -HOUR) })
+          .eq('id', f.event.id);
+        await expect(media.detail(f.photo, f.g.id)).resolves.toMatchObject({
+          outcome: 'active',
+          role: 'guest',
+        });
+        await expect(media.detail(f.photo, f.a.id)).resolves.toMatchObject({
+          outcome: 'active',
+          role: 'admin',
+        });
+        for (const user of [f.p, f.pen, f.blk, f.rem, f.out]) {
+          await expect(media.detail(f.photo, user.id)).resolves.toEqual({ outcome: 'not_found' });
+        }
+        for (const user of [f.g, f.a]) {
+          await expect(media.remove(f.photo, user.id)).resolves.toMatchObject({
+            outcome: 'not_found',
+          });
+        }
+        const row = await admin.from('media').select('deleted_at').eq('id', f.photo).single();
+        expect(row.data).toEqual({ deleted_at: null });
+        expect(await deleteMessagesFor(owner, f.photo)).toBe(0);
+
+        await admin
+          .from('event')
+          .update({ deleted_at: daysAgo(14, HOUR) })
+          .eq('id', f.event.id);
+        for (const user of [f.g, f.a]) {
+          await expect(media.detail(f.photo, user.id)).resolves.toEqual({ outcome: 'not_found' });
+        }
       });
     });
 

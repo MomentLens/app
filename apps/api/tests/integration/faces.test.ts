@@ -18,6 +18,7 @@ import type { VerifyToken } from '../../src/middleware/auth';
 import type { EventStore, MemberAccess } from '../../src/services/events';
 import type { FaceStore, PersonRecord } from '../../src/services/faces';
 import { startApp, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 
 const ADMIN = randomUUID();
@@ -52,6 +53,8 @@ const NOT_MEMBERS = [
 
 interface FakeEvent {
   deleted: boolean;
+  // Deleted, and inside the 14-day window (D-185).
+  windowOpen?: boolean;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
 }
 
@@ -68,12 +71,15 @@ class FakeEvents implements EventStore {
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
+  markDeleted = () => Promise.reject(new Error('not used here'));
+  markArchived = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
     return Promise.resolve({
       deleted: event.deleted,
+      readable: fakeReadable(event, event.members.get(userId)?.role),
       // An archived event reads like any other; the album state does not gate a read.
       albumOpen: false,
       membership: event.members.get(userId) ?? null,
@@ -336,3 +342,51 @@ describe('GET /events/:eventId/media/:mediaId/faces', () => {
     expect(faces.calls).toEqual([]);
   });
 });
+
+// D-185's window: the People chips and a photo's face strip answer a deleted event's Admin and
+// active Guests for 14 days, as for a live event. The fake decides the window as
+// deleted_event_readable would; rls.test.ts checks the 14 days against the real function.
+for (const [name, path] of endpoints) {
+  describe(`${name}, a deleted event inside its window`, () => {
+    function deleteEvent(windowOpen: boolean) {
+      const event = events.events.get(eventId)!;
+      event.deleted = true;
+      event.windowOpen = windowOpen;
+    }
+
+    it('answers the Admin and an active Guest, each as the viewer', async () => {
+      faces.strips.set(mediaId, { eventId, faces: [] });
+      deleteEvent(true);
+      for (const [token, user] of [
+        ['token-admin', ADMIN],
+        ['token-guest', GUEST],
+      ] as const) {
+        const res = await get(path(), token);
+        expect(res.status).toBe(200);
+        expect(faces.calls.at(-1)?.viewerId).toBe(user);
+      }
+    });
+
+    it('refuses a Photographer with 404 not_found, never reaching the store', async () => {
+      deleteEvent(true);
+      await expectError(await get(path(), 'token-photographer'), 404, 'not_found');
+      expect(faces.calls).toEqual([]);
+    });
+
+    it('refuses everyone with 404 not_found from day 15', async () => {
+      deleteEvent(false);
+      for (const token of ['token-admin', 'token-guest', 'token-photographer']) {
+        await expectError(await get(path(), token), 404, 'not_found');
+      }
+      expect(faces.calls).toEqual([]);
+    });
+
+    for (const [who, token] of NOT_MEMBERS) {
+      it(`refuses ${who} with 404 not_found`, async () => {
+        deleteEvent(true);
+        await expectError(await get(path(), token), 404, 'not_found');
+        expect(faces.calls).toEqual([]);
+      });
+    }
+  });
+}

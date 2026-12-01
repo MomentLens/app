@@ -25,6 +25,7 @@ import type {
   UpdateResult,
 } from '../../src/services/sub-events';
 import { startApp, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 
 const ADMIN = randomUUID();
@@ -70,6 +71,8 @@ const NOT_ADMINS = [
 
 interface FakeEvent {
   deleted: boolean;
+  // Deleted, and inside the 14-day window (D-185).
+  windowOpen?: boolean;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
 }
 
@@ -87,12 +90,15 @@ class FakeEvents implements EventStore {
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
+  markDeleted = () => Promise.reject(new Error('not used here'));
+  markArchived = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
     return Promise.resolve({
       deleted: event.deleted,
+      readable: fakeReadable(event, event.members.get(userId)?.role),
       albumOpen: false,
       membership: event.members.get(userId) ?? null,
     });
@@ -638,4 +644,58 @@ describe('DELETE /sub-events/{subEventId}', () => {
     expect(response.status).toBe(status);
     await expect(errorCode(response)).resolves.toBe(code);
   });
+});
+
+// D-185's window: Home's sub-event chips and sections read the schedule for 14 days after
+// deletion, for the Admin and active Guests. Every write still answers 404. The fake decides the
+// window as deleted_event_readable would; rls.test.ts checks the 14 days against the real function.
+describe('a deleted event inside its window', () => {
+  function deleteEvent(windowOpen: boolean) {
+    const event = events.events.get(eventId)!;
+    event.deleted = true;
+    event.windowOpen = windowOpen;
+  }
+
+  it('reads the schedule for the Admin and an active Guest', async () => {
+    deleteEvent(true);
+    for (const token of ['token-admin', 'token-guest']) {
+      const response = await send('GET', schedulePath(), token);
+      expect(response.status).toBe(200);
+      const body = ListSubEventsResponse.parse(await response.json());
+      expect(body.subEvents.map((s) => s.id)).toContain(mehndiId);
+    }
+  });
+
+  it('answers a Photographer 404 not_found', async () => {
+    deleteEvent(true);
+    const response = await send('GET', schedulePath(), 'token-photographer');
+    expect(response.status).toBe(404);
+    await expect(errorCode(response)).resolves.toBe('not_found');
+  });
+
+  it('answers everyone 404 not_found from day 15', async () => {
+    deleteEvent(false);
+    for (const token of ['token-admin', 'token-guest', 'token-photographer']) {
+      const response = await send('GET', schedulePath(), token);
+      expect(response.status).toBe(404);
+    }
+  });
+
+  it.each(NOT_MEMBERS)('answers %s 404 not_found', async (_who, token) => {
+    deleteEvent(true);
+    const response = await send('GET', schedulePath(), token);
+    expect(response.status).toBe(404);
+    await expect(errorCode(response)).resolves.toBe('not_found');
+  });
+
+  it.each(WRITES)(
+    'answers the Admin 404 not_found on %s, and writes nothing',
+    async (method, path, body) => {
+      deleteEvent(true);
+      const response = await send(method, path(), 'token-admin', body());
+      expect(response.status).toBe(404);
+      await expect(errorCode(response)).resolves.toBe('not_found');
+      expect(subEvents.writes).toEqual([]);
+    },
+  );
 });
