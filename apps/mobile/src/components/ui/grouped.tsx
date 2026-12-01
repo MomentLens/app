@@ -19,6 +19,7 @@ const RowPlace = createContext<{ first: boolean; last: boolean }>({ first: true,
 
 interface SectionProps {
   header?: string;
+  headerTone?: 'default' | 'danger';
   // A text action at the header's trailing end, such as Edit on the wizard's review.
   headerAction?: { label: string; onPress: () => void };
   footer?: ReactNode;
@@ -28,8 +29,16 @@ interface SectionProps {
 // A group of rows, as each platform draws a settings list (D-124). iOS: inset grouped, 26pt
 // corners, a hairline between rows. Android: Material 3's grouped list, 20dp outer and 4dp inner
 // corners with 2dp between items. Neither draws a border.
-export function Section({ header, headerAction, footer, children }: SectionProps) {
+export function Section({
+  header,
+  headerTone = 'default',
+  headerAction,
+  footer,
+  children,
+}: SectionProps) {
   const rows = Children.toArray(children).filter(isValidElement) as ReactElement[];
+  const headerToneClass =
+    headerTone === 'danger' ? 'text-danger' : 'ios:text-textSecondary android:text-accentText';
   return (
     <View className="ios:mx-5 android:mx-4">
       {header || headerAction ? (
@@ -37,7 +46,7 @@ export function Section({ header, headerAction, footer, children }: SectionProps
           {header ? (
             <Text
               accessibilityRole="header"
-              className="flex-1 ios:font-h2 ios:text-body ios:text-textSecondary android:font-fieldLabel android:text-fieldLabel android:text-accentText">
+              className={`flex-1 ios:font-h2 ios:text-body android:font-fieldLabel android:text-fieldLabel ${headerToneClass}`}>
               {header}
             </Text>
           ) : (

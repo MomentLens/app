@@ -1,11 +1,12 @@
 import { useNavigation, useRouter } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field-group';
 import { FormMessage } from '@/components/ui/form-message';
+import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Row, Section } from '@/components/ui/grouped';
 import { TextField } from '@/components/ui/text-field';
 import { Toggle } from '@/components/ui/toggle';
@@ -16,15 +17,20 @@ import type { DraftCover } from '@/features/events/draft';
 import { formatEventDates } from '@/features/events/format';
 import {
   approvalNote,
+  archiveConfirmCopy,
+  deleteConfirmCopy,
   settingsPatch,
   settingsProblems,
   shownSettings,
   stillWaitingMessage,
   switchMessage,
+  type DangerAction,
   type SettingsEdits,
 } from '@/features/manage/settings';
 import { SettingsFrame } from '@/features/manage/settings-frame';
 import {
+  archiveThisEvent,
+  deleteThisEvent,
   freshSettings,
   saveCover,
   saveDetails,
@@ -36,25 +42,51 @@ const IOS = Platform.OS === 'ios';
 
 // An alert with Cancel and one action, answered as a promise. Dismissing it on Android counts as
 // Cancel.
-function ask(title: string, message: string, action: string): Promise<boolean> {
+function ask(
+  title: string,
+  message: string,
+  action: string,
+  destructive = false,
+): Promise<boolean> {
   return new Promise((resolve) => {
     Alert.alert(
       title,
       message,
       [
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-        { text: action, onPress: () => resolve(true) },
+        {
+          text: action,
+          style: destructive ? 'destructive' : 'default',
+          onPress: () => resolve(true),
+        },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
     );
   });
 }
 
-// Event Settings (spec §2.5.7, D-142): the event's name, description, cover and Approval Mode, for
-// the Admin. Save stays off until something differs from what is saved, sends only what changed,
-// and then uploads a picked cover. A switch to auto with anyone pending asks first, naming each
-// Photographer it lets in. The dates follow the sub-events and change only in the Schedule (D-88).
-// The Danger Zone arrives at the foot of the form with S-31a.
+function askArchive(eventName: string): Promise<boolean> {
+  const copy = archiveConfirmCopy(eventName, IOS);
+  if (!IOS) {
+    return ask(copy.title ?? `Archive ${eventName}?`, copy.message, copy.action);
+  }
+  return new Promise((resolve) => {
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        message: copy.message,
+        options: [copy.action, 'Cancel'],
+        cancelButtonIndex: 1,
+      },
+      (index) => resolve(index === 0),
+    );
+  });
+}
+
+// Event Settings (spec §2.5.7, D-142, D-185): the event's name, description, cover, Approval Mode
+// and Danger Zone, for the Admin. Save stays off until something differs from what is saved, sends
+// only what changed, and then uploads a picked cover. A switch to auto with anyone pending asks
+// first, naming each Photographer it lets in. The dates follow the sub-events and change only in
+// the Schedule (D-88).
 export function SettingsScreen({ eventId }: { eventId: string }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -66,23 +98,27 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
   // A picked photo still being re-encoded. Save waits for it, or the save would go without it.
   const [preparingCover, setPreparingCover] = useState(false);
   const [saving, setSaving] = useState(false);
-  // Set before the first await, so a second tap that lands before `saving` re-renders the button
-  // starts no second save.
+  const [acting, setActing] = useState<DangerAction | null>(null);
+  // Set before the first await, so a second tap that lands before `saving`/`acting` re-renders
+  // starts no second write.
   const savingNow = useRef(false);
-  const [closing, setClosing] = useState(false);
+  const actingNow = useRef(false);
+  const [closing, setClosing] = useState<'back' | 'home' | null>(null);
   const [showProblems, setShowProblems] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const busy = saving || acting !== null;
   const shown = settings ? shownSettings(settings, edits) : null;
   const dirty =
     settings !== undefined && (settingsPatch(settings, edits) !== null || cover !== null);
   const problems = shown && showProblems ? settingsProblems(shown) : {};
 
   // Leaving with changes asks first, a photo still being prepared counting as one, and nothing
-  // leaves while a save is running, so the save's own way back never pops the hub instead. Once a
-  // save has finished the screen closes itself.
-  usePreventRemove(!closing && (saving || dirty || preparingCover), ({ data }) => {
-    if (saving) return;
+  // leaves while a write is running, so the write's own way back never pops the hub instead. Once
+  // Save finishes the screen closes itself; once Delete finishes it opens Home in the deleted
+  // state.
+  usePreventRemove(closing === null && (busy || dirty || preparingCover), ({ data }) => {
+    if (busy) return;
     Alert.alert(
       byPlatform('Discard Changes?', 'Discard changes?'),
       'What you changed here has not been saved.',
@@ -93,8 +129,9 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
     );
   });
   useEffect(() => {
-    if (closing) router.back();
-  }, [closing, router]);
+    if (closing === 'back') router.back();
+    else if (closing === 'home') router.replace(tabHref(eventId, 'home'));
+  }, [closing, eventId, router]);
 
   function edit(change: SettingsEdits) {
     setEdits((current) => ({ ...current, ...change }));
@@ -116,7 +153,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
   }
 
   async function save() {
-    if (savingNow.current || preparingCover || !settings || !shown) return;
+    if (savingNow.current || actingNow.current || preparingCover || !settings || !shown) return;
     setShowProblems(true);
     if (Object.keys(settingsProblems(shown)).length > 0) return;
     begin();
@@ -170,7 +207,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
     }
 
     end();
-    setClosing(true);
+    setClosing('back');
     if (waiting !== null) {
       Alert.alert(
         byPlatform('Some Requests Are Still Waiting', 'Some requests are still waiting'),
@@ -179,6 +216,48 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
     }
   }
 
+  async function onArchive() {
+    if (savingNow.current || actingNow.current || !settings) return;
+    actingNow.current = true;
+    setActing('archive');
+    setProblem(null);
+    const confirmed = await askArchive(settings.name);
+    if (!confirmed) {
+      actingNow.current = false;
+      setActing(null);
+      return;
+    }
+    const result = await archiveThisEvent(eventId);
+    actingNow.current = false;
+    setActing(null);
+    if (!result.ok) setProblem(result.problem);
+  }
+
+  async function onDelete() {
+    if (savingNow.current || actingNow.current || !settings) return;
+    actingNow.current = true;
+    setActing('delete');
+    setProblem(null);
+    const copy = deleteConfirmCopy(settings.name);
+    const confirmed = await ask(copy.title, copy.message, copy.action, true);
+    if (!confirmed) {
+      actingNow.current = false;
+      setActing(null);
+      return;
+    }
+    const result = await deleteThisEvent(eventId);
+    actingNow.current = false;
+    setActing(null);
+    if (!result.ok) {
+      setProblem(result.problem);
+      return;
+    }
+    setEdits({});
+    setCover(null);
+    setClosing('home');
+  }
+
+  const archived = event?.archivedAt !== null && event?.archivedAt !== undefined;
   const dates = event ? formatEventDates(new Date(event.startsAt), new Date(event.endsAt)) : null;
   const manual = shown?.approvalMode === 'manual';
   const note =
@@ -237,7 +316,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
           saved={settings.cover}
           onChange={setCover}
           onPreparingChange={setPreparingCover}
-          disabled={saving}
+          disabled={busy}
         />
         <FieldGroup>
           <TextField
@@ -246,7 +325,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
             onChangeText={(name) => edit({ name })}
             autoCapitalize="words"
             returnKeyType="done"
-            editable={!saving}
+            editable={!busy}
             error={problems.name}
           />
           <TextField
@@ -255,7 +334,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
             value={shown.description}
             onChangeText={(description) => edit({ description })}
             multiline
-            editable={!saving}
+            editable={!busy}
             error={problems.description}
           />
         </FieldGroup>
@@ -268,7 +347,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
               <Toggle
                 accessibilityLabel={approvalLabel}
                 value={manual}
-                disabled={saving}
+                disabled={busy}
                 onValueChange={(on) => edit({ approvalMode: on ? 'manual' : 'auto' })}
               />
             }
@@ -281,7 +360,35 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
             accessibilityLabel={dates ? `Dates, ${dates}` : 'Dates'}
             accessibilityHint="Opens the Schedule."
             chevron
+            disabled={busy}
             onPress={() => router.navigate(tabHref(eventId, 'schedule'))}
+          />
+        </Section>
+        <Section
+          header={byPlatform('Danger Zone', 'Danger zone')}
+          headerTone="danger"
+          footer="Archiving moves the event to Past and stops both invite links. Deleting gives guests 14 days to save their photos, then removes everything.">
+          <Row
+            title={byPlatform('Archive Event', 'Archive event')}
+            leading={<Glyph name={GLYPH.archive} size={20} tone="textPrimary" />}
+            value={archived ? 'Archived' : undefined}
+            trailing={
+              acting === 'archive' ? (
+                <ActivityIndicator className="text-textSecondary" />
+              ) : undefined
+            }
+            disabled={busy || archived}
+            onPress={() => void onArchive()}
+          />
+          <Row
+            title={byPlatform('Delete Event', 'Delete event')}
+            leading={<Glyph name={GLYPH.trash} size={20} tone="danger" />}
+            destructive
+            trailing={
+              acting === 'delete' ? <ActivityIndicator className="text-danger" /> : undefined
+            }
+            disabled={busy}
+            onPress={() => void onDelete()}
           />
         </Section>
       </>
@@ -294,7 +401,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
       save={{
         label: 'Save',
         onPress: () => void save(),
-        disabled: !dirty || preparingCover,
+        disabled: !dirty || preparingCover || busy,
         busy: saving,
       }}
       onBack={() => router.back()}>
