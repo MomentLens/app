@@ -60,7 +60,7 @@ export function EventTabScreen({
       leading={leading}
       actions={actions}
       trailing={
-        hideAvatar ? undefined : (
+        hideAvatar || event?.deletedAt !== null ? undefined : (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={byPlatform('Event Preferences', 'Event preferences')}

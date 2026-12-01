@@ -129,6 +129,27 @@ describe('viewerActions', () => {
       delete: false,
     });
   });
+
+  it('keeps only Save and Share for Guests and the Admin inside a deleted event (D-185)', () => {
+    for (const role of ['admin', 'guest'] as const) {
+      for (const own of [false, true]) {
+        expect(viewerActions(role, own, true)).toEqual({
+          save: true,
+          share: true,
+          blur: false,
+          flag: false,
+          delete: false,
+        });
+      }
+    }
+    expect(viewerActions('photographer', true, true)).toEqual({
+      save: false,
+      share: false,
+      blur: false,
+      flag: false,
+      delete: false,
+    });
+  });
 });
 
 describe('blurNotice', () => {

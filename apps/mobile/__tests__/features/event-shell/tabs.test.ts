@@ -27,6 +27,12 @@ describe('tabsFor', () => {
       expect(tabsFor(role)).toContain('schedule');
     }
   });
+
+  it('gives only Home when the event is soft-deleted (D-185)', () => {
+    for (const role of MembershipRole.options) {
+      expect(tabsFor(role, true)).toEqual(['home']);
+    }
+  });
 });
 
 describe('landingTab', () => {
@@ -34,6 +40,12 @@ describe('landingTab', () => {
     expect(landingTab('guest')).toBe('home');
     expect(landingTab('admin')).toBe('home');
     expect(landingTab('photographer')).toBe('media');
+  });
+
+  it('lands on Home when the event is soft-deleted (D-185)', () => {
+    for (const role of MembershipRole.options) {
+      expect(landingTab(role, true)).toBe('home');
+    }
   });
 
   it('is the first tab on the bar, so opening the event with no tab lands there', () => {
@@ -74,6 +86,16 @@ describe('redirectFor', () => {
   it('sends a segment that is no tab at all to the landing tab', () => {
     expect(redirectFor('admin', 'settings')).toBe('home');
     expect(redirectFor('photographer', '')).toBe('media');
+  });
+
+  it('redirects Manage, Schedule and My Media to Home on a soft-deleted event (D-185)', () => {
+    expect(redirectFor('admin', 'manage', true)).toBe('home');
+    expect(redirectFor('admin', 'schedule', true)).toBe('home');
+    expect(redirectFor('admin', 'media', true)).toBe('home');
+    expect(redirectFor('guest', 'schedule', true)).toBe('home');
+    expect(redirectFor('guest', 'media', true)).toBe('home');
+    expect(redirectFor('admin', 'home', true)).toBeNull();
+    expect(redirectFor('guest', 'home', true)).toBeNull();
   });
 });
 

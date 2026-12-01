@@ -103,15 +103,23 @@ export interface ViewerActions {
 // Flag: a Guest, on a photo somebody else took; on their own photo Delete takes its place, as
 // the design shows (Ukasha, S-22 mobile build). Delete: the uploader and the Admin. A Photographer
 // never opens this view (D-118), and gets nothing if one does. Save and Share: a Guest and the
-// Admin, on every photo (spec §4.15, D-184).
-export function viewerActions(role: MembershipRole, isOwnPhoto: boolean): ViewerActions {
+// Admin, on every photo (spec §4.15, D-184). In a deleted event's 14-day window only Save and
+// Share stay on, since nothing can change (D-185).
+export function viewerActions(
+  role: MembershipRole,
+  isOwnPhoto: boolean,
+  deleted = false,
+): ViewerActions {
+  if (role === 'photographer') {
+    return { save: false, share: false, blur: false, flag: false, delete: false };
+  }
+  if (deleted) {
+    return { save: true, share: true, blur: false, flag: false, delete: false };
+  }
   if (role === 'admin') {
     return { save: true, share: true, blur: true, flag: false, delete: true };
   }
-  if (role === 'guest') {
-    return { save: true, share: true, blur: true, flag: !isOwnPhoto, delete: isOwnPhoto };
-  }
-  return { save: false, share: false, blur: false, flag: false, delete: false };
+  return { save: true, share: true, blur: true, flag: !isOwnPhoto, delete: isOwnPhoto };
 }
 
 // --- Blur info (ⓘ) -------------------------------------------------------------------------
