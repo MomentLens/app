@@ -11,7 +11,7 @@ import type { Sql } from '../db/sql';
 import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { presignAvatar } from './avatar';
-import { requireMember } from './events';
+import { requireReadableMember } from './events';
 import type { EventStore } from './events';
 
 // The People half of the filter sheet and the Recognized Faces strip (spec §2.5.2, §2.5.6,
@@ -93,14 +93,15 @@ export function createFaceStore(sql: Sql): FaceStore {
 }
 
 // The album's readers only: a Photographer sees no other member's name, because the name list is
-// the guest list (D-08), and has no album (spec §4.10).
+// the guest list (D-08), and has no album (spec §4.10). Both reads are in D-184's window, so a
+// deleted event's Admin and Guests keep the People chips and the face strip for 14 days (D-185).
 async function requireAlbumReader(
   events: EventStore,
   eventId: string,
   userId: string,
   refusal: string,
 ): Promise<void> {
-  if ((await requireMember(events, eventId, userId)) === 'photographer') {
+  if ((await requireReadableMember(events, eventId, userId)) === 'photographer') {
     throw new ApiError('wrong_role', refusal);
   }
 }
