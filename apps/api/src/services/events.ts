@@ -13,8 +13,10 @@ import {
 import type {
   ActivateDoNotPublishResponse,
   AlbumStatusResponse,
+  ArchiveEventResponse,
   CreateCoverUploadResponse,
   CreateEventRequest,
+  DeleteEventResponse,
   EventSettings,
   EventSummary,
   GetEventResponse,
@@ -66,13 +68,18 @@ export interface EventAccess {
   membership: { role: MembershipRole; status: MembershipStatus } | null;
 }
 
-// What findAccess reads: the access, and whether the album is open, which pre-flight checks (D-122).
+// What findAccess reads: the access, whether the album is open, which pre-flight checks (D-122),
+// and whether deleted_event_readable holds for the caller's role. `readable` is true for an event
+// that is not deleted, and for a deleted one only while the window is open to that role, so the
+// 14-day comparison is made in SQL and nowhere else (D-185).
 export interface MemberAccess extends EventAccess {
   albumOpen: boolean;
+  readable: boolean;
 }
 
 // One event read for one caller by get_my_event. `event` is null unless the caller's membership is
-// active and the event is not deleted, so the store never returns an event the caller may not see.
+// active and the event is not deleted or deleted_event_readable holds for the caller's role, so the
+// store never returns an event the caller may not see (D-185).
 export interface CallerEvent extends EventAccess {
   event: EventRecord | null;
   verification: NonNullable<GetEventResponse['verification']> | null;
@@ -134,6 +141,12 @@ export interface EventStore {
   setAlbum(eventId: string, open: boolean): Promise<boolean | null>;
   // Activates Do Not Publish for the caller in this event in one transaction (D-183).
   activateDoNotPublish(eventId: string, userId: string): Promise<ActivateDnpResult>;
+  // Sets deleted_at where it is null and returns it, or returns the deleted_at already set. Null
+  // when no event has this id (D-185).
+  markDeleted(eventId: string): Promise<string | null>;
+  // Sets archived_at where it is null and returns it, or returns the archived_at already set. Null
+  // when the event does not exist or is soft-deleted, and then nothing was written (D-185).
+  markArchived(eventId: string): Promise<string | null>;
 }
 
 // Postgres prints a timestamptz with microseconds and +00:00. The contract wants toISOString's
@@ -265,10 +278,24 @@ const AlbumStatusRow = z
     photographersWithoutUploads: row.photographers_without_uploads,
   }));
 
-const AccessRows = {
-  event: z.object({ deleted_at: z.string().nullable(), album_open: z.boolean() }),
-  membership: z.object({ role: MembershipRole, status: MembershipStatus }),
-};
+// findAccess's one row. role and status are null together, when the caller has no membership.
+const AccessRow = z.object({
+  deleted_at: z.string().nullable(),
+  album_open: z.boolean(),
+  role: MembershipRole.nullable(),
+  status: MembershipStatus.nullable(),
+  readable: z.boolean(),
+});
+
+const TimestampRows = z.array(z.object({ at: z.string().transform(toTimestamp) }));
+
+// The one row of a write by primary key, or none. More than one is a bug to fail on.
+function atMostOne(rows: z.infer<typeof TimestampRows>, what: string): string | null {
+  if (rows.length > 1) {
+    throw new Error(`${what} matched ${rows.length} events, expected at most 1`);
+  }
+  return rows[0]?.at ?? null;
+}
 
 // create_event's arguments for a parsed request. Exported so the dev-project test can call the
 // function with a request the contract would refuse, and see the database refuse it too.
@@ -377,8 +404,12 @@ export function createEventStore(sql: Sql): EventStore {
           ? null
           : { role: access.role, status: access.status };
       // EventRow refuses the null columns get_my_event sends anyone else, so a function that
-      // stopped nulling them for an active member would fail here rather than send a blank event.
-      const shown = !access.deleted && membership?.status === 'active';
+      // stopped nulling them for an active member of a live event would fail here rather than send
+      // a blank event. For a deleted event the function decides the window, and fills the columns
+      // only while it holds, so the id says which it decided (D-185).
+      const shown =
+        membership?.status === 'active' &&
+        (!access.deleted || z.object({ id: z.uuid().nullable() }).parse(row).id !== null);
       return {
         deleted: access.deleted,
         membership,
@@ -408,21 +439,29 @@ export function createEventStore(sql: Sql): EventStore {
     },
 
     async findAccess(eventId, userId) {
-      // Two indexed reads, by primary key and by the (event_id, user_id) unique key.
-      const [event, membership] = await Promise.all([
-        sql`select deleted_at, album_open from public.event where id = ${eventId}`,
-        sql`select role, status from public.membership where event_id = ${eventId} and user_id = ${userId}`,
-      ]);
-      const [eventRow] = event;
-      if (eventRow === undefined) {
+      // One statement, by primary key and by the (event_id, user_id) unique key, so the role the
+      // window is judged on and the role returned come from one snapshot. deleted_event_readable
+      // is null for a deleted event and no membership, which is not readable (D-185).
+      const rows = await sql`
+        select e.deleted_at, e.album_open, m.role, m.status,
+          coalesce(public.deleted_event_readable(e.deleted_at, m.role), false) as readable
+        from public.event e
+        left join public.membership m on m.event_id = e.id and m.user_id = ${userId}
+        where e.id = ${eventId}`;
+      if (rows.length > 1) {
+        throw new Error(`findAccess read ${rows.length} rows, expected at most 1`);
+      }
+      const [found] = rows;
+      if (found === undefined) {
         return null;
       }
-      const row = AccessRows.event.parse(eventRow);
-      const [membershipRow] = membership;
+      const row = AccessRow.parse(found);
       return {
         deleted: row.deleted_at !== null,
         albumOpen: row.album_open,
-        membership: membershipRow === undefined ? null : AccessRows.membership.parse(membershipRow),
+        readable: row.readable,
+        membership:
+          row.role === null || row.status === null ? null : { role: row.role, status: row.status },
       };
     },
 
@@ -481,6 +520,57 @@ export function createEventStore(sql: Sql): EventStore {
         );
       }
       return row;
+    },
+
+    async markDeleted(eventId) {
+      // One update filtered on deleted_at is null, so a repeat writes nothing (D-185). Under read
+      // committed a second delete waits for the first to commit, then finds deleted_at set and
+      // updates no row, and the read after it is a new statement, so it sees the first one's time.
+      const set = atMostOne(
+        TimestampRows.parse(
+          await sql`
+            update public.event set deleted_at = now()
+            where id = ${eventId} and deleted_at is null
+            returning deleted_at as at`,
+        ),
+        'The delete',
+      );
+      if (set !== null) {
+        return set;
+      }
+      return atMostOne(
+        TimestampRows.parse(
+          await sql`
+            select deleted_at as at from public.event
+            where id = ${eventId} and deleted_at is not null`,
+        ),
+        'The deleted event read',
+      );
+    },
+
+    async markArchived(eventId) {
+      // As markDeleted, and both statements refuse a deleted event, so an archive never lands on
+      // one deleted since the service's check (D-185). album_open is left as it is (D-122).
+      const set = atMostOne(
+        TimestampRows.parse(
+          await sql`
+            update public.event set archived_at = now()
+            where id = ${eventId} and deleted_at is null and archived_at is null
+            returning archived_at as at`,
+        ),
+        'The archive',
+      );
+      if (set !== null) {
+        return set;
+      }
+      return atMostOne(
+        TimestampRows.parse(
+          await sql`
+            select archived_at as at from public.event
+            where id = ${eventId} and deleted_at is null and archived_at is not null`,
+        ),
+        'The archived event read',
+      );
     },
 
     async activateDoNotPublish(eventId, userId) {
@@ -570,8 +660,10 @@ export async function listEvents(
 
 // GET /events/{eventId}, the Event shell's one read of the caller's role (D-118). The checks run
 // before the cover is presigned, so a refused caller gets no URL (root invariant 3). A deleted event
-// is 404 to everyone, its Admin included. Any caller who is not active, pending included, is 403
-// not_member; the app finds a pending caller's request in GET /events (hb §5.3).
+// is 404 to everyone the store sent no event for: its Admin and active Guests get it, marked
+// deleted, for the 14 days of the window, and everyone else gets 404, a Photographer from the
+// moment of deletion (D-184, D-185). Any caller of a live event who is not active, pending included,
+// is 403 not_member; the app finds a pending caller's request in GET /events (hb §5.3).
 export async function getEvent(
   store: EventStore,
   presignGet: PresignGet,
@@ -579,7 +671,7 @@ export async function getEvent(
   eventId: string,
 ): Promise<GetEventResponse> {
   const found = await store.findForCaller(eventId, userId);
-  if (found === null || found.deleted) {
+  if (found === null || (found.deleted && found.event === null)) {
     throw new ApiError('not_found', 'No such event');
   }
   if (found.membership?.status !== 'active') {
@@ -612,6 +704,31 @@ export async function requireActiveMember(
     throw new ApiError('not_member', 'Not an active member of this event');
   }
   return { role: access.membership.role, albumOpen: access.albumOpen };
+}
+
+// The check a read in D-184's window makes instead, for the eight reads Home and the single photo
+// view make (D-185). A live event answers as requireActiveMember. A deleted one lets an active
+// member in only while the store says deleted_event_readable holds for their role, its Admin and
+// Guests for 14 days, and is 404 to everyone else, a removed or pending member included, as
+// GET /events/{eventId} answers them. Never call it from a write: every write takes
+// requireActiveMember, which refuses a deleted event inside the window too.
+export async function requireReadableMember(
+  store: EventStore,
+  eventId: string,
+  userId: string,
+): Promise<MembershipRole> {
+  const access = await store.findAccess(eventId, userId);
+  if (access === null) {
+    throw new ApiError('not_found', 'No such event');
+  }
+  const active = access.membership?.status === 'active';
+  if (access.deleted && !(active && access.readable)) {
+    throw new ApiError('not_found', 'No such event');
+  }
+  if (!active || access.membership === null) {
+    throw new ApiError('not_member', 'Not an active member of this event');
+  }
+  return access.membership.role;
 }
 
 // requireActiveMember, for an endpoint that needs only the caller's role.
@@ -787,4 +904,46 @@ export async function activateDoNotPublish(
     case 'already_active':
       return { dnpActivatedAt: result.dnpActivatedAt };
   }
+}
+
+const LIFECYCLE_REFUSAL = "Only the event's Admin deletes or archives it";
+
+// POST /events/{eventId}/delete, for the event's Admin only (spec §4.21, D-185). The check is the
+// window's, so the Admin's repeat inside the 14 days answers the time already set rather than 404,
+// and a repeat from day 15 is 404 like every other request. A Guest of a deleted event gets 403
+// wrong_role, a Photographer 404. Deleting an archived event, or one in progress, is allowed
+// (spec §5.6). The phone refetches into the deleted state on the Realtime update this write makes.
+// S-27 sends the Album Lifecycle push from here.
+export async function deleteEvent(
+  store: EventStore,
+  userId: string,
+  eventId: string,
+): Promise<DeleteEventResponse> {
+  if ((await requireReadableMember(store, eventId, userId)) !== 'admin') {
+    throw new ApiError('wrong_role', LIFECYCLE_REFUSAL);
+  }
+  const deletedAt = await store.markDeleted(eventId);
+  if (deletedAt === null) {
+    // Gone since the check. Nothing hard-deletes an event yet (D-44), but a retention job would.
+    throw new ApiError('not_found', 'No such event');
+  }
+  return { deletedAt };
+}
+
+// POST /events/{eventId}/archive, for the event's Admin only (spec §4.21, D-185). Archive is final:
+// no endpoint clears archived_at. A deleted event answers 404, inside the window too, because the
+// check is the strict one. album_open is left as it is, so an archived event with an open album
+// still takes uploads (D-122). S-27 sends the Album Lifecycle push from here.
+export async function archiveEvent(
+  store: EventStore,
+  userId: string,
+  eventId: string,
+): Promise<ArchiveEventResponse> {
+  await requireAdmin(store, eventId, userId, LIFECYCLE_REFUSAL);
+  const archivedAt = await store.markArchived(eventId);
+  if (archivedAt === null) {
+    // Soft-deleted after the check.
+    throw new ApiError('not_found', 'No such event');
+  }
+  return { archivedAt };
 }
