@@ -1,5 +1,12 @@
 import type { MembershipRole } from '@momentlens/shared-types';
-import { Redirect, useIsFocused, useLocalSearchParams, useRouter, useSegments } from 'expo-router';
+import {
+  Redirect,
+  Slot,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+  useSegments,
+} from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import type { ComponentProps, ReactNode } from 'react';
 import { View } from 'react-native';
@@ -66,16 +73,17 @@ export default function EventShellLayout() {
   if (view === 'lost' && lost !== null) {
     body = <AccessLost eventId={id} reason={lost} onBack={toEvents} />;
   } else if (view === 'tabs' && event.data) {
-    // A link to a tab this role lacks, or a role change while one was open, lands on the role's
-    // first tab. It has to happen before the tabs render: native tabs refuse a focused route they
-    // were not given.
-    const redirect = redirectFor(event.data.event.role, tab);
+    // A link to a tab this role lacks, a role change while one was open, or a soft-deleted event
+    // in its 14-day window lands on Home (D-118, D-185). It has to happen before the tabs render:
+    // native tabs refuse a focused route they were not given.
+    const deleted = event.data.event.deletedAt !== null;
+    const redirect = redirectFor(event.data.event.role, tab, deleted);
     body =
       redirect !== null ? (
         <Redirect href={tabHref(id, redirect)} />
       ) : (
         <EventIdContext.Provider value={id}>
-          <RoleTabs role={event.data.event.role} eventId={id} />
+          {deleted ? <Slot /> : <RoleTabs role={event.data.event.role} eventId={id} />}
         </EventIdContext.Provider>
       );
   } else if (view === 'failed') {

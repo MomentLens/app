@@ -36,7 +36,8 @@ let channelCount = 0;
 // - `media` updates Home's album queries and My Media's queue status badges live (D-145, D-148).
 // - `event` refetches GET /events/{eventId} and the Admin's album status, and never writes the
 //   cache itself: only the API's answer releases waiting_album photos (arch §4.3). A soft delete
-//   reaches the phone this way too, and the refetch shows the event's 404 state.
+//   reaches the phone this way too, and the refetch moves Admin/Guests into the 14-day deleted
+//   state (or Photographers into 404).
 // Both refetch on reconnect, and the album's pages on app foreground; the event query refetches on
 // foreground by itself.
 export function useMediaRealtime(eventId: string) {
