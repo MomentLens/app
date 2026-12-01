@@ -13,7 +13,9 @@ import {
   ActivateDoNotPublishResponse,
   AlbumStatusResponse,
   CreateCoverUploadResponse,
+  ArchiveEventResponse,
   CreateEventResponse,
+  DeleteEventResponse,
   ErrorResponse,
   GetEventResponse,
   GetEventSettingsResponse,
@@ -48,6 +50,7 @@ import type {
   UpdateSettingsResult,
 } from '../../src/services/events';
 import { startApp, TEST_R2, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 
 const A = randomUUID();
@@ -99,6 +102,10 @@ interface FakeEvent {
   endsAt: string;
   archivedAt: string | null;
   deleted: boolean;
+  // When it was deleted, and whether that is inside the 14-day window, which the real store asks
+  // deleted_event_readable (D-185).
+  deletedAt: string | null;
+  windowOpen: boolean;
   albumOpen: boolean;
   // Finished uploads not deleted, and the users who made them, as album_status counts them.
   uploadCount: number;
@@ -114,6 +121,9 @@ interface FakeEvent {
 
 // When every seeded join request was made. The real store reads membership.requested_at.
 const REQUESTED_AT = '2026-12-01T10:00:00.000Z';
+// What the fake's delete and archive set. The real store writes now().
+const DELETED_AT = '2026-12-12T09:00:00.000Z';
+const ARCHIVED_AT = '2026-12-12T08:00:00.000Z';
 
 // Answers as create_event, list_my_events and the join request list do: a repeat from the creator
 // returns the first event, anyone else's is taken, a soft-deleted event is gone, a list holds active
@@ -129,6 +139,7 @@ class FakeEvents implements EventStore {
   }[] = [];
   readonly albumWrites: { eventId: string; open: boolean }[] = [];
   readonly dnpActivations: { eventId: string; userId: string }[] = [];
+  readonly lifecycleWrites: { eventId: string; kind: 'delete' | 'archive' }[] = [];
   failWith: Error | null = null;
   unknownUsers = new Set<string>();
 
@@ -148,6 +159,8 @@ class FakeEvents implements EventStore {
       endsAt: '2026-12-11T23:00:00.000Z',
       archivedAt: null,
       deleted: false,
+      deletedAt: null,
+      windowOpen: false,
       albumOpen: false,
       uploadCount: 0,
       uploaders: new Set(),
@@ -178,8 +191,7 @@ class FakeEvents implements EventStore {
       endsAt: event.endsAt,
       archivedAt: event.archivedAt,
       albumOpen: event.albumOpen,
-      // The fake lists no deleted event, so every record it returns is live.
-      deletedAt: null,
+      deletedAt: event.deleted ? event.deletedAt : null,
       qrSecret: event.qrSecret,
     } as EventRecord;
   }
@@ -215,7 +227,10 @@ class FakeEvents implements EventStore {
     if (this.failWith) return Promise.reject(this.failWith);
     return Promise.resolve(
       [...this.events.values()]
-        .filter((e) => !e.deleted && e.members.get(userId)?.status === 'active')
+        .filter((e) => {
+          const member = e.members.get(userId);
+          return member?.status === 'active' && fakeReadable(e, member.role);
+        })
         .map((e) => this.record(e, userId)),
     );
   }
@@ -231,24 +246,30 @@ class FakeEvents implements EventStore {
     );
   }
 
-  // Hands back the event to every caller of an event that exists, deleted or not, where the real
-  // get_my_event returns it only to an active member of a live event. So each refusal of
-  // GET /events/{eventId} below is the service's own check holding, not the store's.
+  // Hands back a live event to every caller, where the real get_my_event returns it only to an
+  // active member. So each refusal of a live event below is the service's own check holding, not
+  // the store's. A deleted event comes back only as get_my_event sends it, to an active member
+  // while deleted_event_readable holds, because that is the store's decision (D-185).
   findForCaller(eventId: string, userId: string): Promise<CallerEvent | null> {
     if (this.failWith) return Promise.reject(this.failWith);
     const event = this.events.get(eventId.toLowerCase());
     if (event === undefined) return Promise.resolve(null);
+    const member = event.members.get(userId);
+    const hidden =
+      event.deleted && !(member?.status === 'active' && fakeReadable(event, member.role));
     return Promise.resolve({
       deleted: event.deleted,
-      membership: event.members.get(userId) ?? null,
-      event: this.record(event, userId),
-      verification: {
-        everySubEvent:
-          event.manualCheckIns.has(userId) ||
-          ['admin', 'photographer'].includes(event.members.get(userId)?.role ?? ''),
-        subEventIds: event.checkIns.get(userId) ?? [],
-      },
-      dnpActivatedAt: event.dnpActivatedAt.get(userId) ?? null,
+      membership: member ?? null,
+      event: hidden ? null : this.record(event, userId),
+      verification: hidden
+        ? null
+        : {
+            everySubEvent:
+              event.manualCheckIns.has(userId) ||
+              ['admin', 'photographer'].includes(event.members.get(userId)?.role ?? ''),
+            subEventIds: event.checkIns.get(userId) ?? [],
+          },
+      dnpActivatedAt: hidden ? null : (event.dnpActivatedAt.get(userId) ?? null),
     });
   }
 
@@ -258,8 +279,33 @@ class FakeEvents implements EventStore {
     return Promise.resolve({
       deleted: event.deleted,
       albumOpen: event.albumOpen,
+      readable: fakeReadable(event, event.members.get(userId)?.role),
       membership: event.members.get(userId) ?? null,
     });
+  }
+
+  // As the delete's two statements: set deleted_at where it is null, or answer the one set.
+  markDeleted(eventId: string): Promise<string | null> {
+    this.lifecycleWrites.push({ eventId, kind: 'delete' });
+    if (this.failWith) return Promise.reject(this.failWith);
+    const event = this.events.get(eventId);
+    if (event === undefined) return Promise.resolve(null);
+    if (!event.deleted) {
+      event.deleted = true;
+      event.windowOpen = true;
+      event.deletedAt = DELETED_AT;
+    }
+    return Promise.resolve(event.deletedAt);
+  }
+
+  // As the archive's two statements, which skip a deleted event.
+  markArchived(eventId: string): Promise<string | null> {
+    this.lifecycleWrites.push({ eventId, kind: 'archive' });
+    if (this.failWith) return Promise.reject(this.failWith);
+    const event = this.events.get(eventId);
+    if (event === undefined || event.deleted) return Promise.resolve(null);
+    event.archivedAt ??= ARCHIVED_AT;
+    return Promise.resolve(event.archivedAt);
   }
 
   setCover(eventId: string, key: string): Promise<boolean> {
@@ -404,6 +450,7 @@ beforeEach(() => {
   store.covers.length = 0;
   store.settingsWrites.length = 0;
   store.albumWrites.length = 0;
+  store.lifecycleWrites.length = 0;
   store.failWith = null;
   store.unknownUsers.clear();
   uploaded.clear();
@@ -2219,5 +2266,276 @@ describe('POST /events/{eventId}/do-not-publish', () => {
     expect(ActivateDoNotPublishResponse.parse(await response.json()).dnpActivatedAt).toBe(
       '2026-11-29T16:00:00.000Z',
     );
+  });
+});
+
+// D-184's and D-185's 14-day window, and the two endpoints that end an event. The fake decides the
+// window as deleted_event_readable would; rls.test.ts checks the 14 days against the real function.
+describe('a deleted event inside its window', () => {
+  const everyone = {
+    [A]: ['admin', 'active'],
+    [G]: ['guest', 'active'],
+    [P]: ['photographer', 'active'],
+    [PENDING]: ['guest', 'pending'],
+    [BLOCKED]: ['guest', 'blocked'],
+    [REMOVED]: ['guest', 'removed'],
+  } satisfies Record<string, [MembershipRole, MembershipStatus]>;
+
+  function seedDeleted(windowOpen: boolean) {
+    return store.seed(everyone, {
+      deleted: true,
+      windowOpen,
+      deletedAt: DELETED_AT,
+      albumOpen: true,
+    });
+  }
+
+  it('answers GET /events/{eventId} to the Admin and an active Guest, marked deleted', async () => {
+    const event = seedDeleted(true);
+    for (const [token, role] of [
+      ['token-a', 'admin'],
+      ['token-guest', 'guest'],
+    ] as const) {
+      const response = await send('GET', `/events/${event.id}`, token);
+      expect(response.status).toBe(200);
+      const body = GetEventResponse.parse(await response.json());
+      expect(body.event).toMatchObject({ id: event.id, role, deletedAt: DELETED_AT });
+    }
+  });
+
+  it.each([
+    ['a Photographer', 'token-photographer'],
+    ['a pending member', 'token-pending'],
+    ['a blocked member', 'token-blocked'],
+    ['a removed member', 'token-removed'],
+    ["another event's Admin", 'token-b'],
+  ])('answers GET /events/{eventId} 404 not_found to %s', async (_who, token) => {
+    store.seed({ [B]: ['admin', 'active'] });
+    const event = seedDeleted(true);
+    const response = await send('GET', `/events/${event.id}`, token);
+    expect(response.status).toBe(404);
+    await expect(errorCode(response)).resolves.toBe('not_found');
+  });
+
+  it('answers GET /events/{eventId} 404 not_found to everyone from day 15', async () => {
+    const event = seedDeleted(false);
+    for (const token of ['token-a', 'token-guest', 'token-photographer']) {
+      const response = await send('GET', `/events/${event.id}`, token);
+      expect(response.status).toBe(404);
+    }
+  });
+
+  it('lists the event in GET /events to a Guest inside the window, never to a Photographer, and to nobody from day 15', async () => {
+    const event = seedDeleted(true);
+    const listed = async (token: string) =>
+      ListEventsResponse.parse(await (await send('GET', '/events', token)).json()).events;
+    await expect(listed('token-guest')).resolves.toEqual([
+      expect.objectContaining({ id: event.id, deletedAt: DELETED_AT }),
+    ]);
+    await expect(listed('token-photographer')).resolves.toEqual([]);
+    store.events.get(event.id)!.windowOpen = false;
+    await expect(listed('token-guest')).resolves.toEqual([]);
+    await expect(listed('token-a')).resolves.toEqual([]);
+  });
+
+  // Every write the Event Settings, Manage and Do Not Publish screens make, by the Admin, inside
+  // the window. Each answers 404 before its store write (D-184).
+  it.each([
+    ['POST', 'cover-upload', undefined],
+    ['PUT', 'cover', { uploadId: randomUUID() }],
+    ['PATCH', 'settings', { name: 'Renamed' }],
+    ['GET', 'settings', undefined],
+    ['GET', 'album', undefined],
+    ['PUT', 'album', { open: false }],
+    ['POST', 'archive', undefined],
+  ])(
+    'answers the Admin 404 not_found on %s /events/{eventId}/%s, and writes nothing',
+    async (method, path, body) => {
+      const event = seedDeleted(true);
+      const response = await send(method, `/events/${event.id}/${path}`, 'token-a', body);
+      expect(response.status).toBe(404);
+      await expect(errorCode(response)).resolves.toBe('not_found');
+      expect(store.covers).toEqual([]);
+      expect(store.settingsWrites).toEqual([]);
+      expect(store.albumWrites).toEqual([]);
+      expect(store.lifecycleWrites).toEqual([]);
+      expect(store.events.get(event.id)?.albumOpen).toBe(true);
+      expect(store.events.get(event.id)?.archivedAt).toBeNull();
+    },
+  );
+
+  it('answers 404 not_found to Do Not Publish activation inside the window', async () => {
+    const event = seedDeleted(true);
+    store.events.get(event.id)!.acceptedReferences.add(G);
+    const response = await send('POST', `/events/${event.id}/do-not-publish`, 'token-guest');
+    expect(response.status).toBe(404);
+    await expect(errorCode(response)).resolves.toBe('not_found');
+    expect(store.events.get(event.id)?.dnpActivatedAt.size).toBe(0);
+  });
+});
+
+describe('POST /events/{eventId}/delete', () => {
+  const path = (id: string) => `/events/${id}/delete`;
+
+  it('deletes the event for its Admin and answers the time set', async () => {
+    const event = store.seed({ [A]: ['admin', 'active'], [G]: ['guest', 'active'] });
+    const response = await send('POST', path(event.id), 'token-a');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(DeleteEventResponse.parse(await response.json())).toEqual({ deletedAt: DELETED_AT });
+    expect(store.lifecycleWrites).toEqual([{ eventId: event.id, kind: 'delete' }]);
+    // The Guest keeps the event, marked deleted (D-184).
+    const read = await send('GET', `/events/${event.id}`, 'token-guest');
+    expect(GetEventResponse.parse(await read.json()).event.deletedAt).toBe(DELETED_AT);
+  });
+
+  it('answers a repeat inside the window with the time already set, and changes nothing', async () => {
+    const event = store.seed({ [A]: ['admin', 'active'] });
+    await send('POST', path(event.id), 'token-a');
+    const repeat = await send('POST', path(event.id), 'token-a');
+    expect(repeat.status).toBe(200);
+    expect(DeleteEventResponse.parse(await repeat.json())).toEqual({ deletedAt: DELETED_AT });
+    expect(store.events.get(event.id)?.deletedAt).toBe(DELETED_AT);
+  });
+
+  it('deletes an archived event, and mid-event (spec §5.6)', async () => {
+    const event = store.seed(
+      { [A]: ['admin', 'active'] },
+      { archivedAt: '2026-12-11T00:00:00.000Z', startsAt: iso(Date.now() - HOUR) },
+    );
+    const response = await send('POST', path(event.id), 'token-a');
+    expect(response.status).toBe(200);
+    expect(store.events.get(event.id)?.archivedAt).toBe('2026-12-11T00:00:00.000Z');
+  });
+
+  it.each([
+    ['an active Guest', 'token-guest', 403, 'wrong_role'],
+    ['an active Photographer', 'token-photographer', 403, 'wrong_role'],
+    ["another event's Admin", 'token-b', 403, 'not_member'],
+    ['a pending member', 'token-pending', 403, 'not_member'],
+    ['a removed member', 'token-removed', 403, 'not_member'],
+  ])('refuses %s (%s) with %i %s, and writes nothing', async (_who, token, status, code) => {
+    store.seed({ [B]: ['admin', 'active'] });
+    const event = store.seed({
+      [A]: ['admin', 'active'],
+      [G]: ['guest', 'active'],
+      [P]: ['photographer', 'active'],
+      [PENDING]: ['guest', 'pending'],
+      [REMOVED]: ['guest', 'removed'],
+    });
+    const response = await send('POST', path(event.id), token);
+    expect(response.status).toBe(status);
+    await expect(errorCode(response)).resolves.toBe(code);
+    expect(store.lifecycleWrites).toEqual([]);
+    expect(store.events.get(event.id)?.deleted).toBe(false);
+  });
+
+  it.each([
+    ['a Guest', 'token-guest', 'wrong_role'],
+    ['a Photographer', 'token-photographer', 'not_found'],
+  ])(
+    'refuses %s on a deleted event inside the window, and writes nothing',
+    async (_who, token, code) => {
+      const event = store.seed(
+        { [A]: ['admin', 'active'], [G]: ['guest', 'active'], [P]: ['photographer', 'active'] },
+        { deleted: true, windowOpen: true, deletedAt: DELETED_AT },
+      );
+      const response = await send('POST', path(event.id), token);
+      await expect(errorCode(response)).resolves.toBe(code);
+      expect(store.lifecycleWrites).toEqual([]);
+    },
+  );
+
+  it('answers 404 not_found from day 15 and for an unknown event, and writes nothing', async () => {
+    const old = store.seed(
+      { [A]: ['admin', 'active'] },
+      { deleted: true, windowOpen: false, deletedAt: '2026-11-01T00:00:00.000Z' },
+    );
+    for (const id of [old.id, randomUUID()]) {
+      const response = await send('POST', path(id), 'token-a');
+      expect(response.status).toBe(404);
+      await expect(errorCode(response)).resolves.toBe('not_found');
+    }
+    expect(store.lifecycleWrites).toEqual([]);
+  });
+
+  it('answers 401 with no token and 400 for a path id that is not a uuid', async () => {
+    const event = store.seed({ [A]: ['admin', 'active'] });
+    const anonymous = await send('POST', path(event.id));
+    expect(anonymous.status).toBe(401);
+    await expect(errorCode(anonymous)).resolves.toBe('no_session');
+    const malformed = await send('POST', path('not-a-uuid'), 'token-a');
+    expect(malformed.status).toBe(400);
+    await expect(errorCode(malformed)).resolves.toBe('invalid_request');
+    expect(store.lifecycleWrites).toEqual([]);
+  });
+});
+
+describe('POST /events/{eventId}/archive', () => {
+  const path = (id: string) => `/events/${id}/archive`;
+
+  it('archives the event for its Admin, leaves the album as it is, and answers the time set', async () => {
+    const event = store.seed({ [A]: ['admin', 'active'] }, { albumOpen: true });
+    const response = await send('POST', path(event.id), 'token-a');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(ArchiveEventResponse.parse(await response.json())).toEqual({ archivedAt: ARCHIVED_AT });
+    expect(store.events.get(event.id)?.albumOpen).toBe(true);
+    expect(store.lifecycleWrites).toEqual([{ eventId: event.id, kind: 'archive' }]);
+  });
+
+  it('answers a repeat with the time already set', async () => {
+    const event = store.seed(
+      { [A]: ['admin', 'active'] },
+      { archivedAt: '2026-12-11T00:00:00.000Z' },
+    );
+    const response = await send('POST', path(event.id), 'token-a');
+    expect(response.status).toBe(200);
+    expect(ArchiveEventResponse.parse(await response.json())).toEqual({
+      archivedAt: '2026-12-11T00:00:00.000Z',
+    });
+  });
+
+  it.each([
+    ['an active Guest', 'token-guest', 403, 'wrong_role'],
+    ['an active Photographer', 'token-photographer', 403, 'wrong_role'],
+    ["another event's Admin", 'token-b', 403, 'not_member'],
+    ['a pending member', 'token-pending', 403, 'not_member'],
+  ])('refuses %s (%s) with %i %s, and writes nothing', async (_who, token, status, code) => {
+    store.seed({ [B]: ['admin', 'active'] });
+    const event = store.seed({
+      [A]: ['admin', 'active'],
+      [G]: ['guest', 'active'],
+      [P]: ['photographer', 'active'],
+      [PENDING]: ['guest', 'pending'],
+    });
+    const response = await send('POST', path(event.id), token);
+    expect(response.status).toBe(status);
+    await expect(errorCode(response)).resolves.toBe(code);
+    expect(store.lifecycleWrites).toEqual([]);
+    expect(store.events.get(event.id)?.archivedAt).toBeNull();
+  });
+
+  it('answers 404 not_found for a deleted event, from day 15 and for an unknown one', async () => {
+    const old = store.seed(
+      { [A]: ['admin', 'active'] },
+      { deleted: true, windowOpen: false, deletedAt: '2026-11-01T00:00:00.000Z' },
+    );
+    for (const id of [old.id, randomUUID()]) {
+      const response = await send('POST', path(id), 'token-a');
+      expect(response.status).toBe(404);
+    }
+    expect(store.lifecycleWrites).toEqual([]);
+  });
+
+  it('answers 500 internal_error, naming no cause, when the store fails', async () => {
+    const event = store.seed({ [A]: ['admin', 'active'] });
+    store.failWith = new Error('connection refused to db.example');
+    const response = await send('POST', path(event.id), 'token-a');
+    expect(response.status).toBe(500);
+    expect(ErrorResponse.parse(await response.json()).error).toEqual({
+      code: 'internal_error',
+      message: 'Internal error',
+    });
   });
 });

@@ -92,6 +92,7 @@ const events: EventStore = {
     if (members === undefined) return Promise.resolve(null);
     const access: MemberAccess = {
       deleted: eventId === DELETED_EVENT,
+      readable: eventId !== DELETED_EVENT,
       membership: members.get(userId) ?? null,
       albumOpen: true,
     };

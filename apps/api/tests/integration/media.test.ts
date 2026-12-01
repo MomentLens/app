@@ -41,6 +41,7 @@ import type {
   UploadRecord,
 } from '../../src/services/media';
 import { startApp, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 import { fakeSql } from '../support/fake-sql';
 
@@ -88,6 +89,8 @@ const UPLOADERS = [
 
 interface FakeEvent {
   deleted: boolean;
+  // Deleted, and inside the 14-day window (D-185).
+  windowOpen?: boolean;
   albumOpen: boolean;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
 }
@@ -106,12 +109,20 @@ class FakeEvents implements EventStore {
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
+  markDeleted = () => Promise.reject(new Error('not used here'));
+  markArchived = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
     return Promise.resolve({
       deleted: event.deleted,
+      // A deleted event here is inside its 14-day window unless a test says otherwise, so every
+      // 404 below for pre-flight, completion and status is the strict check holding (D-185).
+      readable: fakeReadable(
+        { ...event, windowOpen: event.windowOpen ?? true },
+        event.members.get(userId)?.role,
+      ),
       albumOpen: event.albumOpen,
       membership: event.members.get(userId) ?? null,
     });
