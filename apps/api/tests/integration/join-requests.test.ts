@@ -71,7 +71,13 @@ beforeAll(async () => {
         findAccess: (eventId, userId) =>
           Promise.resolve(
             eventId === EVENT
-              ? { deleted, albumOpen: false, membership: members.get(userId) ?? null }
+              ? {
+                  deleted,
+                  albumOpen: false,
+                  // Open to every caller, so a 404 on a deleted event is the strict check holding (D-185).
+                  readable: true,
+                  membership: members.get(userId) ?? null,
+                }
               : null,
           ),
       },

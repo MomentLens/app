@@ -32,6 +32,7 @@ import {
   encodeReviewBlurRegionsCursor,
 } from '../../src/services/review-queue';
 import { startApp, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 
 const ADMIN = randomUUID();
@@ -79,6 +80,8 @@ const NOT_MEMBERS = [
 
 interface FakeEvent {
   deleted: boolean;
+  // Deleted, and inside the 14-day window (D-185).
+  windowOpen?: boolean;
   albumOpen: boolean;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
 }
@@ -96,12 +99,15 @@ class FakeEvents implements EventStore {
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
+  markDeleted = () => Promise.reject(new Error('not used here'));
+  markArchived = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
     return Promise.resolve({
       deleted: event.deleted,
+      readable: fakeReadable(event, event.members.get(userId)?.role),
       albumOpen: event.albumOpen,
       membership: event.members.get(userId) ?? null,
     });

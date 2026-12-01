@@ -20,6 +20,7 @@ import type {
   UploaderRecord,
 } from '../../src/services/album';
 import { startApp, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 
 const ADMIN = randomUUID();
@@ -54,6 +55,8 @@ const NOT_MEMBERS = [
 
 interface FakeEvent {
   deleted: boolean;
+  // Deleted, and inside the 14-day window (D-185).
+  windowOpen?: boolean;
   albumOpen: boolean;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
 }
@@ -71,12 +74,15 @@ class FakeEvents implements EventStore {
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
+  markDeleted = () => Promise.reject(new Error('not used here'));
+  markArchived = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
     return Promise.resolve({
       deleted: event.deleted,
+      readable: fakeReadable(event, event.members.get(userId)?.role),
       albumOpen: event.albumOpen,
       membership: event.members.get(userId) ?? null,
     });
@@ -675,6 +681,127 @@ describe('GET /events/:eventId/media with personId or clusterId', () => {
     for (const other of [`?clusterId=${randomUUID()}&`, '?', `?personId=${PERSON}&`]) {
       const res = await get(`${other}cursor=${cursor}`);
       expect(res.status).toBe(400);
+    }
+  });
+});
+
+// D-184's 14-day window. The album and its Uploader chips answer a deleted event's Admin and active
+// Guests as they answer for a live event. The fake decides the window as deleted_event_readable
+// would; rls.test.ts checks the 14 days against the real function.
+describe('GET /events/:eventId/media and /media/uploaders, a deleted event inside its window', () => {
+  function deleteEvent(windowOpen: boolean) {
+    const event = events.events.get(eventId)!;
+    event.deleted = true;
+    event.windowOpen = windowOpen;
+  }
+
+  function seedPhoto() {
+    const id = randomUUID();
+    albumStore.rows.push({
+      id,
+      eventId,
+      subEventId: subEventId1,
+      capturedAt: '2026-12-10T15:00:00.000Z',
+      uploaderUserId: GUEST,
+      uploaderName: 'Guest',
+      uploaderRole: 'guest',
+      width: 4000,
+      height: 3000,
+      variantVersion: 1,
+      startsAt: '2026-12-10T14:00:00.000Z',
+      uploadedAt: '2026-12-10T15:01:00.000Z',
+      processedAt: '2026-12-10T15:02:00.000Z',
+      deletedAt: null,
+    });
+    albumStore.uploadersList = [
+      {
+        userId: GUEST,
+        fullName: 'Guest',
+        role: 'guest',
+        photoCount: 1,
+        avatarKey: null,
+        dnpActive: false,
+      },
+    ];
+    return id;
+  }
+
+  const paths = (id: string) => [`/events/${id}/media`, `/events/${id}/media/uploaders`];
+
+  it('answers the Admin and an active Guest as for a live event', async () => {
+    const photoId = seedPhoto();
+    deleteEvent(true);
+    for (const token of ['token-admin', 'token-guest']) {
+      const album = await fetch(`${app.baseUrl}/events/${eventId}/media`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(album.status).toBe(200);
+      expect(ListAlbumResponse.parse(await album.json()).media.map((m) => m.id)).toEqual([photoId]);
+      const uploaders = await fetch(`${app.baseUrl}/events/${eventId}/media/uploaders`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(uploaders.status).toBe(200);
+      expect(
+        ListUploadersResponse.parse(await uploaders.json()).uploaders.map((u) => u.userId),
+      ).toEqual([GUEST]);
+    }
+  });
+
+  it('refuses a Photographer with 404 not_found, never reaching the store', async () => {
+    seedPhoto();
+    deleteEvent(true);
+    for (const path of paths(eventId)) {
+      const res = await fetch(`${app.baseUrl}${path}`, {
+        headers: { Authorization: 'Bearer token-photographer' },
+      });
+      expect(res.status).toBe(404);
+      expect(ErrorResponse.parse(await res.json()).error.code).toBe('not_found');
+    }
+    expect(albumStore.queries).toEqual([]);
+  });
+
+  it('refuses everyone with 404 not_found from day 15', async () => {
+    seedPhoto();
+    deleteEvent(false);
+    for (const token of ['token-admin', 'token-guest', 'token-photographer']) {
+      for (const path of paths(eventId)) {
+        const res = await fetch(`${app.baseUrl}${path}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        expect(res.status).toBe(404);
+      }
+    }
+    expect(albumStore.queries).toEqual([]);
+  });
+
+  for (const [who, token] of NOT_MEMBERS) {
+    it(`refuses ${who} with 404 not_found`, async () => {
+      seedPhoto();
+      deleteEvent(true);
+      for (const path of paths(eventId)) {
+        const res = await fetch(`${app.baseUrl}${path}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        expect(res.status).toBe(404);
+        expect(ErrorResponse.parse(await res.json()).error.code).toBe('not_found');
+      }
+      expect(albumStore.queries).toEqual([]);
+    });
+  }
+
+  it("refuses another event's Admin with 404 not_found", async () => {
+    seedPhoto();
+    deleteEvent(true);
+    events.events.set(otherEventId, {
+      deleted: false,
+      albumOpen: true,
+      members: new Map([[OUTSIDER, { role: 'admin', status: 'active' }]]),
+    });
+    for (const path of paths(eventId)) {
+      const res = await fetch(`${app.baseUrl}${path}`, {
+        headers: { Authorization: 'Bearer token-outsider' },
+      });
+      expect(res.status).toBe(404);
     }
   });
 });
