@@ -19,7 +19,7 @@ import { tabHref } from '@/features/event-shell/tabs';
 import { useEvent } from '@/features/event-shell/use-event';
 import { formatEventDates } from '@/features/events/format';
 import { ActiveFilterPill, ActiveFilterPills } from '@/features/album/active-filter-pill';
-import { AlbumBanner } from '@/features/album/album-banner';
+import { AlbumBanner, DeletedEventBanner } from '@/features/album/album-banner';
 import { AlbumGrid } from '@/features/album/album-grid';
 import {
   AlbumLoadFailed,
@@ -178,8 +178,9 @@ function HomeContent({
     return allMedia.length;
   }, [sectionCountsMap, allMedia.length]);
 
-  // Pre-event check: shown until the first sub-event starts (D-138, D-148)
-  const isPreEvent = beforeFirstStart(subEvents, now);
+  // Pre-event check: shown until the first sub-event starts, unless deleted (D-138, D-148, D-185)
+  const deleted = event?.deletedAt !== null && event?.deletedAt !== undefined;
+  const isPreEvent = !deleted && beforeFirstStart(subEvents, now);
 
   // Thumbnails for every loaded photo, signed in batches of 50 (D-148).
   const thumbnails = useThumbnailMap(eventId, allMedia);
@@ -305,8 +306,8 @@ function HomeContent({
       return `${formatEventDates(new Date(event.startsAt), new Date(event.endsAt))}`;
     }
     const photos = `${totalPhotosCount} ${totalPhotosCount === 1 ? 'photo' : 'photos'}`;
-    return liveSubEvent ? `${liveSubEvent.name} is live · ${photos}` : photos;
-  }, [isPreEvent, event, liveSubEvent, totalPhotosCount]);
+    return !deleted && liveSubEvent ? `${liveSubEvent.name} is live · ${photos}` : photos;
+  }, [isPreEvent, deleted, event, liveSubEvent, totalPhotosCount]);
 
   if (isPreEvent && event) {
     return (
@@ -429,7 +430,7 @@ function HomeContent({
                 {header}
                 {/* Subtitle with live status and count */}
                 <View className="flex-row items-center gap-1.5 px-5 pb-1 android:px-4">
-                  {liveSubEvent ? (
+                  {!deleted && liveSubEvent ? (
                     <View accessibilityLabel="Live" className="h-2 w-2 rounded-full bg-danger" />
                   ) : null}
                   <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
@@ -437,9 +438,14 @@ function HomeContent({
                   </Text>
                 </View>
 
-                {/* The album-state banner, under the status (spec §2.5.2, D-161). A selection
-                    keeps it and the line above, unlike design 16, so the grid does not jump. */}
-                {event ? <AlbumBanner eventId={eventId} role={event.role} /> : null}
+                {/* The album-state or deleted-event banner, under the status (spec §2.5.2, D-161,
+                    D-185). A selection keeps it and the line above, unlike design 16, so the grid
+                    does not jump. */}
+                {event?.deletedAt ? (
+                  <DeletedEventBanner deletedAt={event.deletedAt} />
+                ) : event ? (
+                  <AlbumBanner eventId={eventId} role={event.role} />
+                ) : null}
 
                 {/* Sub-event chips row */}
                 <SubEventChips
