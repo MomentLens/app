@@ -60,7 +60,9 @@ export type ActionResult = 'done' | 'refused' | 'failed';
 export function usePhotoViewer(eventId: string, openedId: string, filters: AlbumFilters) {
   const client = useQueryClient();
   const userId = useAuthStore((state) => state.userId);
-  const role = useEvent(eventId).data?.event.role;
+  const event = useEvent(eventId).data?.event;
+  const role = event?.role;
+  const deleted = event?.deletedAt !== null && event?.deletedAt !== undefined;
   const album = useAlbum(eventId, filters);
   const schedule = useSubEvents(eventId);
   const subEvents = schedule.data?.subEvents ?? EMPTY_SCHEDULE;
@@ -234,7 +236,7 @@ export function usePhotoViewer(eventId: string, openedId: string, filters: Album
   else state = 'loading';
 
   const isOwnPhoto = current !== undefined && current.uploaderUserId === userId;
-  const actions = role && current ? viewerActions(role, isOwnPhoto) : NO_ACTIONS;
+  const actions = role && current ? viewerActions(role, isOwnPhoto, deleted) : NO_ACTIONS;
 
   return {
     state,

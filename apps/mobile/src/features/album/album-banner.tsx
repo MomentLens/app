@@ -3,6 +3,8 @@ import { Text, View } from 'react-native';
 
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Toggle } from '@/components/ui/toggle';
+import { deletedWindowEnd, formatShortDate } from '@/features/events/format';
+import { byPlatform } from '@/lib/copy';
 
 import { useAlbumSwitch } from './use-album-switch';
 
@@ -55,6 +57,29 @@ export function AlbumBanner({ eventId, role }: { eventId: string; role: Membersh
           {album.problem}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+// The deleted-event banner under Home's header during the 14-day read-only window (spec §4.21,
+// D-185). Shown to Guests and the Admin alike in place of the album-state banner.
+export function DeletedEventBanner({ deletedAt }: { deletedAt: string }) {
+  const end = formatShortDate(deletedWindowEnd(deletedAt));
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      className="mx-5 mb-3 mt-2 overflow-hidden rounded-3xl ios:bg-surface android:mx-4 android:bg-surfaceContainer">
+      <View className="min-h-14 flex-row items-center gap-3 px-5 py-3 android:px-4">
+        <Glyph name={GLYPH.trash} size={20} tone="danger" />
+        <View className="flex-1 gap-0.5">
+          <Text accessibilityRole="header" className="font-h2 text-body text-textPrimary">
+            {byPlatform('Event Deleted', 'Event deleted')}
+          </Text>
+          <Text className="font-bodySecondary text-bodySecondary text-textSecondary">
+            {`Save your photos by ${end}. Nothing can be added or changed.`}
+          </Text>
+        </View>
+      </View>
     </View>
   );
 }
