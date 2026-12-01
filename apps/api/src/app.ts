@@ -11,8 +11,10 @@ import {
 } from './controllers/attendees';
 import {
   activateDoNotPublishController,
+  archiveEventController,
   createCoverUploadController,
   createEventController,
+  deleteEventController,
   getAlbumStatusController,
   getEventController,
   getEventSettingsController,
@@ -173,6 +175,8 @@ export function createApp(deps: AppDeps): Express {
       setAlbum: setAlbumController(deps.events),
       cancelJoinRequest: cancelJoinRequestController(deps.invites),
       activateDoNotPublish: activateDoNotPublishController(deps.events),
+      delete: deleteEventController(deps.events),
+      archive: archiveEventController(deps.events),
     }),
   );
   app.use(
