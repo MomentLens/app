@@ -54,7 +54,7 @@ export function rememberCover(eventId: string, cover: PresignedImage): void {
 // (D-161).
 export function rememberEventChanges(
   eventId: string,
-  changes: Partial<Pick<EventSummary, 'name' | 'cover' | 'albumOpen'>>,
+  changes: Partial<Pick<EventSummary, 'name' | 'cover' | 'albumOpen' | 'archivedAt' | 'deletedAt'>>,
 ): void {
   queryClient.setQueryData<ListEventsResponse>(EVENTS_QUERY_KEY, (list) => {
     const event = list?.events.find((existing) => existing.id === eventId);

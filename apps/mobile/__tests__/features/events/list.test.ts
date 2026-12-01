@@ -31,13 +31,19 @@ describe('groupByTiming', () => {
     const archivedButRunning = event('2026-10-10T10:00:00.000Z', '2026-10-12T14:00:00.000Z', {
       archivedAt: '2026-10-10T11:00:00.000Z',
     });
+    const deletedButRunning = event('2026-10-10T10:00:00.000Z', '2026-10-13T14:00:00.000Z', {
+      deletedAt: '2026-10-10T11:30:00.000Z',
+    });
 
-    const groups = groupByTiming([upcoming, active, past, archivedButRunning], NOW);
+    const groups = groupByTiming(
+      [upcoming, active, past, archivedButRunning, deletedButRunning],
+      NOW,
+    );
 
     expect(groups.active).toEqual([active]);
     expect(groups.upcoming).toEqual([upcoming]);
-    // Past sorts by end, latest first, and the archived event's span ends after the other's.
-    expect(groups.past).toEqual([archivedButRunning, past]);
+    // Past sorts by end, latest first, and the deleted/archived events' spans end after the other's.
+    expect(groups.past).toEqual([deletedButRunning, archivedButRunning, past]);
   });
 
   it('sorts Active and Upcoming by start, soonest first, and Past by end, latest first', () => {
@@ -83,11 +89,14 @@ describe('nextTimingChange', () => {
     expect(nextTimingChange([upcoming, active], NOW)).toEqual(new Date('2026-10-10T18:00:00.000Z'));
   });
 
-  it('ignores archived events, which stay in Past whatever their span says', () => {
+  it('ignores archived and deleted events, which stay in Past whatever their span says', () => {
     const archived = event('2026-10-11T10:00:00.000Z', '2026-10-11T14:00:00.000Z', {
       archivedAt: '2026-10-09T10:00:00.000Z',
     });
-    expect(nextTimingChange([archived], NOW)).toBeNull();
+    const deleted = event('2026-10-11T10:00:00.000Z', '2026-10-11T14:00:00.000Z', {
+      deletedAt: '2026-10-09T10:00:00.000Z',
+    });
+    expect(nextTimingChange([archived, deleted], NOW)).toBeNull();
   });
 
   it('is null when every event is already in the past', () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { formatRadius, formatStartsIn } from '@/features/events/format';
+import {
+  deletedWindowEnd,
+  formatRadius,
+  formatShortDate,
+  formatStartsIn,
+} from '@/features/events/format';
 import { describeAddress } from '@/features/events/places';
 
 describe('formatRadius', () => {
@@ -32,6 +37,14 @@ describe('formatStartsIn', () => {
 
   it('says Today for a start already passed', () => {
     expect(formatStartsIn(new Date(2026, 9, 1), now)).toBe('Today');
+  });
+});
+
+describe('deletedWindowEnd and formatShortDate', () => {
+  it('adds DELETED_EVENT_WINDOW_DAYS (14 days) to deletedAt and formats the date', () => {
+    const end = deletedWindowEnd('2026-10-03T12:00:00.000Z');
+    expect(end.toISOString()).toBe('2026-10-17T12:00:00.000Z');
+    expect(formatShortDate(end)).toMatch(/Oct 17, 2026|17 Oct 2026/);
   });
 });
 
