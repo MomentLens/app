@@ -630,6 +630,7 @@ if (project === null) {
         endsAt: iso(T0 + 52 * HOUR),
         archivedAt: null,
         albumOpen: false,
+        deletedAt: null,
       });
 
       const row = await admin
@@ -1017,17 +1018,31 @@ if (project === null) {
       // The same event, span included, that GET /events lists.
       await expect(store.listForMember(b.id)).resolves.toEqual([forB?.event]);
 
-      await admin.from('event').update({ deleted_at: new Date().toISOString() }).eq('id', event.id);
+      const deletedAt = new Date().toISOString();
+      await admin.from('event').update({ deleted_at: deletedAt }).eq('id', event.id);
+      // Inside the 14-day window the Admin still reads the deleted event; a Photographer loses it
+      // immediately, and from day 15 the Admin loses it too (D-185).
       await expect(store.findForCaller(event.id, a.id)).resolves.toEqual({
         deleted: true,
         membership: { role: 'admin', status: 'active' },
-        event: null,
-        verification: null,
+        event: { ...event, deletedAt },
+        verification: { everySubEvent: true, subEventIds: [] },
         dnpActivatedAt: null,
       });
       await expect(store.findForCaller(event.id, b.id)).resolves.toEqual({
         deleted: true,
         membership: { role: 'photographer', status: 'active' },
+        event: null,
+        verification: null,
+        dnpActivatedAt: null,
+      });
+      await admin
+        .from('event')
+        .update({ deleted_at: daysAgo(14, HOUR) })
+        .eq('id', event.id);
+      await expect(store.findForCaller(event.id, a.id)).resolves.toEqual({
+        deleted: true,
+        membership: { role: 'admin', status: 'active' },
         event: null,
         verification: null,
         dnpActivatedAt: null,
@@ -1343,6 +1358,7 @@ if (project === null) {
       await expect(store.findAccess(event.id, a.id)).resolves.toEqual({
         deleted: false,
         albumOpen: false,
+        readable: true,
         membership: { role: 'admin', status: 'active' },
       });
       await admin.from('event').update({ deleted_at: new Date().toISOString() }).eq('id', event.id);
@@ -1352,6 +1368,7 @@ if (project === null) {
       await expect(store.findAccess(event.id, a.id)).resolves.toEqual({
         deleted: true,
         albumOpen: false,
+        readable: true,
         membership: { role: 'admin', status: 'active' },
       });
       await expect(store.findAccess(randomUUID(), a.id)).resolves.toBeNull();
@@ -7680,10 +7697,18 @@ if (project === null) {
         });
 
         // A soft-deleted event still reaches its active members, so an open phone hears of the
-        // deletion and refetches into the 404 state. get_my_event still withholds it (D-161).
-        await setEventColumns(event.id, { deleted_at: new Date().toISOString() });
+        // deletion and refetches into the 14-day deleted state for Guests/Admin, or 404 from day 15
+        // (D-161, D-185).
+        const deletedAt = new Date().toISOString();
+        await setEventColumns(event.id, { deleted_at: deletedAt });
         await expect(visibleEvents(cg)).resolves.toEqual([event.id]);
         await expect(visibleEvents(cout)).resolves.toEqual([]);
+        await expect(store.findForCaller(event.id, g.id)).resolves.toMatchObject({
+          deleted: true,
+          event: expect.objectContaining({ id: event.id, deletedAt }),
+        });
+        await setEventColumns(event.id, { deleted_at: daysAgo(14, HOUR) });
+        await expect(visibleEvents(cg)).resolves.toEqual([event.id]);
         await expect(store.findForCaller(event.id, g.id)).resolves.toMatchObject({
           deleted: true,
           event: null,
