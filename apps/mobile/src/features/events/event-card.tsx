@@ -5,7 +5,12 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Row } from '@/components/ui/grouped';
 import { Icon } from '@/components/ui/icon';
-import { formatEventDates, formatStartsIn } from '@/features/events/format';
+import {
+  deletedWindowEnd,
+  formatEventDates,
+  formatShortDate,
+  formatStartsIn,
+} from '@/features/events/format';
 import { useTokenColor } from '@/hooks/use-token-color';
 import { presignedSource } from '@/lib/images';
 
@@ -132,18 +137,29 @@ export function CoverCard({ event, live = false, now, onPress }: CoverCardProps)
   );
 }
 
-// A Past event: a compact row with a small cover (D-126).
+// A Past event: a compact row with a small cover (D-126). A deleted event stays listed for 14
+// days with the date saving ends (D-185), and an archived event notes it is archived.
 export function PastEventRow({ event, onPress }: { event: EventSummary; onPress: () => void }) {
   const dates = formatEventDates(new Date(event.startsAt), new Date(event.endsAt));
+  let subtitle = dates;
+  let status = '';
+  if (event.deletedAt !== null) {
+    const end = formatShortDate(deletedWindowEnd(event.deletedAt));
+    subtitle = `Deleted · Save photos by ${end}`;
+    status = `deleted, save photos by ${end}, `;
+  } else if (event.archivedAt !== null) {
+    subtitle = `${dates} · Archived`;
+    status = 'archived, ';
+  }
   return (
     <Row
       leading={<CoverThumb event={event} size={44} />}
       leadingWidth={44}
       title={event.name}
-      subtitle={dates}
+      subtitle={subtitle}
       chevron
       onPress={onPress}
-      accessibilityLabel={`${event.name}, ${dates}, ${ROLE_LABEL[event.role]}`}
+      accessibilityLabel={`${event.name}, ${status}${dates}, ${ROLE_LABEL[event.role]}`}
     />
   );
 }
