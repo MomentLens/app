@@ -40,6 +40,8 @@ const noEvents: EventStore = {
   albumStatus: () => Promise.resolve(null),
   setAlbum: () => Promise.resolve(null),
   activateDoNotPublish: () => Promise.reject(new Error('no event store in this test')),
+  markDeleted: () => Promise.reject(new Error('no event store in this test')),
+  markArchived: () => Promise.reject(new Error('no event store in this test')),
 };
 
 // An invite store where every invite is dead and no one has a join request.

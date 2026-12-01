@@ -12,6 +12,7 @@ import type { VerifyToken } from '../../src/middleware/auth';
 import type { EventStore, MemberAccess } from '../../src/services/events';
 import type { MediaImagesRecord, MediaImagesStore } from '../../src/services/media-images';
 import { startApp, testDeps } from '../support/app';
+import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 
 const ADMIN = randomUUID();
@@ -48,6 +49,8 @@ const NOT_MEMBERS = [
 
 interface FakeEvent {
   deleted: boolean;
+  // Deleted, and inside the 14-day window (D-185).
+  windowOpen?: boolean;
   albumOpen: boolean;
   members: Map<string, { role: MembershipRole; status: MembershipStatus }>;
 }
@@ -65,12 +68,15 @@ class FakeEvents implements EventStore {
   albumStatus = () => Promise.reject(new Error('not used here'));
   setAlbum = () => Promise.reject(new Error('not used here'));
   activateDoNotPublish = () => Promise.reject(new Error('not used here'));
+  markDeleted = () => Promise.reject(new Error('not used here'));
+  markArchived = () => Promise.reject(new Error('not used here'));
 
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null> {
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
     return Promise.resolve({
       deleted: event.deleted,
+      readable: fakeReadable(event, event.members.get(userId)?.role),
       albumOpen: event.albumOpen,
       membership: event.members.get(userId) ?? null,
     });
@@ -632,5 +638,158 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
       }
     }
     expect(signedGets.some((k) => k.includes('upload'))).toBe(false);
+  });
+});
+
+// D-184's 14-day window. A deleted event's photos stay downloadable to its Admin and its active
+// Guests, by the same check in the same order as a live event's: visibility first, then which file
+// (hb §5.2). The fake decides the window as deleted_event_readable would; rls.test.ts checks the
+// 14 days against the real function.
+describe('POST /events/:eventId/media/images, a deleted event inside its window', () => {
+  function photo(uploader: string, processedAt: string | null = '2026-11-25T10:00:00.000Z') {
+    const id = randomUUID();
+    const row: MediaRow = {
+      id,
+      eventId,
+      uploaderUserId: uploader,
+      uploadKey: `${id}/upload.jpg`,
+      uploadThumbKey: `${id}/upload_thumb.webp`,
+      publicKey: `${id}/public_v1.jpg`,
+      publicThumbKey: `${id}/public_thumb_v1.webp`,
+      variantVersion: 2,
+      processedAt,
+      deletedAt: null,
+    };
+    return row;
+  }
+
+  function deleteEvent(windowOpen: boolean) {
+    const event = events.events.get(eventId)!;
+    event.deleted = true;
+    event.windowOpen = windowOpen;
+  }
+
+  async function serve(token: string, mediaIds: string[], size: 'full' | 'thumbnail' = 'full') {
+    const res = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds, size }),
+    });
+    const text = await res.text();
+    return { status: res.status, text, json: JSON.parse(text) as unknown };
+  }
+
+  it('gives a Do Not Publish subject their own file, and another Guest the public one', async () => {
+    const row = photo(ADMIN);
+    mediaImagesStore.records = [row];
+    const subjectId = randomUUID();
+    const own = {
+      mediaId: row.id,
+      userId: OTHER_GUEST,
+      variantKey: `${row.id}/${subjectId}_v2.jpg`,
+      variantThumbKey: `${row.id}/${subjectId}_thumb_v2.webp`,
+    };
+    mediaImagesStore.subjects.push(own);
+    deleteEvent(true);
+
+    const forSubject = await serve('token-other-guest', [row.id]);
+    expect(forSubject.status).toBe(200);
+    expect(MediaImagesResponse.parse(forSubject.json).images[row.id]).toEqual({
+      url: `https://r2.test/${own.variantKey}?signed=true`,
+      cacheKey: `${own.variantKey}#v2`,
+      isOwnVariant: true,
+    });
+    expect(forSubject.text).not.toContain(row.publicKey);
+
+    for (const token of ['token-guest', 'token-admin']) {
+      const forOther = await serve(token, [row.id]);
+      expect(forOther.status).toBe(200);
+      expect(MediaImagesResponse.parse(forOther.json).images[row.id]).toEqual({
+        url: `https://r2.test/${row.publicKey}?signed=true`,
+        cacheKey: `${row.publicKey}#v2`,
+        isOwnVariant: false,
+      });
+      expect(forOther.text).not.toContain(own.variantKey);
+      expect(forOther.text).not.toContain(row.uploadKey);
+    }
+  });
+
+  it('leaves an unprocessed photo out, the uploader asking included (root invariant 1)', async () => {
+    const published = photo(GUEST);
+    const unprocessed = photo(GUEST, null);
+    mediaImagesStore.records = [published, unprocessed];
+    deleteEvent(true);
+
+    for (const size of ['full', 'thumbnail'] as const) {
+      const { status, json, text } = await serve(
+        'token-guest',
+        [published.id, unprocessed.id],
+        size,
+      );
+      expect(status).toBe(200);
+      expect(Object.keys(MediaImagesResponse.parse(json).images)).toEqual([published.id]);
+      expect(text).not.toContain(unprocessed.uploadKey);
+      expect(text).not.toContain(unprocessed.uploadThumbKey);
+    }
+  });
+
+  it('refuses a Photographer with 404 not_found and signs nothing, their own photo included', async () => {
+    const own = photo(PHOTOGRAPHER);
+    mediaImagesStore.records = [own];
+    deleteEvent(true);
+
+    const { status, json } = await serve('token-photographer', [own.id]);
+    expect(status).toBe(404);
+    expect(ErrorResponse.parse(json).error.code).toBe('not_found');
+    expect(signedGets).toEqual([]);
+  });
+
+  it('refuses everyone with 404 not_found from day 15 and signs nothing', async () => {
+    const row = photo(ADMIN);
+    mediaImagesStore.records = [row];
+    deleteEvent(false);
+
+    for (const token of ['token-admin', 'token-guest', 'token-photographer']) {
+      const { status, json } = await serve(token, [row.id]);
+      expect(status).toBe(404);
+      expect(ErrorResponse.parse(json).error.code).toBe('not_found');
+    }
+    expect(signedGets).toEqual([]);
+  });
+
+  for (const [who, token] of NOT_MEMBERS) {
+    it(`refuses ${who} with 404 not_found and signs nothing`, async () => {
+      const row = photo(ADMIN);
+      mediaImagesStore.records = [row];
+      deleteEvent(true);
+
+      const { status, json } = await serve(token, [row.id]);
+      expect(status).toBe(404);
+      expect(ErrorResponse.parse(json).error.code).toBe('not_found');
+      expect(signedGets).toEqual([]);
+    });
+  }
+
+  it("refuses another event's Guest with 404 not_found, and never serves this event's row", async () => {
+    const row = photo(ADMIN);
+    mediaImagesStore.records = [row];
+    deleteEvent(true);
+    events.events.set(otherEventId, {
+      deleted: false,
+      albumOpen: true,
+      members: new Map([[OUTSIDER, { role: 'guest', status: 'active' }]]),
+    });
+
+    const inDeleted = await serve('token-outsider', [row.id]);
+    expect(inDeleted.status).toBe(404);
+    // Through the outsider's own event the row is another event's, and left out.
+    const res = await fetch(`${app.baseUrl}/events/${otherEventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-outsider', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [row.id], size: 'full' }),
+    });
+    expect(res.status).toBe(200);
+    expect(MediaImagesResponse.parse(await res.json()).images).toEqual({});
+    expect(signedGets).toEqual([]);
   });
 });
