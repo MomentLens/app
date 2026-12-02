@@ -1,4 +1,4 @@
-import type { InviteLookup, PushKind } from '@momentlens/shared-types';
+import type { InviteLookup } from '@momentlens/shared-types';
 
 import type { Notifier } from '../../src/services/push';
 
@@ -14,7 +14,7 @@ export type PushCall =
       userIds: string[];
     }
   | { method: 'albumChanged'; eventId: string; actorId: string; open: boolean }
-  | { method: 'notifyMembers'; eventId: string; actorId: string; kind: PushKind };
+  | { method: 'eventArchived' | 'eventDeleted'; eventId: string; actorId: string };
 
 // A notifier that records each call and sends nothing. A send site calls it before it answers,
 // so the calls are all here by the time the test reads the response.
@@ -35,8 +35,12 @@ export function recordingNotifier(): { notifier: Notifier; calls: PushCall[] } {
         calls.push({ method: 'albumChanged', eventId, actorId, open });
         return Promise.resolve();
       },
-      notifyMembers(eventId, actorId, kind) {
-        calls.push({ method: 'notifyMembers', eventId, actorId, kind });
+      eventArchived(eventId, actorId) {
+        calls.push({ method: 'eventArchived', eventId, actorId });
+        return Promise.resolve();
+      },
+      eventDeleted(eventId, actorId) {
+        calls.push({ method: 'eventDeleted', eventId, actorId });
         return Promise.resolve();
       },
     },

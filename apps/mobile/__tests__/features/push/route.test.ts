@@ -21,7 +21,7 @@ describe('pushTarget', () => {
   });
 
   it('ignores data that is not a push this build knows', () => {
-    expect(pushTarget(data('event_archived'), ME)).toBeNull();
+    expect(pushTarget(data('event_renamed'), ME)).toBeNull();
     expect(pushTarget({ kind: 'album_opened', eventId: 'not-a-uuid', userId: ME }, ME)).toBeNull();
     expect(pushTarget(undefined, ME)).toBeNull();
     expect(pushTarget({}, ME)).toBeNull();
@@ -36,12 +36,15 @@ describe('pushTarget', () => {
 
   // Home is the landing tab for a Guest and the Admin. The shell sends a Photographer, who has no
   // Home, to My Media (redirectFor), so the tap needs no role.
-  it.each(['request_approved', 'album_opened', 'album_closed'])('opens Home for %s', (kind) => {
-    expect(pushTarget(data(kind), ME)).toEqual({
-      pathname: '/event/[id]/home',
-      params: { id: EVENT_ID },
-    });
-  });
+  it.each(['request_approved', 'album_opened', 'album_closed', 'event_archived', 'event_deleted'])(
+    'opens Home for %s',
+    (kind) => {
+      expect(pushTarget(data(kind), ME)).toEqual({
+        pathname: '/event/[id]/home',
+        params: { id: EVENT_ID },
+      });
+    },
+  );
 
   it('opens Events for a rejected request', () => {
     expect(pushTarget(data('request_rejected'), ME)).toBe('/');

@@ -173,22 +173,22 @@ export function activateDoNotPublishController(events: EventStore) {
 
 // POST /events/{eventId}/delete, for the event's Admin (spec §4.21, D-185). The request has no
 // body; the path is parsed before the caller is checked.
-export function deleteEventController(events: EventStore) {
+export function deleteEventController(events: EventStore, notifier: Notifier) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const result = await deleteEvent(events, id, eventId);
+    const result = await deleteEvent(events, notifier, id, eventId);
     res.set('Cache-Control', 'no-store').json(DeleteEventResponse.parse(result));
   };
 }
 
 // POST /events/{eventId}/archive, for the event's Admin (spec §4.21, D-185). The request has no
 // body; the path is parsed before the caller is checked.
-export function archiveEventController(events: EventStore) {
+export function archiveEventController(events: EventStore, notifier: Notifier) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const result = await archiveEvent(events, id, eventId);
+    const result = await archiveEvent(events, notifier, id, eventId);
     res.set('Cache-Control', 'no-store').json(ArchiveEventResponse.parse(result));
   };
 }

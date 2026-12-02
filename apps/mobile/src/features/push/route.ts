@@ -7,9 +7,11 @@ import type { Href } from 'expo-router';
 //   old account's token until the next sign-in moves it, so a tap meant for another account, or
 //   arriving while nobody is signed in, routes nowhere.
 // - Data this build cannot parse, such as a kind added later, routes nowhere either.
-// - Approved and album pushes open Home. Home is the landing tab of a Guest and the Admin, and the
-//   Event shell sends a Photographer, who has no Home, to My Media (redirectFor). So the tap needs
-//   no role, and works before the Events list has loaded (D-118).
+// - Approved, album, archive and delete pushes open Home. Home is the landing tab of a Guest and
+//   the Admin, and the Event shell sends a Photographer, who has no Home, to My Media
+//   (redirectFor). So the tap needs no role, and works before the Events list has loaded (D-118).
+//   A deleted event stays readable at Home for 14 days, and a Photographer, who could not read it,
+//   gets no delete push (D-185).
 export function pushTarget(data: unknown, signedInUserId: string | null): Href | null {
   const parsed = PushData.safeParse(data);
   if (!parsed.success || signedInUserId === null || parsed.data.userId !== signedInUserId) {
@@ -22,6 +24,8 @@ export function pushTarget(data: unknown, signedInUserId: string | null): Href |
     case 'request_approved':
     case 'album_opened':
     case 'album_closed':
+    case 'event_archived':
+    case 'event_deleted':
       return { pathname: '/event/[id]/home', params: { id } };
     case 'request_rejected':
       return '/';

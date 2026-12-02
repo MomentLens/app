@@ -119,6 +119,12 @@ export type UpdateSettingsResult =
 
 // What the album write set, and whether album_open was different before it. Only a write that
 // changed it sends Album Lifecycle, so a repeat or a second phone's same tap sends nothing (D-186).
+// What a delete or an archive wrote: the time now set, and whether this call set it.
+export interface LifecycleWrite {
+  at: string;
+  changed: boolean;
+}
+
 export interface AlbumWrite {
   albumOpen: boolean;
   changed: boolean;
@@ -164,12 +170,13 @@ export interface EventStore {
   markViewed(eventId: string, userId: string): Promise<string | null>;
   // Activates Do Not Publish for the caller in this event in one transaction (D-183).
   activateDoNotPublish(eventId: string, userId: string): Promise<ActivateDnpResult>;
-  // Sets deleted_at where it is null and returns it, or returns the deleted_at already set. Null
-  // when no event has this id (D-185).
-  markDeleted(eventId: string): Promise<string | null>;
-  // Sets archived_at where it is null and returns it, or returns the archived_at already set. Null
-  // when the event does not exist or is soft-deleted, and then nothing was written (D-185).
-  markArchived(eventId: string): Promise<string | null>;
+  // Sets deleted_at where it is null and returns it with changed true, or returns the deleted_at
+  // already set with changed false. Null when no event has this id (D-185).
+  markDeleted(eventId: string): Promise<LifecycleWrite | null>;
+  // Sets archived_at where it is null and returns it with changed true, or returns the archived_at
+  // already set with changed false. Null when the event does not exist or is soft-deleted, and
+  // then nothing was written (D-185).
+  markArchived(eventId: string): Promise<LifecycleWrite | null>;
 }
 
 // Postgres prints a timestamptz with microseconds and +00:00. The contract wants toISOString's
@@ -623,9 +630,9 @@ export function createEventStore(sql: Sql): EventStore {
         'The delete',
       );
       if (set !== null) {
-        return set;
+        return { at: set, changed: true };
       }
-      return atMostOne(
+      const already = atMostOne(
         TimestampRows.parse(
           await sql`
             select deleted_at as at from public.event
@@ -633,6 +640,7 @@ export function createEventStore(sql: Sql): EventStore {
         ),
         'The deleted event read',
       );
+      return already === null ? null : { at: already, changed: false };
     },
 
     async markArchived(eventId) {
@@ -648,9 +656,9 @@ export function createEventStore(sql: Sql): EventStore {
         'The archive',
       );
       if (set !== null) {
-        return set;
+        return { at: set, changed: true };
       }
-      return atMostOne(
+      const already = atMostOne(
         TimestampRows.parse(
           await sql`
             select archived_at as at from public.event
@@ -658,6 +666,7 @@ export function createEventStore(sql: Sql): EventStore {
         ),
         'The archived event read',
       );
+      return already === null ? null : { at: already, changed: false };
     },
 
     async activateDoNotPublish(eventId, userId) {
@@ -1035,37 +1044,48 @@ const LIFECYCLE_REFUSAL = "Only the event's Admin deletes or archives it";
 // and a repeat from day 15 is 404 like every other request. A Guest of a deleted event gets 403
 // wrong_role, a Photographer 404. Deleting an archived event, or one in progress, is allowed
 // (spec §5.6). The phone refetches into the deleted state on the Realtime update this write makes.
-// S-27 sends the Album Lifecycle push from here.
+// Album Lifecycle goes to every active Guest, and to no Photographer, only when this call set
+// deleted_at, so a repeat sends nothing (D-185, D-186).
 export async function deleteEvent(
   store: EventStore,
+  notifier: Notifier,
   userId: string,
   eventId: string,
 ): Promise<DeleteEventResponse> {
   if ((await requireReadableMember(store, eventId, userId)) !== 'admin') {
     throw new ApiError('wrong_role', LIFECYCLE_REFUSAL);
   }
-  const deletedAt = await store.markDeleted(eventId);
-  if (deletedAt === null) {
+  const written = await store.markDeleted(eventId);
+  if (written === null) {
     // Gone since the check. Nothing hard-deletes an event yet (D-44), but a retention job would.
     throw new ApiError('not_found', 'No such event');
   }
-  return { deletedAt };
+  if (written.changed) {
+    // After the commit, and not awaited: the notifier never rejects (D-186).
+    void notifier.eventDeleted(eventId, userId);
+  }
+  return { deletedAt: written.at };
 }
 
 // POST /events/{eventId}/archive, for the event's Admin only (spec §4.21, D-185). Archive is final:
 // no endpoint clears archived_at. A deleted event answers 404, inside the window too, because the
 // check is the strict one. album_open is left as it is, so an archived event with an open album
-// still takes uploads (D-122). S-27 sends the Album Lifecycle push from here.
+// still takes uploads (D-122). Album Lifecycle goes to every active member but the Admin, only
+// when this call set archived_at (D-185, D-186).
 export async function archiveEvent(
   store: EventStore,
+  notifier: Notifier,
   userId: string,
   eventId: string,
 ): Promise<ArchiveEventResponse> {
   await requireAdmin(store, eventId, userId, LIFECYCLE_REFUSAL);
-  const archivedAt = await store.markArchived(eventId);
-  if (archivedAt === null) {
+  const written = await store.markArchived(eventId);
+  if (written === null) {
     // Soft-deleted after the check.
     throw new ApiError('not_found', 'No such event');
   }
-  return { archivedAt };
+  if (written.changed) {
+    void notifier.eventArchived(eventId, userId);
+  }
+  return { archivedAt: written.at };
 }
