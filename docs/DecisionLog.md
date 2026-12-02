@@ -1978,6 +1978,7 @@ Changed since. These lines override the entry below:
 ### D-185: Deleted and archived event rulings from S-31a's read-back
 Changed since. These lines override the entry below:
 **Amended (see D-186).** S-27 builds the push sender (`apps/api/src/services/push.ts`), and S-31a calls it for the archive and delete pushes.
+**Amended (see D-187).** The delete and archive endpoints send `event_deleted` and `event_archived`, only when the call set the timestamp. A Photographer gets no `event_deleted`.
 **Decision.** Amends D-110, D-184, spec §2.5.1 and arch §4.3. Ukasha ruled on these on 2026-11-30, at S-31a's read-back, and let the routine calls stand.
 - S-27 sends the Album Lifecycle push for an event archived or deleted, from S-31a's two endpoints. S-31a sends no push and no longer waits on S-27, and S-27 waits on S-31a.
 - For the 14 days of D-184's window, every read that Home and the single photo view make answers the event's active Guests and its Admin as it does for a live event: `GET /events/{eventId}/sub-events`, `GET /media/{mediaId}`, `GET /events/{eventId}/media/uploaders`, `GET /events/{eventId}/media/people` and `GET /events/{eventId}/media/{mediaId}/faces`, besides D-184's three. A Photographer, every write and every other endpoint still get 404 `not_found`, and from day 15 so do all of them. The window is `now() < deleted_at + interval '14 days'`, tested in SQL.
@@ -1997,6 +1998,8 @@ Changed since. These lines override the entry below:
 **Reopen if.** An Admin needs to unarchive an event during testing.
 
 ### D-186: Push notification rulings from S-27's read-back
+Changed since. These lines override the entry below:
+**Amended (see D-187).** `PushKind` gains `event_archived` and `event_deleted`, and `event_deleted` is the one kind the sender sends for a deleted event.
 **Decision.** Amends D-185, spec §2.5.10, spec §4.16, arch:push_token and arch:event. Ukasha ruled on these on 2026-11-30, at S-27's read-back, and let the routine calls stand.
 - The API sends every push from `apps/api/src/services/push.ts` through Expo's push service with Node's `fetch`, after the write that caused it commits. A send is best effort: a failure is logged and never retried. S-31a calls the same function for the archive and delete pushes.
 - The demo delivers pushes on Android only. No APNs key is set up, so iOS registers no token, and S-27 checks iOS tap routing in the simulator with `xcrun simctl push`. Ukasha uploads the FCM V1 key to the EAS project before S-27's mobile build is tried on a phone.
@@ -2011,6 +2014,17 @@ Changed since. These lines override the entry below:
 **Rejected.** An outbox table read by the worker, which costs a table, a job and Python work to save a push lost in a crash. An unauthenticated unregister endpoint for a sign-out with no connection. Info-only Approval Alerts with no tap target.
 **Cost.** A crash between a commit and its send loses that push. A photo hidden by a flag can still light the dot. Expo and FCM see event names and requesters' names. iOS gets no pushes in the demo.
 **Reopen if.** The team gets an Apple Developer account, or a tester misses a push that mattered.
+
+### D-187: The archive and delete pushes
+**Decision.** Amends D-185, D-186 and arch:event. Ukasha ruled on this on 2026-12-02, after S-27 and S-31a had both closed.
+- `PushKind` gains `event_archived` and `event_deleted`, both on the `album_lifecycle` channel, and a tap on either opens Home.
+- `POST /events/{eventId}/archive` sends `event_archived` to every active member but the Admin who acted. `POST /events/{eventId}/delete` sends `event_deleted` to every active Guest and any Admin who did not act, and to no Photographer, because every endpoint answers a Photographer 404 once the event is deleted (D-185). Each sends only when its call set the timestamp, so a repeat or a second Admin phone's delete sends nothing.
+- The sender refuses a deleted event for every kind but `event_deleted`. The delete's push is built after `deleted_at` commits, so the event it reads is always deleted.
+- Routine calls: the titles "Event archived" and "Event deleted", each with the event's name as the body.
+**Why.** D-185 gave the push to S-27, and D-186 gave the call to S-31a. Each slice left it to the other, so both closed with no archive or delete push. The sender's deleted-event check would also have dropped the delete push without a log line once it was wired.
+**Rejected.** Sending `event_deleted` to a Photographer, whose tap would open a 404.
+**Cost.** A Photographer learns of a deletion only when the event drops off their Events list.
+**Reopen if.** A Photographer needs to know an event was deleted before their next visit.
 
 ## Open items that are not decisions yet
 
