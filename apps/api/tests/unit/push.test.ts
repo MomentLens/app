@@ -56,8 +56,15 @@ class FakePushStore implements PushStore {
     );
   }
 
-  activeMembers(eventId: string): Promise<PushRecipient[]> {
-    return Promise.resolve(eventId === EVENT ? this.members.map(strip) : []);
+  activeMembers(
+    eventId: string,
+    { photographers = true }: { photographers?: boolean } = {},
+  ): Promise<PushRecipient[]> {
+    return Promise.resolve(
+      eventId === EVENT
+        ? this.members.filter((m) => photographers || m.role !== 'photographer').map(strip)
+        : [],
+    );
   }
 
   deleteTokens(tokens: string[]): Promise<void> {
@@ -188,14 +195,55 @@ describe('album lifecycle', () => {
     expect(sentTo()).toEqual([token('guest'), token('guest-tablet'), token('photographer')].sort());
   });
 
-  it('notifyMembers sends the named kind to every active member but the actor, and skips a deleted event', async () => {
-    await notifier().notifyMembers(EVENT, ADMIN, 'album_closed');
+  it('tells every active member but the Admin that the event was archived', async () => {
+    await notifier().eventArchived(EVENT, ADMIN);
     expect(sentTo()).toEqual([token('guest'), token('photographer')].sort());
-    expect(PushData.parse(sent()[0]?.data).kind).toBe('album_closed');
+    expect(sent()[0]).toMatchObject({
+      title: 'Event archived',
+      body: 'Mehndi Night',
+      channelId: 'album_lifecycle',
+    });
+    expect(PushData.parse(sent()[0]?.data).kind).toBe('event_archived');
+  });
 
-    requests = [];
+  it('sends no archive push for a deleted event', async () => {
     store.event_ = { name: 'Mehndi Night', deleted: true };
-    await notifier().notifyMembers(EVENT, ADMIN, 'album_closed');
+    await notifier().eventArchived(EVENT, ADMIN);
+    expect(requests).toEqual([]);
+  });
+
+  // The delete's send site runs after deleted_at is set, so the event it reads is always deleted.
+  // The delete push is the one kind that check lets through (D-185).
+  it('tells every active Guest that the deleted event was deleted, and no Photographer', async () => {
+    store.event_ = { name: 'Mehndi Night', deleted: true };
+    await notifier().eventDeleted(EVENT, ADMIN);
+    expect(sent()).toEqual([
+      {
+        to: token('guest'),
+        title: 'Event deleted',
+        body: 'Mehndi Night',
+        data: { kind: 'event_deleted', eventId: EVENT, userId: GUEST },
+        channelId: 'album_lifecycle',
+        sound: 'default',
+        priority: 'high',
+      },
+    ]);
+  });
+
+  it('lets only the delete push past the deleted-event check', async () => {
+    store.event_ = { name: 'Mehndi Night', deleted: true };
+    await notifier().albumChanged(EVENT, ADMIN, false);
+    await notifier().eventArchived(EVENT, ADMIN);
+    await notifier().requestsDecided(EVENT, ADMIN, 'approved', [GUEST]);
+    expect(requests).toEqual([]);
+  });
+
+  it('sends no delete push to a Guest who switched Album Lifecycle off', async () => {
+    store.event_ = { name: 'Mehndi Night', deleted: true };
+    store.members = store.members.map((m) =>
+      m.userId === GUEST ? { ...m, notifyAlbum: false } : m,
+    );
+    await notifier().eventDeleted(EVENT, ADMIN);
     expect(requests).toEqual([]);
   });
 });

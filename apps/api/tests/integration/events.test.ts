@@ -51,6 +51,7 @@ import type {
   SettingsRecord,
   UpdateSettingsResult,
   AlbumWrite,
+  LifecycleWrite,
 } from '../../src/services/events';
 import { startApp, TEST_R2, testDeps } from '../support/app';
 import { fakeReadable } from '../support/deleted-window';
@@ -295,27 +296,29 @@ class FakeEvents implements EventStore {
   }
 
   // As the delete's two statements: set deleted_at where it is null, or answer the one set.
-  markDeleted(eventId: string): Promise<string | null> {
+  markDeleted(eventId: string): Promise<LifecycleWrite | null> {
     this.lifecycleWrites.push({ eventId, kind: 'delete' });
     if (this.failWith) return Promise.reject(this.failWith);
     const event = this.events.get(eventId);
     if (event === undefined) return Promise.resolve(null);
-    if (!event.deleted) {
+    const changed = !event.deleted;
+    if (changed) {
       event.deleted = true;
       event.windowOpen = true;
       event.deletedAt = DELETED_AT;
     }
-    return Promise.resolve(event.deletedAt);
+    return Promise.resolve(event.deletedAt === null ? null : { at: event.deletedAt, changed });
   }
 
   // As the archive's two statements, which skip a deleted event.
-  markArchived(eventId: string): Promise<string | null> {
+  markArchived(eventId: string): Promise<LifecycleWrite | null> {
     this.lifecycleWrites.push({ eventId, kind: 'archive' });
     if (this.failWith) return Promise.reject(this.failWith);
     const event = this.events.get(eventId);
     if (event === undefined || event.deleted) return Promise.resolve(null);
+    const changed = event.archivedAt === null;
     event.archivedAt ??= ARCHIVED_AT;
-    return Promise.resolve(event.archivedAt);
+    return Promise.resolve({ at: event.archivedAt, changed });
   }
 
   setCover(eventId: string, key: string): Promise<boolean> {
@@ -2600,6 +2603,7 @@ describe('POST /events/{eventId}/delete', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(DeleteEventResponse.parse(await response.json())).toEqual({ deletedAt: DELETED_AT });
     expect(store.lifecycleWrites).toEqual([{ eventId: event.id, kind: 'delete' }]);
+    expect(pushes.calls).toEqual([{ method: 'eventDeleted', eventId: event.id, actorId: A }]);
     // The Guest keeps the event, marked deleted (D-184).
     const read = await send('GET', `/events/${event.id}`, 'token-guest');
     expect(GetEventResponse.parse(await read.json()).event.deletedAt).toBe(DELETED_AT);
@@ -2612,6 +2616,8 @@ describe('POST /events/{eventId}/delete', () => {
     expect(repeat.status).toBe(200);
     expect(DeleteEventResponse.parse(await repeat.json())).toEqual({ deletedAt: DELETED_AT });
     expect(store.events.get(event.id)?.deletedAt).toBe(DELETED_AT);
+    // Only the first delete pushes.
+    expect(pushes.calls).toEqual([{ method: 'eventDeleted', eventId: event.id, actorId: A }]);
   });
 
   it('deletes an archived event, and mid-event (spec §5.6)', async () => {
@@ -2644,6 +2650,7 @@ describe('POST /events/{eventId}/delete', () => {
     await expect(errorCode(response)).resolves.toBe(code);
     expect(store.lifecycleWrites).toEqual([]);
     expect(store.events.get(event.id)?.deleted).toBe(false);
+    expect(pushes.calls).toEqual([]);
   });
 
   it.each([
@@ -2659,6 +2666,7 @@ describe('POST /events/{eventId}/delete', () => {
       const response = await send('POST', path(event.id), token);
       await expect(errorCode(response)).resolves.toBe(code);
       expect(store.lifecycleWrites).toEqual([]);
+      expect(pushes.calls).toEqual([]);
     },
   );
 
@@ -2698,9 +2706,10 @@ describe('POST /events/{eventId}/archive', () => {
     expect(ArchiveEventResponse.parse(await response.json())).toEqual({ archivedAt: ARCHIVED_AT });
     expect(store.events.get(event.id)?.albumOpen).toBe(true);
     expect(store.lifecycleWrites).toEqual([{ eventId: event.id, kind: 'archive' }]);
+    expect(pushes.calls).toEqual([{ method: 'eventArchived', eventId: event.id, actorId: A }]);
   });
 
-  it('answers a repeat with the time already set', async () => {
+  it('answers a repeat with the time already set, and sends no push', async () => {
     const event = store.seed(
       { [A]: ['admin', 'active'] },
       { archivedAt: '2026-12-11T00:00:00.000Z' },
@@ -2710,6 +2719,7 @@ describe('POST /events/{eventId}/archive', () => {
     expect(ArchiveEventResponse.parse(await response.json())).toEqual({
       archivedAt: '2026-12-11T00:00:00.000Z',
     });
+    expect(pushes.calls).toEqual([]);
   });
 
   it.each([
@@ -2730,6 +2740,7 @@ describe('POST /events/{eventId}/archive', () => {
     await expect(errorCode(response)).resolves.toBe(code);
     expect(store.lifecycleWrites).toEqual([]);
     expect(store.events.get(event.id)?.archivedAt).toBeNull();
+    expect(pushes.calls).toEqual([]);
   });
 
   it('answers 404 not_found for a deleted event, from day 15 and for an unknown one', async () => {

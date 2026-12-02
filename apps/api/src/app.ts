@@ -191,8 +191,8 @@ export function createApp(deps: AppDeps): Express {
       markViewed: markEventViewedController(deps.events),
       cancelJoinRequest: cancelJoinRequestController(deps.invites),
       activateDoNotPublish: activateDoNotPublishController(deps.events),
-      delete: deleteEventController(deps.events),
-      archive: archiveEventController(deps.events),
+      delete: deleteEventController(deps.events, deps.notifier),
+      archive: archiveEventController(deps.events, deps.notifier),
     }),
   );
   app.use(

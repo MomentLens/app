@@ -73,10 +73,12 @@ export type PushChannel = z.infer<typeof PushChannel>;
  * | `join_requested` | approval_alerts | the event's Admin | Manage, Pending Approvals |
  * | `request_approved` | approval_alerts | the approved person | the event's landing tab |
  * | `request_rejected` | approval_alerts | the rejected person | Events |
- * | `album_opened`, `album_closed` | album_lifecycle | every active member but the Admin who acted | Home, or My Media for a Photographer |
+ * | `album_opened`, `album_closed`, `event_archived` | album_lifecycle | every active member but the Admin who acted | Home, or My Media for a Photographer |
+ * | `event_deleted` | album_lifecycle | every active Guest, and an Admin who did not act | Home |
  *
  * A switch to auto approval sends `request_approved` to each person it admitted. Blocking a
- * pending request sends nothing (D-186). S-31a adds the archive and delete kinds.
+ * pending request sends nothing (D-186). A Photographer gets no `event_deleted`, because every
+ * endpoint answers a Photographer 404 once the event is deleted (D-185).
  */
 export const PushKind = z.enum([
   'join_requested',
@@ -84,6 +86,8 @@ export const PushKind = z.enum([
   'request_rejected',
   'album_opened',
   'album_closed',
+  'event_archived',
+  'event_deleted',
 ]);
 export type PushKind = z.infer<typeof PushKind>;
 

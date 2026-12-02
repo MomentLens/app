@@ -32,7 +32,7 @@ export interface PushEvent {
 }
 
 // Every read and write the sender makes. It decides nothing: the notifier below drops the actor,
-// a switched-off channel and a deleted event.
+// a switched-off channel and a deleted event, the delete's own push excepted.
 export interface PushStore {
   // Null when no event has this id. A soft-deleted event comes back with deleted set.
   event(eventId: string): Promise<PushEvent | null>;
@@ -44,8 +44,8 @@ export interface PushStore {
   recipients(userIds: string[]): Promise<PushRecipient[]>;
   // Every token held by the event's active Admin.
   admins(eventId: string): Promise<PushRecipient[]>;
-  // Every token held by the event's active members, every role.
-  activeMembers(eventId: string): Promise<PushRecipient[]>;
+  // Every token held by the event's active members, every role unless photographers is false.
+  activeMembers(eventId: string, options?: { photographers?: boolean }): Promise<PushRecipient[]>;
   deleteTokens(tokens: string[]): Promise<void>;
 }
 
@@ -109,14 +109,15 @@ export function createPushStore(sql: Sql): PushStore {
       );
     },
 
-    async activeMembers(eventId) {
+    async activeMembers(eventId, { photographers = true } = {}) {
       return Recipients.parse(
         await sql`
           select t.user_id, t.expo_push_token, p.notify_approval, p.notify_album
           from public.membership m
           join public.push_token t on t.user_id = m.user_id
           join public.profile p on p.user_id = m.user_id
-          where m.event_id = ${eventId} and m.status = 'active'`,
+          where m.event_id = ${eventId} and m.status = 'active'
+            and (${photographers}::boolean or m.role <> 'photographer')`,
       );
     },
 
@@ -135,6 +136,8 @@ const CHANNEL: Record<PushKind, PushChannel> = {
   request_rejected: 'approval_alerts',
   album_opened: 'album_lifecycle',
   album_closed: 'album_lifecycle',
+  event_archived: 'album_lifecycle',
+  event_deleted: 'album_lifecycle',
 };
 
 // What the notification shows. It names the event, and the Admin's alert also names the
@@ -154,6 +157,10 @@ function copy(kind: PushKind, eventName: string, requester: string | null) {
       return { title: 'Album open', body: eventName };
     case 'album_closed':
       return { title: 'Album closed', body: eventName };
+    case 'event_archived':
+      return { title: 'Event archived', body: eventName };
+    case 'event_deleted':
+      return { title: 'Event deleted', body: eventName };
   }
 }
 
@@ -171,10 +178,11 @@ export interface Notifier {
   ): Promise<void>;
   // The Admin changed album_open. Only a write that changed it calls this.
   albumChanged(eventId: string, actorId: string, open: boolean): Promise<void>;
-  // A push to every active member but the actor. S-31a calls this for the archive and delete
-  // kinds it adds to PushKind. A deleted event sends nothing, so the delete push needs S-31a to
-  // let its own kind past that check.
-  notifyMembers(eventId: string, actorId: string, kind: PushKind): Promise<void>;
+  // The Admin archived the event. Only a write that set archived_at calls this.
+  eventArchived(eventId: string, actorId: string): Promise<void>;
+  // The Admin deleted the event. Only a write that set deleted_at calls this. A Photographer gets
+  // nothing, because every endpoint answers a Photographer 404 once the event is deleted (D-185).
+  eventDeleted(eventId: string, actorId: string): Promise<void>;
 }
 
 export interface NotifierDeps {
@@ -238,7 +246,9 @@ export function createNotifier({ store, logger, fetch: send = fetch }: NotifierD
   }
 
   // The one place every push is built: the actor dropped, the channel's switch read per account,
-  // a deleted event refused, and each message carrying its own recipient's id.
+  // a deleted event refused, and each message carrying its own recipient's id. event_deleted is the
+  // one kind a deleted event sends: its send site runs after the delete commits, so the event it
+  // reads is always deleted.
   async function push(
     eventId: string,
     actorId: string | null,
@@ -248,7 +258,7 @@ export function createNotifier({ store, logger, fetch: send = fetch }: NotifierD
   ): Promise<void> {
     try {
       const event = await store.event(eventId);
-      if (event === null || event.deleted) return;
+      if (event === null || (event.deleted && kind !== 'event_deleted')) return;
       const channel = CHANNEL[kind];
       const recipients = (await load()).filter(
         (r) =>
@@ -296,8 +306,14 @@ export function createNotifier({ store, logger, fetch: send = fetch }: NotifierD
       );
     },
 
-    async notifyMembers(eventId, actorId, kind) {
-      await push(eventId, actorId, kind, () => store.activeMembers(eventId));
+    async eventArchived(eventId, actorId) {
+      await push(eventId, actorId, 'event_archived', () => store.activeMembers(eventId));
+    },
+
+    async eventDeleted(eventId, actorId) {
+      await push(eventId, actorId, 'event_deleted', () =>
+        store.activeMembers(eventId, { photographers: false }),
+      );
     },
   };
 }
@@ -317,5 +333,6 @@ export const silentNotifier: Notifier = {
   joinRequested: () => Promise.resolve(),
   requestsDecided: () => Promise.resolve(),
   albumChanged: () => Promise.resolve(),
-  notifyMembers: () => Promise.resolve(),
+  eventArchived: () => Promise.resolve(),
+  eventDeleted: () => Promise.resolve(),
 };

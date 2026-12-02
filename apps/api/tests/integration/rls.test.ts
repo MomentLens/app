@@ -925,18 +925,27 @@ if (project === null) {
       };
       await admin.from('event').update({ album_open: true }).eq('id', event.id);
 
-      const archivedAt = await store.markArchived(event.id);
-      expect(archivedAt).not.toBeNull();
+      const archived = await store.markArchived(event.id);
+      expect(archived?.changed).toBe(true);
+      const archivedAt = archived?.at;
       expect(new Date(String(await column('archived_at'))).toISOString()).toBe(archivedAt);
       // Archive leaves the album as it is (D-122).
       await expect(column('album_open')).resolves.toBe(true);
-      await expect(store.markArchived(event.id)).resolves.toBe(archivedAt);
+      // A repeat answers the same time and says it wrote nothing, so it sends no second push.
+      await expect(store.markArchived(event.id)).resolves.toEqual({
+        at: archivedAt,
+        changed: false,
+      });
 
       // An archived event can be deleted, and the archive time stays.
-      const deletedAt = await store.markDeleted(event.id);
-      expect(deletedAt).not.toBeNull();
+      const deleted = await store.markDeleted(event.id);
+      expect(deleted?.changed).toBe(true);
+      const deletedAt = deleted?.at;
       expect(new Date(String(await column('deleted_at'))).toISOString()).toBe(deletedAt);
-      await expect(store.markDeleted(event.id)).resolves.toBe(deletedAt);
+      await expect(store.markDeleted(event.id)).resolves.toEqual({
+        at: deletedAt,
+        changed: false,
+      });
       expect(new Date(String(await column('archived_at'))).toISOString()).toBe(archivedAt);
 
       // A deleted event takes no archive, inside the window too.
@@ -958,8 +967,10 @@ if (project === null) {
         store.markDeleted(event.id),
         store.markDeleted(event.id),
       ]);
-      expect(first).not.toBeNull();
-      expect(second).toBe(first);
+      // One write set it; the other found it set. Only one of them sends the push.
+      expect(first?.at).toBeDefined();
+      expect(second?.at).toBe(first?.at);
+      expect([first?.changed, second?.changed].sort()).toEqual([false, true]);
     });
 
     it('keeps a deleted event from a member who is not active, inside the window too', async () => {
@@ -8209,8 +8220,10 @@ if (project === null) {
         // PushStore queries read tokens, toggles, event, full_name and invite event_id accurately.
         const adminToken = `ExponentPushToken[${randomUUID()}]`;
         const guestToken = `ExpoPushToken[${randomUUID()}]`;
+        const photographerToken = `ExpoPushToken[${randomUUID()}]`;
         await registerPushToken(tokens, a.id, { token: adminToken });
         await registerPushToken(tokens, g.id, { token: guestToken });
+        await registerPushToken(tokens, p.id, { token: photographerToken });
         await admin.from('profile').update({ notify_album: false }).eq('user_id', g.id);
 
         const liveInvite = await admin
@@ -8235,9 +8248,14 @@ if (project === null) {
           { userId: g.id, token: guestToken, notifyApproval: true, notifyAlbum: false },
         ]);
         const activeUserIds = (await pushStore.activeMembers(event.id)).map((r) => r.userId).sort();
-        expect(activeUserIds).toEqual([a.id, g.id].sort());
-        await pushStore.deleteTokens([adminToken, guestToken]);
-        await expect(pushStore.recipients([a.id, g.id])).resolves.toEqual([]);
+        expect(activeUserIds).toEqual([a.id, g.id, p.id].sort());
+        // The delete push's recipients: no Photographer (D-185).
+        const withoutPhotographers = await pushStore.activeMembers(event.id, {
+          photographers: false,
+        });
+        expect(withoutPhotographers.map((r) => r.userId).sort()).toEqual([a.id, g.id].sort());
+        await pushStore.deleteTokens([adminToken, guestToken, photographerToken]);
+        await expect(pushStore.recipients([a.id, g.id, p.id])).resolves.toEqual([]);
       });
     });
 
