@@ -257,14 +257,14 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 
 # Phase 7: baseline
 
-Both tracks wait on this phase. It runs from 2026-12-04 to about 16 December 2026 (tentative). Phases 7 to 15 follow D-188 (priority, tracks, gates, the metric set and the rules that changed), D-189 (testing and devices) and D-190 (the stable stack). Every slice is owned by U until Ukasha reassigns one. S-26, the threshold calibration, also runs in this phase: arch §6 lets no demo run on provisional thresholds, so S-35's dataset waits for it, and B and C each owe it 10 photos.
+Both tracks wait on this phase. It runs from 2026-12-04 to about 16 December 2026 (tentative). Phases 7 to 15 follow D-188 (priority, tracks, gates, the metric set and the rules that changed), D-189 (testing and devices) and D-190 (the stable stack). Ukasha set the owners below on 2026-12-05 and can move any slice. B and C work on Windows, so a step that needs the iOS simulator goes to Ukasha, whoever owns the slice. S-26, the threshold calibration, also runs in this phase: arch §6 lets no demo run on provisional thresholds, so S-35's dataset waits for it, and B and C each owe it 10 photos.
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-32 | **Metric harness and the v1 baseline**: scripts that measure D-188's metric set on the Redmi Note 10 Pro, the Pixel 7 Pro and the iOS simulator, results as JSON in `bench/results/` with the commit and device, a script that draws the tables and charts, the cheap metrics in CI, and the first run on `main`, tagged v1 | D-188, D-190, HB §16, HB §11.5 | U | |
-| S-32a | **Workflow for slices one developer owns**: one PR per slice with a commit per stage in the slice skill (both copies), hb §12 and `AGENTS.md`; the CI job running the RLS and worker SQL suites against a throwaway Postgres on the runner; and a committed Claude Code hook that asks before the four shared-infrastructure commands | D-195, D-167, D-116, HB §12 | U | |
-| S-33 | **Test app id, `testID`s and screen capture**: a separate app id for device runs, so none touches the real install on the Pixel, `testID`s on every screen's controls, one Maestro smoke flow through sign-in, join, capture and the album, a development-only showcase that opens each screen in a fixed state (empty, loaded, Do Not Publish on, error, light and dark), and a capture script that saves screenshots, frame times and tap-target sizes from the Pixel and the iOS simulator, so an agent sees what it built | D-189, HB §11.2, HB §13.1 | U | |
-| S-34 | **Expo SDK upgrade** to the newest SDK that has been out for two weeks, if one is newer than 57, with every library it moves, a native rebuild on every machine, and the metric set run before and after | D-188, HB §10, HB §18.4 | U | S-32, S-33 |
+| S-32 | **Metric harness and the v1 baseline**: scripts that measure D-188's metric set on the Redmi Note 10 Pro, the Pixel 7 Pro and the iOS simulator, results as JSON in `bench/results/` with the commit and device, a script that draws the tables and charts, the cheap metrics in CI, and the first run on `main`, tagged v1 | D-188, D-190, HB §16, HB §11.5 | C | |
+| S-32a | **Workflow for slices one developer owns**: one PR per slice with a commit per stage in the slice skill (both copies), hb §12 and `AGENTS.md`; the CI job running the RLS and worker SQL suites against a throwaway Postgres on the runner; and a committed Claude Code hook that asks before the four shared-infrastructure commands | D-195, D-167, D-116, HB §12 | C | |
+| S-33 | **Test app id, `testID`s and screen capture**: a separate app id for device runs, so none touches the real install on the Pixel, `testID`s on every screen's controls, one Maestro smoke flow through sign-in, join, capture and the album, a development-only showcase that opens each screen in a fixed state (empty, loaded, Do Not Publish on, error, light and dark), and a capture script that saves screenshots, frame times and tap-target sizes from the Pixel and the iOS simulator, so an agent sees what it built | D-189, HB §11.2, HB §13.1 | C | |
+| S-34 | **Expo SDK upgrade** to the newest SDK that has been out for two weeks, if one is newer than 57, with every library it moves, a native rebuild on every machine, and the metric set run before and after | D-188, HB §10, HB §18.4 | C | S-32, S-33 |
 | S-35 | **Stable stack and the switch**: a free-disk check first, release folders for the API and worker capped at two with shared pnpm and uv stores, `scripts/stage.sh stable` and `scripts/stage.sh dev` in under 3 minutes each way, the stable stack's own volumes and bucket on `stable.momentlens.me` with `api.momentlens.me` answering 503 meanwhile, an encrypted backup of the database and the stack's `.env` to R2 at every switch, the stable app as a release build with its own app id, a first demo dataset, and the v1 stable release | D-190, D-76, D-78, HB §13.3, HB §13.4, arch §7, §9 | U | S-34, S-26 |
 
 **S-35 runs commands on the shared server**, and each one needs Ukasha's yes at the time (hb §13.4). So does removing the 151 `loadtest-NNN@momentlens.test` accounts and the load-test event the November audit left on the server, if they are still there.
@@ -279,10 +279,10 @@ From about 16 December to 29 December 2026 (tentative). Ukasha runs the manual p
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-36 | **Platform guideline research**: read the current iOS 27 Human Interface Guidelines and the Android 17 Material pages at their source, and write the rules the redesign follows into a new numbered part of hb §15, each with its source link | D-191, HB §15, HB §16.5 | U | S-35 |
-| S-37 | **Test checklists**: one per device (Pixel, Redmi, iOS simulator), built from spec §5's error paths, every slice's definition of done and the common edge cases, with the privacy checks marked for a recording | §5, D-189, HB §11.2 | U | S-33 |
+| S-36 | **Platform guideline research**: read the current iOS 27 Human Interface Guidelines and the Android 17 Material pages at their source, and write the rules the redesign follows into a new numbered part of hb §15, each with its source link | D-191, HB §15, HB §16.5 | B | S-35 |
+| S-37 | **Test checklists**: one per device (Pixel, Redmi, iOS simulator), built from spec §5's error paths, every slice's definition of done and the common edge cases, with the privacy checks marked for a recording | §5, D-189, HB §11.2 | B | S-33 |
 | S-38 | **Manual test pass 1**: Ukasha runs the checklists on stable v1 and on dev, agents drive a device for some checks, and the results go to `tests/passes/` with the recordings. Each failure becomes an issue | D-189, §5 | U | S-37, S-35 |
-| S-39 | **Delta audit**: about 17 threads in `.slices/audit/`: re-check every open November finding against today's code (6), audit the Phase 5 and 6 code (6), and audit every screen against S-36's rules (5), then one synthesis | D-188, HB §18.8, §5 | U | S-36, S-38 |
+| S-39 | **Delta audit**: about 17 threads in `.slices/audit/`: re-check every open November finding against today's code (6), audit the Phase 5 and 6 code (6), and audit every screen against S-36's rules (5), then one synthesis | D-188, HB §18.8, §5 | C | S-36, S-38 |
 
 ---
 
@@ -293,31 +293,31 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-40 | **Privacy and correctness fixes**: every finding that could publish an unblurred face, show a file to the wrong person or lose a photo, each with a negative test that failed before the fix, the crowd-detection miss among them (at 640 the detector found 326 of 474 faces on 17 wedding photos and 0 of 27 in a wide shot, and 640 plus 1600 found 472) | §4.11.4, §4.13, §5.4, §5.5, D-57, D-73 | U | S-38, S-39 |
-| S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate cuts stable v1.1 | §5, D-188 | U | S-40 |
+| S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate cuts stable v1.1 | §5, D-188 | C | S-40 |
 
 ---
 
 # Phase 10: frontend (mobile track)
 
-The mobile track, from about 16 January to mid-March 2027 (tentative), with the fall finals (25 January to 7 February) and Eid (8 to 14 March) inside it. D-191 holds the direction, the component set, the motion tools, the launch, the onboarding and what "responds within 200 ms" means. Every redesigned screen leaves an empty slot where video will go, and each is recorded on the iOS 27 simulator as well as checked on the Pixel. When this track and the server track compete for Ukasha's time, this one wins (D-188). S-55 and S-57 come first, and every screen slice meets the 200 ms rule when it lands: cached data, a skeleton or an optimistic row first, never a spinner, where the November audit counted 39.
+The mobile track, from about 16 January to mid-March 2027 (tentative), with the fall finals (25 January to 7 February) and Eid (8 to 14 March) inside it. D-191 holds the direction, the component set, the motion tools, the launch, the onboarding and what "responds within 200 ms" means. Every redesigned screen leaves an empty slot where video will go, and each is recorded on the iOS 27 simulator as well as checked on the Pixel. When this track and the server track compete for one person's time, this one wins (D-188). S-55 and S-57 come first, and every screen slice meets the 200 ms rule when it lands: cached data, a skeleton or an optimistic row first, never a spinner, where the November audit counted 39.
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-42 | **Direction pass**: three direction boards drawn from the current releases of Family, Partiful, Luma, Apple Photos on iOS 27 and Airbnb, with the newest candidates in `.slices/designs/redesign` as input (git ignores `.slices/`, so they exist only in Ukasha's own clone) and the gold accent kept, covering colour, type, layout and motion. Ukasha picks one | D-191, HB §15 | U | S-41 |
-| S-43 | **Tokens and theme** from the picked direction: colour, type, spacing, radii, elevation and spring presets for light and dark, and the fix for Tailwind sizes that render 12.5% small on Android | D-191, D-124, HB §15 | U | S-42 |
-| S-44 | **Motion and asset toolchain**: Rive and Skia added, the Blender render script with its one lighting setup, the credits file for downloaded assets, the Rive Markup scripts moved from `.slices/designs/splash/tools` into the repo, and a check that their files export without Rive's watermark on a free account | D-191, D-168 | U | S-43 |
-| S-45 | **Custom component set**: menus, popovers, sheets, dialogs, toasts and the tab bar, each growing out of its trigger, glass on iOS and a blur with a tint on Android, each platform's own gestures, TalkBack and VoiceOver support, replacing every stock popup the OS does not own | D-191, D-124, §2.5.1, HB §16.5 | U | S-44 |
-| S-46 | **Transitions and touch feedback**: screens that open from the element that was tapped and close back into it, icon morphs, and a press state or haptic within one frame on every control | D-191, HB §16, HB §16.5 | U | S-45 |
-| S-47 | **Launch**: the shutter flash on the current icon, drawn in Skia, under 1.2 s, with the reduce-motion version, replacing the Iris | D-191, D-168 | U | S-44 |
-| S-48 | **Empty states and small moments**: every empty state animated, the squiggly arrow to Create on an empty Events screen among them, the paper plane on Forgot Password, success moments, and 3D renders where the direction uses them | D-191, §2.5, §4.1 | U | S-45, S-46 |
-| S-49 | **First-run onboarding**: at most 3 screens, ending on Create or Join | D-191, §4.1, §2.5 | U | S-48 |
+| S-42 | **Direction pass**: three direction boards drawn from the current releases of Family, Partiful, Luma, Apple Photos on iOS 27 and Airbnb, with the newest candidates in `.slices/designs/redesign` as input (git ignores `.slices/`, so they exist only in Ukasha's own clone) and the gold accent kept, covering colour, type, layout and motion. Ukasha picks one | D-191, HB §15 | B | S-41 |
+| S-43 | **Tokens and theme** from the picked direction: colour, type, spacing, radii, elevation and spring presets for light and dark, and the fix for Tailwind sizes that render 12.5% small on Android | D-191, D-124, HB §15 | C | S-42 |
+| S-44 | **Motion and asset toolchain**: Rive and Skia added, the Blender render script with its one lighting setup, the credits file for downloaded assets, the Rive Markup scripts moved from `.slices/designs/splash/tools` into the repo, and a check that their files export without Rive's watermark on a free account | D-191, D-168 | B | S-43 |
+| S-45 | **Custom component set**: menus, popovers, sheets, dialogs, toasts and the tab bar, each growing out of its trigger, glass on iOS and a blur with a tint on Android, each platform's own gestures, TalkBack and VoiceOver support, replacing every stock popup the OS does not own | D-191, D-124, §2.5.1, HB §16.5 | C | S-44 |
+| S-46 | **Transitions and touch feedback**: screens that open from the element that was tapped and close back into it, icon morphs, and a press state or haptic within one frame on every control | D-191, HB §16, HB §16.5 | C | S-45 |
+| S-47 | **Launch**: the shutter flash on the current icon, drawn in Skia, under 1.2 s, with the reduce-motion version, replacing the Iris | D-191, D-168 | B | S-44 |
+| S-48 | **Empty states and small moments**: every empty state animated, the squiggly arrow to Create on an empty Events screen among them, the paper plane on Forgot Password, success moments, and 3D renders where the direction uses them | D-191, §2.5, §4.1 | B | S-45, S-46 |
+| S-49 | **First-run onboarding**: at most 3 screens, ending on Create or Join | D-191, §4.1, §2.5 | B | S-48 |
 | S-55 | **Thumbhash placeholders**: a thumbhash for every served file and thumbnail, computed by the worker from the file it stands in for (by `face_process` for a photo with nothing to blur, for which no file is written), returned by the image-serving endpoint with each URL, and drawn until the image loads | §4.13, D-191, D-57, arch:media, arch §5 | U | S-41 |
 | S-57 | **Change feed and the refetch storm**: a change number per event and `GET /events/{id}/changes?since=` on Express, under the album's viewer rules with a Photographer seeing only their own uploads, Realtime only waking the app, and the app patching its cache from the feed instead of refetching, so one published photo stops causing 245 album requests | §4.9, §4.10, HB §16, D-192 | U | S-41 |
-| S-50 | **Home redesign**: the event's Home and album grid, the sub-event chips, the filter sheet, the single photo view and their subscreens, with the video slots | §2.5.2, §2.5.6, §4.9, §4.13, D-191 | U | S-45, S-46, S-55, S-57 |
-| S-51 | **Schedule redesign** with its subscreens | §2.5.5, §4.6, D-191 | U | S-45, S-46, S-55, S-57 |
-| S-52 | **My Media redesign**: the sections, the queue banner, the viewer and their subscreens, with the video slots | §2.5.3, §4.12, D-191 | U | S-45, S-46, S-55, S-57 |
-| S-53 | **Manage redesign**: the hub and every screen under it, the Review Queue and Venue QR included | §2.5.7, §4.11.4.4, D-191 | U | S-45, S-46, S-55, S-57 |
-| S-54 | **The other screens S-39 listed**: Events, sign-in, the Viewfinder, Account Settings, Event Preferences and any other screen that misses S-36's rules | §2.5.1, §2.5.4, §2.5.9, §2.5.11, §4.7, D-191 | U | S-45, S-46, S-55, S-57 |
+| S-50 | **Home redesign**: the event's Home and album grid, the sub-event chips, the filter sheet, the single photo view and their subscreens, with the video slots | §2.5.2, §2.5.6, §4.9, §4.13, D-191 | C | S-45, S-46, S-55, S-57 |
+| S-51 | **Schedule redesign** with its subscreens | §2.5.5, §4.6, D-191 | B | S-45, S-46, S-55, S-57 |
+| S-52 | **My Media redesign**: the sections, the queue banner, the viewer and their subscreens, with the video slots | §2.5.3, §4.12, D-191 | C | S-45, S-46, S-55, S-57 |
+| S-53 | **Manage redesign**: the hub and every screen under it, the Review Queue and Venue QR included | §2.5.7, §4.11.4.4, D-191 | C | S-45, S-46, S-55, S-57 |
+| S-54 | **The other screens S-39 listed**: Events, sign-in, the Viewfinder, Account Settings, Event Preferences and any other screen that misses S-36's rules | §2.5.1, §2.5.4, §2.5.9, §2.5.11, §4.7, D-191 | C | S-45, S-46, S-55, S-57 |
 
 **S-44's two libraries are approved by name in D-191.** Any other library a Phase 10 slice wants needs its own yes (D-188).
 
@@ -336,7 +336,7 @@ From mid-March to about 1 April 2027 (tentative). The gate is D-191's 200 ms rul
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-58 | **Cold start, lists, images and uploads**: cold start to the first usable screen, FlashList and image-cache tuning, prefetching the next screen's data, and uploads in parallel, so a 5-shot burst stops taking 15.1 s to reach the album | HB §16, §4.13, §4.8 | U | S-50, S-51, S-52, S-53, S-54 |
-| S-59 | **The 200 ms gate**: the metric set on all three devices, every regression over 10% fixed or explained, and stable v2 | D-188, D-191 | U | S-55, S-57, S-58 |
+| S-59 | **The 200 ms gate**: the metric set on all three devices, every regression over 10% fixed or explained, and stable v2 | D-188, D-191 | C | S-55, S-57, S-58 |
 
 **S-58 changes the upload queue's state machine**, a human-read surface (D-68).
 
@@ -349,8 +349,8 @@ The server track, in a parallel session from about 16 January 2027 (tentative). 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-60 | **Data-layer fixes**: the worker's R2 requests from the VM (0.3 to 1.7 s each in November), its 0.54 photos a second under load, and the slowest queries S-32 measures | arch §3, arch §5, D-192, HB §16 | U | S-41 |
-| S-61 | **Benchmark rig**: a script that rents and tears down the 8-core API server, the Postgres machine and 2 to 4 load generators, the k6 scenarios for the five endpoints and for D-192's 25,000-user mix, and a spend log against the cap | D-192, D-194 | U | S-32 |
-| S-62 | **A/B benchmark**: D-192's steps in order, one change at a time: Express on Node against Express on Bun, then Express, Hono and Elysia on each runtime, then the drivers on the winning pair, with each step's numbers in `bench/results/` and the report | D-192 | U | S-61 |
+| S-61 | **Benchmark rig**: a script that rents and tears down the 8-core API server, the Postgres machine and 2 to 4 load generators, the k6 scenarios for the five endpoints and for D-192's 25,000-user mix, and a spend log against the cap | D-192, D-194 | C | S-32 |
+| S-62 | **A/B benchmark**: D-192's steps in order, one change at a time: Express on Node against Express on Bun, then Express, Hono and Elysia on each runtime, then the drivers on the winning pair, with each step's numbers in `bench/results/` and the report | D-192 | C | S-61 |
 | S-65 | **The rewrite**: the whole API on the winning stack, keeping the `startApp(deps)` the API tests start it through, with the service layer carried across, and Bun in `provision.sh`, `deploy.sh`, `verify.mjs`, `doctor.mjs` and CI | D-192, D-164, D-73, arch §1, HB §13 | U | S-62 |
 | S-66 | **Live sockets**: WebSocket pub/sub with an album topic per event and an own-uploads topic per Photographer, the membership and role check on subscribe, the socket closed on removal, block, role change and event deletion, LISTEN/NOTIFY carrying ids and change numbers only, the app woken to S-57's feed and catching up from its last number after a reconnect, and A/B step 4 against Supabase Realtime | D-192, D-73, §4.9, §4.10, arch §1 | U | S-65, S-57 |
 | S-67 | **Parity gate and cutover**: the 40 API test files, the RLS suite and the negative tests against the new server, a week of dev GET requests replayed against both servers by a script that ignores signatures and timestamps, with no other difference in responses, the switch, and the migration that drops the two SELECT policies with the Realtime container | D-192, D-73, arch §1, HB §13.4 | U | S-66 |
@@ -369,11 +369,11 @@ From about 1 April 2027 (tentative), with the Phase III document week (8 to 15 A
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-68 | **Video spike**: Modal's L4 and Colab through `colab --auth=adc`, each timed end to end (cold start, a warm run, a burst of 5 clips) to pick the cloud GPU, whether Colab's login holds on a headless server, HEVC encode times on the GPU and with `libx265` on the VM, detection on every frame and tracking on a 60 s clip, SAM 2's speed, and whether a 60 s clip uploads in one PUT over a venue's network, with results in `bench/results/` | D-193, D-194 | U | S-32 |
-| S-69 | **Video in the spec**: amendments to the sections that say the app has no video, plus the limits, the error paths and a demo beat | §1, §4.7, §4.8, §4.13, §5.4, §6.2, §9, D-193 | U | S-68 |
+| S-68 | **Video spike**: Modal's L4 and Colab through `colab --auth=adc`, each timed end to end (cold start, a warm run, a burst of 5 clips) to pick the cloud GPU, whether Colab's login holds on a headless server, HEVC encode times on the GPU and with `libx265` on the VM, detection on every frame and tracking on a 60 s clip, SAM 2's speed, and whether a 60 s clip uploads in one PUT over a venue's network, with results in `bench/results/` | D-193, D-194 | C | S-32 |
+| S-69 | **Video in the spec**: amendments to the sections that say the app has no video, plus the limits, the error paths and a demo beat | §1, §4.7, §4.8, §4.13, §5.4, §6.2, §9, D-193 | C | S-68 |
 | S-70 | **Video schema and upload**: the media row's kind, duration and codec, pre-flight's video limits and size cap, one presigned PUT straight to R2 (multipart only if S-68 finds that failing), the hash over the exact bytes, and the client poster thumbnail | D-193, §4.8, arch:media, arch §3, arch §4 | U | S-69, S-67 |
-| S-71 | **Video in the Viewfinder**: a Photo and Video switch, recording within 60 s, 1080p and 30 fps, and Local Only for video | D-193, §4.7, §2.5.4 | U | S-70, S-54 |
-| S-72 | **Gallery video**: "+ Add Media" accepts a clip within the limits and rejects one outside them with a message naming the limit | D-193, §4.12, §2.5.3 | U | S-70, S-52 |
+| S-71 | **Video in the Viewfinder**: a Photo and Video switch, recording within 60 s, 1080p and 30 fps, and Local Only for video | D-193, §4.7, §2.5.4 | C | S-70, S-54 |
+| S-72 | **Gallery video**: "+ Add Media" accepts a clip within the limits and rejects one outside them with a message naming the limit | D-193, §4.12, §2.5.3 | B | S-70, S-52 |
 | S-77 | **Leases and parallel workers**: workers in parallel on the server with jobs on one media row in queue order, a running job extending its own hidden time, no unhiding at startup, a key per attempt, a version change sent again as a fresh message, tries counted only on failure and handovers under their own limit, video on its own loop, and a heartbeat per worker saying whether it has a GPU, with a test that two workers never process one file | D-194, D-123, D-103, arch §3, arch §5 | U | S-60 |
 | S-73 | **Worker video pipeline**: decoding, detection on every frame on the GPU and on every Kth frame and every scene cut on the CPU, each new face followed backward to where it entered, split tracks joined, one match per track, every track's box on every frame stored with its embedding, N+1 HEVC encodes tagged `hvc1` with HDR converted to SDR and the metadata stripped from every clip, and blurred posters, on the GPU and on the CPU | D-193, §4.11.2, §4.11.4, arch §5 | U | S-70, S-68, S-77 |
 | S-74 | **Blur regions on video**: a box drawn on one frame, tracked through the clip, drawn again where it slips, its box on every frame stored, and the stored boxes applied on every regeneration | D-193, D-83, §4.11.4.4, arch:manual_blur_region | U | S-73 |
@@ -400,10 +400,10 @@ From the end of April to the 16 May freeze (tentative). D-194 holds the rules. R
 |---|---|---|---|---|
 | S-78 | **Remote tasks**: the task a remote machine computes (presigned R2 URLs, references and regions in; tracks and thumbhashes out, with anything large written to R2), the HTTPS task endpoint with a token per machine, rate limits, a 2 s heartbeat and a 6 s lease, and the server's worker holding a job while its task is out | D-194, arch §5, arch §7, HB §13.3 | U | S-77 |
 | S-79 | **Job routing**: the 5 s heartbeat wait for video, starting the cloud GPU S-68 picked, the CPU takeover after 5 minutes, the schedule start for live sub-events, the photo spillover at 10 s and the backlog start at 30 s | D-194, §4.6, arch §5 | U | S-78 |
-| S-80 | **Cloud GPU worker**: the container image or install script for the provider S-68 picked, holding no database or R2 credentials, sending heartbeats, and stopping after 10 idle minutes | D-194, D-193 | U | S-79, S-68 |
-| S-81 | **The demo laptop as a worker**: taking tasks from S-78's endpoint, and a lid close that hands its task back within 6 s and leaves the server running | D-194 | U | S-79 |
-| S-81a | **Projector view**: a read-only page for the defense room, behind a token: queue depth, each worker and remote machine with its GPU flag, the time per stage from upload to live update, and live connections | D-194, §9 | U | S-79 |
-| S-82 | **The 25,000-user load test**: D-192's mix on rented servers with Colab workers paid from Colab's units, 50,000 as the stretch, S-79's thresholds tuned from it, and the charts | D-192, D-194 | U | S-61, S-67, S-80, S-81, S-81a |
+| S-80 | **Cloud GPU worker**: the container image or install script for the provider S-68 picked, holding no database or R2 credentials, sending heartbeats, and stopping after 10 idle minutes | D-194, D-193 | C | S-79, S-68 |
+| S-81 | **The demo laptop as a worker**: taking tasks from S-78's endpoint, and a lid close that hands its task back within 6 s and leaves the server running | D-194 | C | S-79 |
+| S-81a | **Projector view**: a read-only page for the defense room, behind a token: queue depth, each worker and remote machine with its GPU flag, the time per stage from upload to live update, and live connections | D-194, §9 | B | S-79 |
+| S-82 | **The 25,000-user load test**: D-192's mix on rented servers with Colab workers paid from Colab's units, 50,000 as the stretch, S-79's thresholds tuned from it, and the charts | D-192, D-194 | C | S-61, S-67, S-80, S-81, S-81a |
 
 ---
 
@@ -413,9 +413,9 @@ This is the buffer hb §14.7 describes, which older entries call Phase 7. The fr
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-83 | **Audit 2**: S-39's run over everything since v1 | D-188, HB §18.8 | U | S-59, S-82 |
+| S-83 | **Audit 2**: S-39's run over everything since v1 | D-188, HB §18.8 | C | S-59, S-82 |
 | S-84 | **Final fixes and test pass 2**: S-83's findings, then every checklist run again on all three devices, then the freeze and the last stable release | D-189, §5 | U | S-83 |
-| S-85 | **Demo dataset and rehearsal**: the dataset loaded through the real upload path with video in it, the amended script rehearsed, the standby rehearsal, judge devices a week ahead, the offline recording, and the checklist for installing on the borrowed iPhone | §9, D-44, D-61, D-62, D-79, D-189, HB §14.7 | U | S-84 |
+| S-85 | **Demo dataset and rehearsal**: the dataset loaded through the real upload path with video in it, the amended script rehearsed, the standby rehearsal, judge devices a week ahead, the offline recording, and the checklist for installing on the borrowed iPhone | §9, D-44, D-61, D-62, D-79, D-189, HB §14.7 | B | S-84 |
 
 **S-85's dataset goes through the real upload path** so that `face_process` blurs it. A script that inserts rows with `processed_at` already set publishes unblurred photos (root invariant 1).
 
