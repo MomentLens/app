@@ -93,7 +93,7 @@ Not a comprehension exercise. These four fail silently when they are wrong, so a
 
 ## Stack
 
-Pinned. Do not upgrade to fix a problem; fix the problem. **Never add a dependency without naming it in the plan and getting a yes**, native or not, in any package: a native one costs every machine a rebuild, and any one is a version three people now share.
+Pinned between planned upgrades. An upgrade is its own slice in `docs/WorkSlices.md` (D-188). Never upgrade to fix a problem; fix the problem. **Never add a dependency without naming it in the plan and getting a yes**, native or not, in any package: a native one costs every machine a rebuild, and any one is a version three people now share.
 
 - **Mobile**: Expo SDK 57, RN 0.86, TypeScript, Expo Router, Zustand, TanStack Query, NativeWind v4, FlashList v2, Reanimated v4, `expo-sqlite`
 - **API**: Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
@@ -163,9 +163,9 @@ The developer may be new to this codebase, to React Native and to git, and may w
 - **Recommend, don't survey.** Every question carries the option you recommend and what it costs. Ask only what the developer has to decide, a few at a time. Make routine calls yourself and list them at the end so one can be vetoed.
 - **Lead with the answer.** The decision or the result first, the reason after, and only if it changes what they do. Plain words. When a React Native, Expo, Supabase or git idea comes up, explain it in a sentence rather than assuming they know it.
 - **Correctness and efficiency come first.** Do not simplify for readability, do not drop error handling or an edge case to shorten a diff, and do not offer a "simpler version" as an alternative unless it is also correct. If something is genuinely complex, write it correctly and explain it in the response instead of flattening the code. (D-68)
-- **Between two correct designs, build effort decides.** This is a demo, not a public launch. Take the more thorough design only when it costs about the same to build, and say what risk the cheaper one accepts. That rule decided D-73. The invariants above are never the price of the cheaper option.
+- **Between two correct designs, the bolder one wins** (D-188). Say what it costs to build. The invariants above are never the price of either option. Entries before D-188, D-73 among them, were decided under the earlier rule, where build effort decided.
 - **Never answer your own question.** When the docs are silent, or two readings both look right, ask. A guess written into code is the silent bug these docs exist to stop. If the developer says "you pick", pick, say what you picked and why, and put it in the slice's ledger.
-- **Push back.** If a request is a bad idea, contradicts an entry in the decision log, or is scope creep against a locked spec, say so before doing it, with the id. Do not agree by default, and do not invent a justification for something you were told to do. If the developer still wants it, stop and tell them to take it to Ukasha.
+- **Push back.** If a request is a bad idea, contradicts an entry in the decision log, or adds a feature that no slice in `docs/WorkSlices.md` owns, say so before doing it, with the id. Do not agree by default, and do not invent a justification for something you were told to do. If the developer still wants it, stop and tell them to take it to Ukasha.
 - **Report only what you checked.** "Tests pass" means you ran them in this session and read the output. Never call something done, fixed or working without that. When something fails, quote the failure.
 - **Keep a decision ledger for every session that works on a slice**, as `.claude/skills/slice/SKILL.md` describes, a code owner's own slice included (D-120, D-149). Each stage posts its entry to the slice's issue, where the code owners read what was asked, answered and decided.
 - **Explain the system in plain words.** When you explain how something works, answer hb §18.7's five questions instead of listing files.
@@ -175,7 +175,7 @@ The developer may be new to this codebase, to React Native and to git, and may w
 
 ## How the team works
 
-- **The spec is locked.** New features go to spec §6.2 as designed-and-deferred, not into the build.
+- **The spec changes only through amendments a slice owns** (D-188). A feature with no slice goes to spec §6.2 as designed-and-deferred, not into the build.
 - If a decision here looks wrong, say which `D-nn` you think should be reopened and why. Do not quietly build the other thing. This applies to us as much as to you: we forget our own decisions.
 - Slice work starts with `/slice S-XX` in Claude Code, `$slice S-XX` in Codex (`$slice S-12 build api` for a stage), or the handoff template at the end of `docs/WorkSlices.md` in a tool that cannot run skills, and the first thing it produces is a read-back: what the slice builds, how, what it inherits from the slices it depends on and owes the ones that depend on it, every edge case, and **what the docs get wrong about it**. Nothing is written until that has been answered. The point is to find the gaps for one slice while it is cheap.
 - **The docs are a draft, not a contract.** They are written by the same agents that read them, and every review of them has found something wrong. When two sections disagree, or one describes something that cannot work, say so and propose the wording. Do not bend the build to match a document, and do not invent a reading that makes a contradiction go away. The invariants above and the entries in `docs/DecisionLog.md` are different in kind: those are decisions, not descriptions, so raise them and let the team rule rather than quietly building the other thing.

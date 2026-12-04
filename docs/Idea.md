@@ -824,7 +824,7 @@ The current layout is `docs/ARCHITECTURE.md` §7 and the walkthrough is Handbook
 - **The server removes the laptop, not the network.** Supabase, R2 and the judges' phones still need campus WiFi, which is why §9's fallback is a recording rather than a seeded remote dataset (D-62).
 - **Docker for Supabase Lite; systemd for app; no tunnel.** Express and the worker run as systemd units behind nginx, with a certbot certificate on a stable hostname, set up on Ubuntu 24.04 by `scripts/provision.sh` (D-39). The database and auth stack run on loopback 54321 via Docker Compose (`infra/supabase`). Dependencies are pinned in `pnpm-lock.yaml` and an exactly pinned `requirements.txt`.
 - **Supabase** is self-hosted on the instance, avoiding free-tier project pauses and limits. **Cloudflare R2** holds under 500MB against 10GB free, so storage is not a design constraint (D-49).
-- **Standby:** the team's Azure for Students, AWS and GCP credits, in that order, with a VM created only for the Phase 7 rehearsal and for demo week (D-79).
+- **Standby:** the team's Azure for Students, AWS and GCP credits, in that order, with a VM created only for the Phase 15 rehearsal and for demo week (D-79).
 - **The worker** is a pgmq consumer with the InsightFace model resident from startup (D-40). The Phase 0 spike passed on ARM64 and on the M1 on 2026-09-15. Rerun it on the x86-64 server the day it is provisioned.
 
 ---
