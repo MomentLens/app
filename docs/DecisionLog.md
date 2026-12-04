@@ -301,6 +301,7 @@ Entries marked ⚠ are ones where the team knowingly accepted a risk. Know these
 **Corollary.** A seeded dataset that loads in ten seconds must exist before the defense, so that a WiFi failure does not become a live debugging session.
 **Amended (see D-62).** The v11 script in spec §9 has nine beats. D-62 replaced this corollary's fallback with a recording.
 **Amended (see D-77).** Pinch-zoom is core without appearing in any beat, the one named exception to this rule.
+**Amended (see D-188).** Features of the program after Phase 6 enter scope through slices in `docs/WorkSlices.md`, and S-85 amends the spec §9 script to show them. A feature with no slice is still out of scope.
 
 ### D-45 — Every AI-generated line must be explainable by a human on the team ~~(SUPERSEDED by D-68)~~
 **Decision.** Nothing merges if none of the three can explain it line by line. RLS policies and blur-pipeline code get a human read regardless. One hand-maintained `docs/ARCHITECTURE.md` is the source of truth rather than any agent session's memory.
@@ -402,6 +403,7 @@ Two constraints settled a third of these before any of them were argued individu
 **Why.** Firebase Dynamic Links shut down in 2025 and the replacements are third-party services. More to the point, this app will not be on either store in June 2027: it is an APK or a TestFlight build. TestFlight needs an Apple review pass and invited testers; ad-hoc provisioning needs UDIDs collected in advance. A judge arriving with an iPhone and no prior setup breaks the beat outright.
 **Rejected.** Integrating a third-party deferred-linking service for a path that would never be exercised, and claiming the feature without testing it.
 **Related.** Beat 3 already assumed an Android phone for the location-denial step, so the project was halfway to this decision.
+**Amended (see D-189).** A borrowed iPhone joins on demo day for browsing only, installed from Xcode under a free account. Beat 2 and every live flow stay on team-owned Android phones.
 
 ### D-62 — The offline fallback is a recording, not a seeded dataset
 **Decision.** A recorded walkthrough of the full script on local storage, on a USB stick and on a laptop in the room.
@@ -449,6 +451,7 @@ And the comprehension gate was solving a problem the team does not have. TypeScr
 **Rejected.** Keeping a softened version of the comprehension gate. A rule that is partly followed is worse than an explicit schedule, and Phase 7 is the schedule.
 
 **Cost being accepted, stated plainly.** Generated code nobody has read will exist in this repo outside the named list, for months. If something breaks in an unfamiliar area during demo week, the debugging starts from zero. That is judged acceptable against a month of reserved reading time and a panel that does not examine code line by line.
+**Amended (see D-188).** The month this entry reserves for reading the codebase is Phase 15, the buffer it calls Phase 7.
 
 ---
 
@@ -493,6 +496,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **Rejected.** D-71 corrected as described above: more policies, SQL functions and two test paths. Per-table write policies with column revokes: more work than either, and a modified app could still make those writes.
 **Cost.** ⚠ Handbook §5's reason for RLS no longer covers the API. A service function with a missing check returns another user's data and the database does not stop it. Every endpoint ships with a negative authorization test (another user, another event, the wrong role), and the image-serving check stays on the human-read list (D-68).
 **Amended (see D-164).** The API logs in to Postgres as `momentlens_api`, which runs as `service_role`, the role the secret key stood for. RLS still never applies to the API, and the rest of this entry holds. PostgREST is gone, so no HTTP path reaches a table at all.
+**Amended (see D-192).** If the API rewrite passes its parity gate, the API owns live updates, the two SELECT policies go with the Realtime container, and RLS denies everything.
 
 ### D-74: The worker does all face matching and stores the results
 **Decision.** Embeddings are stored in pgvector `vector(512)` columns. The worker runs every comparison: when a photo is processed, when a subject's references change, and on a tap-to-blur. It writes the result onto the `face` row (matched subject, similarity, Unknown cluster). The API never compares vectors; Find My Photos and the face filters are indexed lookups.
@@ -514,6 +518,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **Rejected.** The tunnel in Phase 0 as the everyday remote-testing setup.
 **Cost.** The demo stack runs for the first time a month out. The M1 and Oracle share an architecture, so the remaining risk is configuration, which the Phase 7 rehearsal covers. If the M1 fails in demo week, Oracle only works as the fallback after its `.env` switches to the stable project, because the demo build logs in against stable.
 **Amended (see D-78).** From 2026-10-15 development runs on an Azure Dubai VM instead of the Oracle instance, and the demo stack goes up on that same server rather than on the M1. The one-month timing stands.
+**Amended (see D-190).** The stable stack goes up in Phase 7 and runs only during reviews, switched with `scripts/stage.sh`, instead of going up a month before the demo.
 
 ### D-77: Pinch-zoom is core, as a named exception to D-44
 **Decision.** Amends D-59 and D-44. The single photo viewer ships with pinch-zoom and pan (spec §2.5) in S-22, although no demo beat shows it. It is the one named exception to D-44's rule that scope is what the demo script shows.
@@ -542,6 +547,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **Amended (see D-107).** This entry supersedes D-38, as D-38's heading says. "Amends D-38" above understates it.
 **Amended (see D-165).** The VM is a `Standard_B4ls_v2`: 4 burstable vCPUs on 2 hyperthreaded Intel cores, and 8 GB. The Azure for Students subscription has no quota in UAE North for the two sizes named above. The estimate for v7 AMD cores no longer applies, and the benchmark runs with burst credits and again without.
 **Amended (see D-166).** The bar below applies to the run with burst credits, at the faster of two and four ONNX Runtime threads, not at four threads.
+**Amended (see D-190).** The open item is settled: the stable stack and the dev stack share the server, and only one runs at a time.
 
 ### D-79: The standby is a rotation across three student credits, and it runs only twice ⚠
 **Decision.** Amends D-38. The demo-week standby is not one untouched Azure credit. It is the team's Azure for Students, AWS and GCP credits, held across the three members and used in that order, moving to the next when one runs out. The standby VM is created for the Phase 7 rehearsal, deleted, and created again for demo week. It never runs between those two windows.
@@ -550,6 +556,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **Cost.** ⚠ The rehearsal proves one provider. Switching later makes it stale, and a different image or firewall model is exactly where `scripts/provision.sh` would break. Ubuntu 24.04 everywhere keeps that small, and the script refuses anything else.
 **What makes it real.** Handbook §13's three criteria. The script exists. The DNS record is written down in `docs/ARCHITECTURE.md` §7, with the registrar, the A record and its 300s TTL. The rehearsal is still owed, half a day in Phase 7.
 **Amended (see D-163).** The database now lives on the server's disk, so a swap to the standby has to carry it, which R2 never needed. How it moves is Open, and the rehearsal has to move it too. D-67, which the Why line cites, is superseded, and no keep-alive runs anywhere now.
+**Amended (see D-188).** The rehearsal this entry places in Phase 7 now happens in Phase 15, the buffer before the demo.
 
 ---
 
@@ -736,6 +743,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Cost.** One slow photo delays every job behind it. A viewer looking at a replaced file gets one failed load and re-resolves. A `reprocess` or `blur_region` that fails three times leaves a published photo with its previous files, which can still show a face that should now be blurred; that is an open item below.
 **Amended (see D-108).** A message about a photo that fails three times now also clears that photo's `processed_at`, so a failed `reprocess` or `blur_region` never leaves it up with its previous files.
 **Amended (see D-123).** A try is a read, counted by pgmq's `read_ct`, and a failed message is read again before any newer one. One worker reads `jobs` at a time, through a Postgres advisory lock. A job's writes commit with its message's delete.
+**Amended (see D-194).** From S-77 workers run in parallel on the server. Jobs on one photo still run in the order they were queued, through that photo's lock.
 
 ### D-104: Until S-26 measures, matching fails closed
 **Decision.** The worker reads its thresholds from configuration that mirrors `docs/ARCHITECTURE.md` §6. While §6 says "not measured", it blurs every detected face in every file it writes, subjects' own files included, and records no match on `face` rows. Tests set a threshold in their own fixtures, never in configuration.
@@ -947,6 +955,7 @@ Changed since. These lines override the entry below:
 **Amended (see D-117).** The done stage no longer asks for a teammate's review. GitHub requests the code owners', and a code owner's own slice keeps no discussion log.
 **Amended (see D-120).** A code owner's own slice keeps a discussion log after all, and the done stage copies it into the top PR like any other.
 **Amended (see D-149).** Each stage posts one decision-ledger entry to the slice's issue in place of a discussion log, and the done stage copies nothing into the top PR. The issue body holds the explanation, the card and the readiness record, and cleanup merges a stack only while that record is current.
+**Amended (see D-195).** A slice whose stages one developer owns ships as one PR, with one commit per stage. A slice with more than one owner still ships as a stack.
 
 ### D-117: Code owners review every PR into main
 **Decision.** Amends D-107 and D-116. Ukasha ruled on 2026-10-01.
@@ -1093,6 +1102,7 @@ Changed since. These lines override the entry below:
 **Amended (see D-169).** OpenCV stays on 4.x for the demo. S-18 measured 5.0 against it on 2026-11-18 and found no gain.
 **Amended (see D-177).** A `media_delete` message whose row is gone deletes the photo's R2 prefix before it is deleted as done. Every other job's message for a gone row is still deleted as done with nothing else.
 **Amended (see D-178).** `reprocess` commits each photo on its own and deletes its message with the last one, and a missing upload object unpublishes that photo instead of archiving the message.
+**Amended (see D-194).** From S-77 workers run in parallel on the server, and only the server's worker touches Postgres. One lock per media row replaces the lock on the whole queue, a running job extends its own hidden time, nothing is unhidden at startup, and a try counts against the limit only when the job fails.
 
 ### D-124: Each platform draws the controls, and the brand stays in the content
 **Decision.** Changes hb §15's typography. Ukasha ruled on these on 2026-10-03, after a design critique of the build at `ccfa45c` on the iPhone 17 Pro simulator (iOS 26.5) and the Pixel 7 Pro (Android 16).
@@ -1116,6 +1126,7 @@ Changed since. These lines override the entry below:
 **Cost.** Every screen built so far changes: the auth screens, Events, Profile, the wizard, the Schedule and its sheets. A form control with no universal `@expo/ui` component needs one component per platform. The icon, the splash and the Android theme take one native rebuild on all three machines.
 **Reopen if.** Testers describe the app as plain or generic. Then the content side carries more of the brand, not the controls.
 **Amended (see D-168).** The splash still shows the mark on `#FAF6EF`, or `#17140F` in dark mode, now 128 points across, and it hands over to the Iris launch animation, which opens onto the app.
+**Amended (see D-191).** From Phase 10 the app draws its own menus, popovers, sheets, dialogs, toasts and tab bar, one set for both platforms, and the brand reaches the controls. The OS keeps the keyboard, the share sheet, the photo picker, permission prompts and date pickers. Phase 10's direction pass may change the type and the tokens set here.
 
 ### D-125: Native headers, and the Event header collapses
 **Decision.** Amends D-112 and D-119, and replaces hb §16.5's custom Event header. Ukasha ruled on these on 2026-10-03, from the critique in D-124.
@@ -1485,6 +1496,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Newest sub-event first on Home, which reverses D-137. One global capture-time order with a header wherever the sub-event changes, which repeats a section for every photo filed outside its sub-event's hours. A POST search endpoint for the album, which would be the one read in the app with a body. Serving the upload file to its uploader before processing, which adds an unblurred path no screen needs, since My Media shows its local thumbnails (D-145). An Album Closed banner in S-13, which needs the album state D-146 gives S-31.
 **Cost.** A Delay between two page loads can skip or repeat a section until the next refetch. Reading down Home, time runs forward at each header and backward inside a section. The album is empty offline. Nobody can filter to a removed member's photos by name.
 **Reopen if.** Testers read the grid's direction as a bug, or ask to filter to a former member's photos.
+**Amended (see D-192).** The app reads what changed from `GET /events/{id}/changes?since=`, which S-57 builds, and Realtime only wakes it. If the API rewrite merges, its WebSockets replace the Realtime channel.
 
 ### D-149: Rulings from the agent-system audit
 **Decision.** Amends D-106, D-116, D-117, D-120 and D-123, the colon bullet of hb §18.7 and this file's rule on retired entries. Ukasha ruled on 2026-10-07, from the audit of commit `cf139da`.
@@ -1688,6 +1700,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Forcing the camera to Local Only while the album is closed, which changes S-09's viewfinder. Pre-flight refusing a caller with no consent row, which costs a lookup per call and a new queue state. Showing Supabase Unavailable only on screens that failed to load, which puts the check in every screen's error state. Hiding soft-deleted events from the policy, which leaves a deletion unseen until the next request. Patching the event cache from the Realtime row, which would release photos from data the API never sent.
 **Cost.** A reopened album can release a burst of guest photos taken while it was closed. A modified app can use the API without consent. The camera cannot be reached while Supabase Unavailable shows. A member's Realtime connection receives a deleted event's row, which `get_my_event` withholds. A Realtime change costs each open phone one `GET /events/{eventId}`. No separate Terms document exists for the viva.
 **Reopen if.** Testers lose photos they took while the album was closed, or the consent text needs a second version before the demo.
+**Amended (see D-192).** If the API rewrite merges, the Realtime listener on `event` becomes a message on the event's WebSocket topic, and the RLS policy on `event` goes.
 
 ### D-162: Windows developers work natively, and WSL2 is optional
 **Decision.** Amends hb §9. B and C may run the whole toolchain in native Windows, with PowerShell 7 and Git for Windows, instead of inside WSL2. Ukasha decided this on 2026-10-30.
@@ -1712,6 +1725,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Reopen if.** A push through the tunnel fails on the server, or the tunnel will not stay open from a Windows machine.
 **Amended (see D-164).** `setup.sh` runs Postgres, Auth and Realtime only, and nginx answers on `127.0.0.1:54321`, where Envoy did.
 **Amended (see D-167).** Where CI's RLS and worker SQL job runs is settled: the job only names the tests a PR needs, and the developer runs them through the tunnel.
+**Amended (see D-192).** If the API rewrite merges, the Realtime container goes. Postgres stays on the server's loopback: remote machines only compute (D-194).
 
 ### D-164: The API queries Postgres directly, and nginx replaces PostgREST and Envoy
 **Decision.** Amends D-73, D-95, D-106 and D-163. Ukasha decided this on 2026-11-03. The self-hosted stack runs Postgres, Auth and Realtime, and nothing else of Supabase's.
@@ -1733,6 +1747,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 - B and C write a store as SQL with postgres.js from now on. A unit test fakes the SQL with `apps/api/tests/support/fake-sql.ts`.
 **Reopen if.** A Windows machine cannot hold the tunnel open, which leaves B and C no way to run the API or `test:rls` on their own machines.
 **Amended (see D-167).** CI no longer runs `test:rls`. The developer runs it through the tunnel before a stack that touches `apps/api/` or `supabase/` merges, and the readiness record names the run.
+**Amended (see D-192).** If the rewrite passes its parity gate, the API runs on Bun with the framework and drivers the A/B picks, and Bun's own Postgres client may replace postgres.js.
 
 ### D-165: The Dubai VM is a Standard_B4ls_v2, because UAE North gives D-78's sizes no quota
 **Decision.** Amends D-78. Ukasha decided this on 2026-11-04. The server is a `Standard_B4ls_v2` in UAE North: 4 vCPUs, 8 GB RAM, x86-64 Intel, burstable, on a 32 GiB Standard SSD.
@@ -1774,6 +1789,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** A self-hosted GitHub runner on the VM, which runs only while the VM is up, about 2 hours a day, spends its burst credits on CI, and needs its own hardening. Adding the secrets and opening Postgres to GitHub's address ranges, which puts the database on the internet. Dropping the job, which needs the ruleset changed and leaves no reminder on the PR.
 **Cost.** CI no longer catches an RLS regression by itself. A PR whose developer skips the tunnel run merges untested, and only the readiness record shows it. A PR outside a slice has no readiness record, so its description carries the run.
 **Reopen if.** The server runs all day, which makes a self-hosted runner cheap, or an RLS regression reaches `main` because a run was skipped.
+**Amended (see D-195).** The job runs both suites again, against a throwaway Postgres on the runner, and still holds no secret for the dev database.
 
 ### D-168: The launch plays the Iris, and the app loads under it
 **Decision.** Amends D-124's splash. Ukasha chose this on 2026-11-17, from thirty directions in `designs/splash` (direction 21).
@@ -1786,6 +1802,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Rive's runtime, which needs a native package, a Rive account to export the file and a paid plan to export without Rive's own splash. react-native-svg, which Android draws into a bitmap, so a 15 times zoom blurs and a full-screen redraw every frame allocates a new bitmap each time.
 **Cost.** One native rebuild on all three machines for the larger splash image. The overlay's first frame depends on `splash-icon.png` and `imageWidth`, so a change to either changes `SPLASH_IMAGE_WIDTH` in `features/launch/iris-timeline.ts`.
 **Reopen if.** The animation drops frames on the judges' Android phones (D-61), or testers find the extra second at launch slow.
+**Amended (see D-191).** The launch ends in a shutter flash drawn in Skia, and the live app no longer shows through the lens opening.
 
 ### D-169: S-18 loads a model that deploy fetched, and OpenCV stays on 4.x
 **Decision.** Amends D-123. Ukasha ruled on these on 2026-11-18, at S-18's read-back.
@@ -2026,15 +2043,134 @@ Changed since. These lines override the entry below:
 **Cost.** A Photographer learns of a deletion only when the event drops off their Events list.
 **Reopen if.** A Photographer needs to know an event was deleted before their next visit.
 
+# R. The program after Phase 6 (2026-12-04)
+
+### D-188: The program after Phase 6: priority, phases, gates, and the rules it changes
+**Decision.** Amends D-44 and D-68. Ukasha decided this on 2026-12-04, after Phase 6 closed, in a session that questioned each part before the plan was written.
+- Phases 7 to 15 in `docs/WorkSlices.md` are one program that runs until the demo. Phase 15 is the buffer hb §14.7 describes, which older entries call Phase 7.
+- If time runs short, work is protected in this order: a tested app with no known privacy bug, the frontend rework with the 200 ms bar (D-191), video (D-193), distributed compute (D-194), the API rewrite (D-192).
+- Two tracks run from the end of Phase 9. The mobile track runs Phase 10, then Phase 11. The server track runs Phase 12 in a parallel session. When the two compete for Ukasha's time, the mobile track wins.
+- Dates follow the FYP deadlines, all tentative on 2026-12-04: the Phase II document on 15 January 2027, Phase III on 15 April, the freeze on 16 May, Phase IV and the demo on 5 June. The week before each document deadline holds no slice work.
+- A phase closes on a gate that Ukasha signs in the phase's GitHub issue: CI is green; the phase's device checklist is filled in (D-189); the metric set is recorded and compared with the last gate, and a regression over 10% gets a fix or a written reason; a stable release is cut, and switching to it and back is tested (D-190); the docs match the code. Phases merge in order within a track. A research or spike slice from the next phase may start early.
+- The metric set runs at every gate on the Redmi Note 10 Pro, the Pixel 7 Pro and the iOS simulator where it applies. App: cold start to the first usable screen, touch acknowledgement at p90, dropped frames in the five main transitions, download size, memory. API: p50 and p95 per endpoint at a fixed load, requests a second per core. Live updates: p95 delivery time, messages lost. Worker: shutter to album for one photo and for a 5-shot burst, photos a second under load, seconds of video processed a minute on the GPU and on the CPU. Cost: Colab units and test-day dollars. Results go to `bench/results/` as JSON with the commit and the device, and a script draws the tables and charts. The cheap metrics (bundle size, API microbenchmarks) run on every PR in CI.
+- Three rules in `AGENTS.md` change. The spec changes through amendments, each owned by a slice in `docs/WorkSlices.md`, and a feature with no slice still goes to spec §6.2. The stack unpins phase by phase: an upgrade is its own slice, and every new dependency is named in a plan and approved. Between two correct designs, the bolder one wins. All 14 root invariants stay.
+- Ukasha builds alone for now. Every slice carries owner U and a brief complete enough that B or C can take it over by changing the letter.
+- Agents in this program run on Opus. Sonnet takes only the lowest-risk work: inventory, running measurement scripts, formatting checklists. At most four agents run at once, and each writes its output to disk so a later session can resume the run.
+**Why.** Phase 6 closed with six months left before the demo. Ukasha wants that time spent on a product that stands out to the jury and on proof that an undergraduate project can scale, with a working version to show at every point. The November audit measured where the app is slow and where it fails, so the program starts from measurements, and its gates keep measuring.
+**Rejected.** Optimizing Express before rewriting it, and redesigning the album before video, which each do the work twice. All phases in one sequence, which left the backend phase no weeks before its stop date. Dropping the rewrite. Moving the rewrite after Phase III, where the submitted design would describe a system that no longer runs.
+**Cost.** Two sessions use Ukasha's usage limit at once, and he reviews two streams of PRs. The spec and the stack now change during the build, so every read-back checks that the sections its slice cites are current.
+**Reopen if.** The department moves a deadline by more than two weeks, or Phase 10 runs past the start of April.
+
+### D-189: Every manual check leaves a row, and iOS is checked on the simulator
+**Decision.** Amends D-61. Ukasha decided this on 2026-12-04.
+- Ukasha runs each manual test pass himself, and an agent drives a device for some checks. Each pass is a checklist file in `tests/passes/`, with one row per check: device, build, date, pass or fail. A failed check gets a screen recording, and so does every privacy check (Do Not Publish, blur, who sees which file), pass or fail. A check with no row did not run.
+- Device runs use a separate test app id, so a run never touches the real install on the Pixel. Screens carry `testID`s for Maestro.
+- The Pixel 7 Pro is the main phone. The Redmi Note 10 Pro, the slowest phone the team has, is the performance gate for every metric in D-188.
+- There is no real iPhone until demo day and no paid Apple Developer account. iOS is checked on the iOS 27 simulator only, with recordings. Push on iOS cannot be tested anywhere, because Apple issues push keys only to paid accounts, and it is not demonstrated.
+- On demo day the app goes onto a borrowed iPhone from Xcode under a free account: Developer Mode switched on, an install that lasts 7 days, `momentlens://` links only. The demo iPhone shows browsing (Events, album, viewer, menus). Every live flow (camera, upload, Do Not Publish, push) runs on Android.
+**Why.** Earlier phases closed with manual checks skipped or reported as done. A row per check makes a skipped one visible, and a recording is kept wherever a wrong pass would hide a privacy failure.
+**Rejected.** A recording for every check, which takes longer than the pass. A paid Apple account for TestFlight and push keys.
+**Cost.** The camera, background upload, haptics and push meet a real iPhone first on demo day.
+**Reopen if.** A real iPhone is available before the freeze.
+
+### D-190: The stable stack runs only during reviews
+**Decision.** Amends D-76 and D-78. Ukasha decided this on 2026-12-04.
+- Each stable release is a tag on `main`. The API and worker run under systemd, as today, from a release folder built from that tag. The server keeps two, the current release and the one before, sharing pnpm's and uv's package stores so both fit on the 32 GiB disk. The first release, v1, is `main` as S-32 first measures it.
+- `scripts/stage.sh stable` stops the whole dev stack (database, Auth, Realtime, API, worker) and starts the stable stack, which has its own Docker volumes and its own R2 bucket. `scripts/stage.sh dev` switches back. Each direction takes under 3 minutes. One stack runs at a time, because both do not fit in the VM's 8 GiB.
+- Dev is down while stable runs. Ukasha switches before a review and back after it.
+- The stable data is a demo dataset loaded once through the real upload path (root invariant 1). It persists between reviews, so a switch never reseeds.
+- The stable app is a release build with its own app id, installed beside the dev build.
+- The stable stack answers on `stable.momentlens.me`, and `api.momentlens.me` answers 503 while it runs, so a dev build never sends its dev sign-in to the stable Auth and loses it.
+- Each switch backs up the database it stops, as a `pg_dump`, and the Supabase stack's `.env`, which holds its signing keys, to R2. Both are encrypted to a public key whose private half Ukasha keeps, never on the server or in R2.
+- A stable release is cut at each phase gate and before each FYP deadline.
+**Why.** A latest stable version at all times needs something a reviewer can use on any day while experiments run on dev. Running it only during reviews uses no RAM the rest of the time.
+**Rejected.** Git tags alone, which leave nothing to show. Both stacks running at once, which needs a larger VM. Feature flags in one stack, which put the experiments into the version being shown.
+**Cost.** Dev is unavailable during a review, which matters once B and C build again. Each migration runs on the stable database too, at the next release.
+**Reopen if.** B or C build again while reviews are frequent, or the VM gets enough RAM for both stacks.
+
+### D-191: The frontend direction for Phase 10
+**Decision.** Amends D-124 and D-168. Ukasha decided this on 2026-12-04.
+- A fresh direction pass, anchored on five apps: Family (button-to-tray morphs), Partiful (playful event empty states), Luma (event polish), Apple Photos (grid and viewer) and Airbnb (3D icons, transitions), each in its current release, which for Apple Photos is iOS 27. The newest November candidates, in `.slices/designs/redesign` in Ukasha's own clone, are input, not the answer. The gold accent stays. Colour, type and layout are open. The current app icon stays.
+- One custom component set on both platforms: menus, popovers, sheets, dialogs, toasts and the tab bar. Each grows out of the control that opened it and returns there. iOS draws real glass with `expo-glass-effect`, and Android draws a blur with a tint. Each platform keeps its own gestures, back on Android and swipe to dismiss on iOS, and each component supports TalkBack and VoiceOver focus and dismissal. The OS keeps what it owns: the keyboard, the share sheet, the photo picker, permission prompts and date pickers.
+- Motion: Rive for illustrated animation with states (empty states, the paper plane on Forgot Password, success moments), Skia (`@shopify/react-native-skia`) for shader work (glass on Android, sheen, squiggly arrows that draw themselves, morphs), and Reanimated for every screen transition. 3D assets are Blender renders made by script under one lighting setup, moved in 2D: float, tilt, parallax. A downloaded asset must be CC0, MIT, OFL or Apache, listed in a credits file. Nothing renders 3D live in the app.
+- Every transition, wait and empty state gets motion. Screens full of photos stay calm.
+- The launch keeps the aperture and its shutter and ends in a shutter flash: the blades close across the whole screen, a short white flash plays, and the first screen settles from scale 1.04 to 1. Skia draws it in under 1.2 s. The live app no longer shows through the lens opening.
+- A first-run onboarding of at most 3 screens ends on Create or Join, and the empty Events screen's animated arrow takes over after it.
+- Phase 10 redesigns Home, Schedule, My Media and Manage with their subscreens, and every other screen the delta audit lists. Each leaves an empty slot where video will go.
+- "Responds within 200 ms" means three things. Every touch shows a press state or a haptic within one frame. Every navigation or action shows its destination, or a placeholder for it, within 200 ms: cached data, a skeleton or an optimistic row. Real data arrives when the network allows, and a spinner is never the first thing on screen. Images get a thumbhash placeholder. The gate is p90 on the Redmi Note 10 Pro. Each screen slice meets this when it lands, on top of S-55's placeholders and S-57's change feed, so no screen is rebuilt for speed afterwards.
+**Why.** Ukasha judged the built app safe and average next to what a jury compares it with, and found Android's stock menus out of date next to the app's look. A custom set can grow out of its trigger on both platforms, gives one look, and gives one place to fix a bug.
+**Rejected.** Native Liquid Glass on iOS with custom components on Android only, which builds every component twice. Material 3 Expressive on Android. Lottie, for which the team has no authoring pipeline, while `.slices/designs/splash/tools` already writes Rive files from scripts. 3D rendered live, which drops frames on the Redmi. A launch that shows the live app through the lens, which Ukasha found looked wrong.
+**Cost.** Two native libraries, Rive and Skia, each adding several MB to the app and a rebuild on every machine. Screen-reader support that native controls give for free has to be built and tested. D-168 found that exporting from Rive without its watermark needs a paid plan; S-44 checks whether the script pipeline avoids that, and if it does not, Ukasha decides between the plan and Skia alone.
+**Reopen if.** A custom component fails a TalkBack or VoiceOver check that its native one passes, or the Redmi drops frames in a transition after Phase 11.
+
+### D-192: The API rewrite, and the API owns live updates
+**Decision.** Amends D-73 and D-164. Ukasha decided this on 2026-12-04.
+- The rewrite exists to show that an undergraduate project can scale, and its measure is speed. The target is a k6 mix of 25,000 concurrent users across 500 events on one 8-core server, where everyone holds one live connection and browses and 5% upload. It passes when the API's p95 stays under 300 ms, no live update is lost, and the worker queue keeps up. 50,000 is the stretch target. This replaces the 100,000-connection target Ukasha set on 2026-11-13, which was never recorded here.
+- The API stays TypeScript, and the zod schemas in `packages/shared-types` stay the app's contract.
+- An A/B benchmark picks the stack, one change at a time, in one slice (S-62) that records each step's numbers: the runtime first (Express on Node against Express on Bun, same code), then the framework on each runtime (Express, Hono and Elysia, with Elysia on Node through its adapter), then the drivers on the winning pair (postgres.js against Bun's Postgres client, the AWS SDK against Bun's S3 client), then live connections (Supabase Realtime against the winner's WebSockets). Every cell serves the same five endpoints (Events list, album page, image-serving presign, upload pre-flight, health) on a rented 8-core server with Postgres on its own machine: three runs a cell, median and p95, CPU and memory.
+- The rewrite ships all at once from one branch. The new server keeps `startApp(deps)`, through which 22 of the 40 API test files start a server (the other 18 test services directly), so every test file runs against it unchanged. It merges only when those tests, the RLS suite and the negative tests pass, and a week of dev GET requests, replayed against both servers by a script that ignores signatures and timestamps, shows no other difference in their responses. nginx's `mirror` cannot do this, because it discards the copy's response.
+- The new API owns live updates over WebSockets. A phone subscribes to its event's album topic, or, as a Photographer, to a topic for its own uploads only (arch §1, D-08). The API checks membership and role on subscribe, and closes the socket when the member is removed or blocked, their role changes, or the event is deleted. A message carries ids and the event's change number, never row data, because NOTIFY refuses payloads over 8000 bytes. The app then reads what changed from `GET /events/{id}/changes?since=`, which S-57 builds on Express first under the album's own viewer rules (root invariant 4), so this works whether the rewrite merges or stops. After a dropped connection the app asks for the changes since its last number instead of refetching the album. Each of the 8 processes passes messages to the others through Postgres LISTEN/NOTIFY. When the rewrite merges, the Realtime container and the two RLS SELECT policies go, and root invariant 14 becomes "RLS denies everything". The subscribe check becomes a human-read surface.
+- The stop date is two weeks before the Phase III submission, 1 April 2027 on today's tentative date. If the gate is not green by then, Express ships, the branch stays unmerged, and the Phase III document describes Express with the benchmark data.
+**Why.** The November load run found three limits: R2 requests from the VM, 245 album refetches per published photo, and Realtime dropping changes above 100 deliveries a second. Phase 12's data-layer fixes and S-57 address the first two on any runtime. The rewrite's own claim is speed, and changing one thing at a time gives each change a number the viva can check.
+**Rejected.** Go and Rust, which would move the contract to generated types and put a second language in the backend. Moving routes one by one behind nginx, which Ukasha declined in favour of one switch. Supabase Realtime Broadcast, which keeps the connections in a container the rewrite does not measure.
+**Cost.** Nothing ships until everything passes, so a rewrite that misses its stop date leaves no partial gain. The rewrite's branch is rebased onto every fix that merges meanwhile. The app needs its own reconnect logic, which Supabase's client gave for free.
+**Reopen if.** The A/B's winner is less than 20% faster than Express on Node on the five endpoints, or fewer than 70% of the API test files pass on the new server at the start of March 2027.
+
+### D-193: Video, with the same privacy treatment as photos
+**Decision.** Ukasha decided this on 2026-12-04. It applies D-53, D-57, D-58, D-60, D-69 and D-83 to video, and S-69 rewrites the spec sections that say the app has no video.
+- Video gets full Do Not Publish parity. On the GPU the worker detects faces on every frame. On the CPU it detects on every Kth frame and at every scene cut, and follows each new face backward to the frame where it entered, so no face shows before its first detection. Tracks split by an occlusion are joined before matching. It matches each track against the event's references and encodes N+1 versions, as root invariant 11 sets for photos.
+- Each track's box on every frame is stored with its embedding, so `reprocess` and `blur_region` blur from stored boxes and never detect again (root invariants 6 and 10). The stored boxes go to R2 as a file the worker writes, not into a JSON response.
+- Every clip gets a worker-written MP4, a clip with nothing to blur included, with its metadata stripped, so the location a phone writes into the container never reaches a viewer. The upload itself is never served. A clip reaches R2 in one presigned PUT, unless S-68 finds a 60 s clip's upload failing too often over a venue's network.
+- The limits are product rules: 60 s, 1080p, 30 fps. The in-app camera records within them. A gallery clip that fits is accepted, and one that does not is rejected with a message naming the limit it crossed. The phone never re-encodes or trims a clip, as D-58 keeps it from resizing photos.
+- Each served version is one HEVC MP4 (Main profile, 8-bit) tagged `hvc1`, with its index at the front so playback starts while it downloads, at the source's size up to 1080p. HDR clips are converted to SDR. The worker encodes on the GPU, or with `libx265` when the CPU takes the job. The poster frame is a WebP thumbnail, blurred like any photo thumbnail.
+- A blur region on a video is a box drawn on one frame that the worker tracks through the clip, with SAM 2 on the GPU and OpenCV's CSRT tracker on the CPU, padded by 20%. Drawing again where it slips adds a keyframe. The tracked box on every frame is stored, and every regeneration applies those stored boxes for every region rather than tracking again (root invariant 6).
+- A video keeps its audio. Do Not Publish covers faces, as it does for photos.
+**Why.** A video published without the photo treatment shows the face Do Not Publish exists to hide. HEVC is about a third smaller than H.264 at the same quality and decodes in hardware on about 96% of phones (2024 data), every iPhone since the A9 chip among them. AV1 decodes in hardware only on recent phones, on iPhone from the 15 Pro.
+**Rejected.** Video only in events with no Do Not Publish subject. Video visible only to its uploader and the Admin. H.264, which plays everywhere but costs a third more data. AV1. HLS, which needs a signed playlist per viewer per version and adds nothing for clips of 60 s. Re-encoding or trimming on the phone.
+**Cost.** N+1 HEVC encodes per clip, and about 1,800 detections for a 60 s clip on the GPU, which S-68 times. On the CPU, an unmeasured estimate is 1 to 2 minutes per 1080p version on the VM. Apple's players reject an HEVC MP4 tagged `hev1`, which is ffmpeg's default, and no real iPhone checks this before demo day, so the simulator is the only guard. A phone set to record 4K has every clip rejected until its owner switches to 1080p.
+**Reopen if.** S-68 measures the CPU path at over 10 minutes for a clip with two subjects, or a phone the team tests fails to play HEVC.
+
+### D-194: Workers share the load, and remote machines only compute
+**Decision.** Amends D-103 and D-123. Ukasha decided this on 2026-12-04 and changed how remote machines connect on 2026-12-05, after a second review.
+- Workers run in parallel on the server, and only the server's worker touches Postgres or holds R2 keys. It claims a job, holds the lock on the job's media row, and commits. Postgres stays on the server's loopback (D-163).
+- A remote machine, a cloud GPU or the demo laptop, only computes. The server's worker sends it a task: presigned R2 URLs to read the upload and write each version, the event's references and the stored regions. It returns tracks and thumbhashes as JSON, and anything large, such as stored boxes, goes to R2 through a presigned PUT. It holds no database or R2 credentials.
+- The laptop takes tasks from an HTTPS task endpoint on the server, with a token per machine, rate limits, a heartbeat every 2 s and a 6 s lease, so a closed lid hands its task back within 6 s. S-81 tunes both numbers. The endpoint gets a human read.
+- The cloud GPU is Modal or Colab, picked from S-68's numbers: cold start, a warm run and a burst of 5 clips, each timed end to end. Modal needs a payment card on Ukasha's account and runs only with its spend limit set to $0, which stops any charge beyond the $30 monthly credit. Colab starts through its CLI with `--auth=adc`. Colab's units, 600 on 2026-12-04 plus 200 a month, each lasting 90 days, pay for S-26's and S-40's calibration sweeps, S-68's experiments and S-82's load-test workers whichever provider wins.
+- The queue rules change for parallel work. A running job extends its own hidden time while it works, so a long encode is never read twice. No worker unhides another's messages at startup. Jobs on one media row run in the order they were queued. Every attempt writes under its own key, so a late attempt never overwrites a file a row points at. A job that finds its row's version changed is sent again as a fresh message, never deleted.
+- A try counts against the limit of 3 only when the job fails. A handover, a lease that ran out because its machine vanished, counts toward a separate limit, so a clip that brings down every machine that takes it still ends. That case is why D-123 counted reads.
+- Video jobs run on their own loop, so photos and references never wait behind a clip a remote GPU is encoding.
+- Every worker and remote machine sends a heartbeat that says whether it has a GPU.
+- A video job waits 5 s for a GPU heartbeat. With none, the server starts the cloud GPU. If no GPU heartbeat arrives within 5 minutes, the server's CPU takes the job. A busy GPU keeps its queue, and a job is never taken back while its lease is alive.
+- The server also starts the cloud GPU when a sub-event begins in an event that allows video, and stops it after 10 idle minutes once no such sub-event is live.
+- Remote machines take photo jobs only when the oldest waiting photo job is more than 10 s old. If the photo backlog stays over 30 s for a minute, the server starts the cloud GPU. The load test tunes both numbers.
+- A read-only projector view shows the queue, each worker and remote machine with its GPU flag, the time per stage and the live connections, for the defense room (S-81a).
+- Load tests and the A/B benchmark run on servers rented by the hour, at most $30 a month.
+**Why.** Video needs a GPU, which the VM does not have. A remote worker holding its own database connection keeps its row locks until Postgres notices the connection is dead, which took 480 s through the SSH tunnel after a lid close in November, and it needs Postgres on the internet. A machine that only computes can vanish at any moment and costs one lease. Modal starts faster and needs a card; Colab's units are already paid for. S-68's measurement decides between them.
+**Rejected.** Remote workers connecting to Postgres directly over TLS with their own roles, which this entry chose on 2026-12-04: it opened the database holding face embeddings to the internet. A lease API inside the Express API, which moves every commit into the API. Every worker taking every job at all times, which spends GPU time on load the VM handles.
+**Cost.** The server's worker must run while any task is out. The task endpoint is a new surface to harden. A remote GPU sees each clip and the event's reference embeddings for the length of a task. Modal needs a payment card. Whether `colab --auth=adc` stays signed in on a headless server is unknown until S-68.
+**Reopen if.** S-68 finds that neither provider reliably starts a GPU within 5 minutes, or a task's round trip costs more than its encode.
+
+### D-195: A slice one developer owns ships as one PR, and CI runs the RLS and worker SQL suites
+**Decision.** Amends D-116 and D-167. Ukasha decided this on 2026-12-05.
+- A slice whose stages one developer owns ships as one PR, with one commit per stage in the stack's order: read-back doc fixes, the schema, then one commit per package. Rebase and merge keeps every commit. A slice whose stages have more than one owner still ships as a stack (D-116).
+- The CI job `RLS and worker SQL, dev project` keeps its name and runs both suites again, against a throwaway Postgres that the job starts on the runner from the image the server runs, with every migration applied. It never reaches the dev database and holds no secret for it.
+- A Claude Code hook committed in `.claude/settings.json` asks before each of the four shared-infrastructure commands in `AGENTS.md`. A prefix rule would miss `git push origin main --force`. Codex has no such hook, so the rule in `AGENTS.md` still binds every tool.
+- S-32a builds these and updates the slice skill in both copies, hb §12 and `AGENTS.md`.
+**Why.** Phases 7 to 15 hold 53 slices, all Ukasha's for now. At 3 to 5 PRs each that is about 190 PRs, each with its own CI run, for one reviewer. The API rewrite's parity gate leans on the RLS suite, which the November audit ran locally against a stand-in Auth in 1.4 s, 168 of 169 passing.
+**Rejected.** A stack for every slice. A self-hosted runner, for D-167's reasons. Running the suites only by hand through the tunnel.
+**Cost.** One PR is a bigger read than a stack's smallest PR. The throwaway Postgres adds start-up time to every CI run that needs it, not yet measured. A teammate's Codex session gets no hook.
+**Reopen if.** A one-PR slice proves too large to review, or the throwaway Postgres cannot reproduce the server's roles.
+
 ## Open items that are not decisions yet
 
 These are not settled and should not be treated as though they are.
 
 - **Similarity thresholds.** Not measured; the plan and the table are `docs/ARCHITECTURE.md` §6, which holds provisional values until S-26's calibration (D-182). Shipping an example number is how the blur silently fails in a demo.
-- **Whether the standby actually works.** D-79 defines it. It is not real until `scripts/provision.sh` has run against a real VM on one of the three credits. Half a day in Phase 7.
-- **The feature-complete date.** The buffer is imaginary until a date is attached to "feature complete." March 2027 has been proposed and not agreed. Handbook §14.7 has the two things the build-fast-harden-later plan gets wrong.
+- **Whether the standby actually works.** D-79 defines it. It is not real until `scripts/provision.sh` has run against a real VM on one of the three credits. Half a day in Phase 15.
+- **The FYP deadlines.** D-188 plans to the Phase II, Phase III and Phase IV dates and the 16 May 2027 freeze, all tentative on 2026-12-04. When the department confirms them, move the plan's dates with them.
 - **The judge-device plan in D-61.** Written down as a decision, not yet rehearsed. It is not real until the build is installed on the actual devices and someone has joined an event on them.
-- **How the stable stack sits beside development on one server.** D-78's open item and `docs/ARCHITECTURE.md` §7. Settle it before Phase 7.
-- **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 7 rehearsal, which has to move it too.
+- **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 15 rehearsal, which has to move it too.
 - **Realtime's 100 messages a second.** One photo published to a full event is 150 messages (D-163). Measure what Realtime does then before changing the limit.
 - **Why D-69 kept the client thumbnail.** The alternative, the worker writing every thumbnail, lost without a recorded reason. Write the reason into D-69 while someone still remembers it.
+- **Which cloud GPU runs video.** D-194 picks Modal or Colab from S-68's timings, and Colab needs its CLI login to hold on a headless server.
+- **How long the CPU takes to encode HEVC.** D-193's estimate of 1 to 2 minutes per 1080p version is unmeasured. S-68 measures it.

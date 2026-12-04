@@ -39,7 +39,7 @@ One framing before anything else. Everything here assumes v11's scope. If buildi
 | E2E testing | Maestro | Local runs are free; cloud runs are metered. |
 | Package manager | `pnpm` | Fast, disk-efficient, first-class workspaces for the monorepo. |
 
-**Pin your versions and do not chase upgrades.** The project is pinned to Expo SDK 57 and RN 0.86 (root `AGENTS.md`). Expo ships a major SDK roughly every four months, so at least two more land before June 2027. Do not upgrade unless something is actually broken; an SDK bump in month eight costs a week and buys nothing you need.
+**Pin your versions and do not chase upgrades.** The project is pinned to Expo SDK 57 and RN 0.86 (root `AGENTS.md`). Expo ships a major SDK roughly every four months, so at least two more land before June 2027. Do not upgrade unless something is actually broken; an SDK bump in month eight costs a week and buys nothing you need. The one planned exception is S-34, which upgrades the SDK once at the start of Phase 7, as its own slice, and pins it again until the freeze (D-188).
 
 ---
 
@@ -488,7 +488,7 @@ The force push drops the PR's approval, so wait for its checks and get it approv
 
 **Development and the demo run on an Azure VM in UAE North (Dubai) from 15 October 2026.** D-78 explains why. In short, what the team develops and tunes against is what the panel sees, demo morning no longer depends on a laptop booting and a tunnel connecting, and Dubai provides the lowest measured network latency to the team. Until the switch, development ran on an interim server that `docs/ARCHITECTURE.md` §7 names.
 
-**Two environments, one server.** Development uses the dev database and the dev bucket. The demo stack uses the stable database and bucket and goes up one month before the demo (D-76). How the two sit side by side on one server is open until Phase 7 (`docs/ARCHITECTURE.md` §7).
+**Two environments, one server.** Development uses the dev database and the dev bucket. The stable stack uses the stable database and bucket and runs only during reviews. `scripts/stage.sh` stops one stack and starts the other, because both do not fit on the server at once (D-190, S-35).
 
 **What the server does not buy you.** It removes the laptop, not the network dependency. Supabase, R2, and the phones are all still on the network. If campus WiFi dies, the demo dies with it, which is why the fallback in §14's Phase 7 is a recorded walkthrough on local storage rather than a seeded dataset that lives in Supabase (D-62).
 
@@ -542,14 +542,14 @@ The worker answers `/health` on `127.0.0.1:8000`, and nginx does not proxy it. F
 
 **Secrets**: EAS environment variables, which replaced EAS Secrets, one set per build profile. Only `EXPO_PUBLIC_` values reach the app and anyone holding the APK can read them, so no secret belongs in a mobile build at all. A `.env` on the server, owned by the `momentlens` user with `chmod 600`, referenced by both systemd units via `EnvironmentFile`. Never commit either.
 
-**Supabase environments**: two databases, both self-hosted on the server (§13.3.1). A **dev** database, your daily one and fine to break, and a **stable** database, what the demo points at, treated carefully. How stable sits beside dev on one server is open until Phase 7 (`docs/ARCHITECTURE.md` §7). Do not develop against the database you will demo from. The stack never pauses, so nothing keeps it awake (D-163).
+**Supabase environments**: two databases, both self-hosted on the server (§13.3.1). A **dev** database, your daily one and fine to break, and a **stable** database, what the demo points at, treated carefully. Only one of the two runs at a time, switched with `scripts/stage.sh` (D-190). Do not develop against the database you will demo from. The stack never pauses, so nothing keeps it awake (D-163).
 
-**Fallback.** The team's Azure for Students, AWS and GCP credits, used in that order, with a standby VM created only for the Phase 7 rehearsal and for demo week (D-79).
+**Fallback.** The team's Azure for Students, AWS and GCP credits, used in that order, with a standby VM created only for the Phase 15 rehearsal and for demo week (D-79).
 
-A credit sitting unused is not a standby. To make it one, three things must exist before Phase 7:
+A credit sitting unused is not a standby. To make it one, three things must exist before Phase 15:
 1. `scripts/provision.sh`, the §13 setup sequence above as a runnable script rather than a list you follow by hand.
 2. A written record of the DNS change: which registrar, which A record, and the TTL (set it low, 300s, at least a week before your defense so a swap propagates in minutes rather than hours). That record is in `docs/ARCHITECTURE.md` §7.
-3. **One rehearsal.** Spin the standby VM up once on whichever credit is current, run `provision.sh`, point a staging subdomain at it, confirm the app works, then tear it down. An untested fallback is a story you tell yourself. Budget half a day in Phase 7.
+3. **One rehearsal.** Spin the standby VM up once on whichever credit is current, run `provision.sh`, point a staging subdomain at it, confirm the app works, then tear it down. An untested fallback is a story you tell yourself. Budget half a day in Phase 15.
 
 R2 is external, so a compute swap moves no photos. The database is not: it lives on the server's disk with the self-hosted stack, so the standby has to carry it. How it moves is open (D-163), and the rehearsal has to move it too.
 
@@ -690,20 +690,22 @@ Build rung 3 first, in roughly half a day, before rungs 1 and 2. It is a useful 
 ### 14.6 Phase 6 — the rest
 Notifications (Approval Alerts and Album Lifecycle only). Multi-select download, which routes through the same serving endpoint Phase 3 built and Phase 5 extended, because there is no separate download path and no compositing step (D-57). Theme and settings. The rest of the formalized screens in spec §2.5.8: Access Removed, Consent re-gate and Supabase Unavailable. Join Confirmation, Pending Approval, Join Error and Join Blocked arrive with the join flow in Phase 1 (S-03), and Forced Logout with auth (S-01). The album toggle with its Close Album confirm dialog (spec §4.9), which is small and prevents the most likely real failure of the Photographer role, and which switches on the album-open check pre-flight has carried since Phase 3 (D-82). The hard-coded limits are not here: each is enforced by the slice where it can be crossed (spec §4.17).
 
-### 14.7 Phase 7 — buffer. Reserve it and defend it
-Testing pass, performance pass (§16), UI polish, and demo rehearsal on real devices in the actual room. Reserve four weeks near your defense date and defend that reservation. It always gets tempting to fill with one more feature, and it is always a mistake. Build the seeded demo dataset here (spec §9), and load it through the real pre-flight, upload and completion path so `face_process` blurs it; a seed script that inserts media rows with `processed_at` already set publishes unblurred photos (root invariant 1). Rehearse the nine-beat script, and only then, if the core is genuinely solid, consider a stretch goal from spec §7.
+### 14.7 Phase 15, the buffer. Reserve it and defend it
+D-188 renumbered this phase. Older entries call it Phase 7. Phases 7 to 14 are the program in `docs/WorkSlices.md`, and this buffer runs from the 16 May 2027 freeze to the 5 June demo (tentative).
+
+Audit 2, the last fixes, test pass 2, and demo rehearsal on real devices in the actual room (S-83 to S-85). Reserve the weeks between the freeze and your defense date and defend that reservation. It always gets tempting to fill with one more feature, and it is always a mistake. Build the final demo dataset here (spec §9, S-85), and load it through the real pre-flight, upload and completion path so `face_process` blurs it; a seed script that inserts media rows with `processed_at` already set publishes unblurred photos (root invariant 1). Rehearse the nine-beat script, and only then, if the core is genuinely solid, consider a stretch goal from spec §7.
 
 **This is also where the team reads the codebase** (D-68). Walk the subsystems in the order §14 built them, using `docs/ARCHITECTURE.md` and the decision log as the map. Ask an agent to explain anything unfamiliar; that is a good use of it and costs nothing.
 
-**Four Phase 7 items that are not polish and will be skipped if they are not named:**
+**Four Phase 15 items that are not polish and will be skipped if they are not named:**
 - **Judge devices** (D-61). The build installed on team-owned Android phones, accounts signed in, at least a week ahead. This is not testable on demo morning.
 - **The offline fallback** (D-62). A recorded walkthrough of the full script on a USB stick and on a laptop in the room. The seeded dataset lives in Supabase, so a network failure takes it too.
 - **The standby rehearsal** (D-79), with the three things §13.3.5 says must exist before it.
-- **The demo stack** (D-76, D-78). API and worker on the server against the stable project, up at the start of this phase.
+- **The stable stack** (D-190). Switched on with `scripts/stage.sh stable` for every rehearsal and for the demo.
 
-Roughly: Phases 0 through 4 in the first semester, 5 through 7 in the second. A loose target, not a commitment.
+Phases 0 through 6 closed by 2026-12-04, and D-188 schedules Phases 7 to 15 against the FYP deadlines.
 
-**On building fast with AI and hardening afterwards.** The plan is reasonable and the buffer is imaginary until a date is attached to "feature complete." Two corrections worth internalising before you rely on it.
+**On building fast with AI and hardening afterwards.** The buffer is real only because D-188 dates it: the freeze is 16 May 2027. Two corrections worth internalising before you rely on it.
 
 Generation speed helps most with the parts that were never the bottleneck: Express routes, Postgres schemas, RN screens, FastAPI handlers. It helps very little with the parts that actually consume months here, which are the viewfinder, background upload with `beginBackgroundTask` and an Android foreground service, the SQLite queue's retry and cancel semantics, deep links, push certificates, and RLS. Those fail at device and configuration boundaries rather than in code, and the debug loop is manual, on real hardware, one device at a time.
 
@@ -829,7 +831,7 @@ Three people are building with agents something that would take a small experien
 
 Never instruct an agent to simplify for its own sake, and do not accept a rewrite that trades correctness or efficiency for a smaller diff. A model asked for "the simple version" will drop error handling, edge cases and the awkward branch that existed for a reason, and the result looks cleaner while being wrong. Ask for the correct implementation, then ask for an explanation of it if you want one (D-68).
 
-Reading the codebase is a separate activity on its own schedule. Phase 7 reserves a month, and that is where it happens.
+Reading the codebase is a separate activity on its own schedule. Phase 15 reserves the weeks before the demo, and that is where it happens (D-188).
 
 ### 18.1 The two rules
 
