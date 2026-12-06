@@ -178,7 +178,8 @@ function defaultNetwork() {
   const id = dump.match(/Active default network: (\d+)/)?.[1];
   if (!id) return 'none';
   const agent = dump.split('\n').find((l) => l.includes(`NetworkAgentInfo{network{${id}}`));
-  return agent?.match(/ni\{(\w+\[[^\]]*\])/)?.[1] ?? 'unknown';
+  // Mobile data prints a subtype, ni{MOBILE[LTE] ...}; Wi-Fi on Android 17 prints none, ni{WIFI ...}.
+  return agent?.match(/ni\{(\w+(?:\[[^\]]*\])?)/)?.[1] ?? 'unknown';
 }
 
 async function launch(log) {
