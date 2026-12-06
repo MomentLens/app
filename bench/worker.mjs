@@ -114,6 +114,8 @@ async function main() {
   const concurrency = Number(args.concurrency);
   if (!Number.isInteger(burst) || burst < 2)
     throw new Error('--burst must be a whole number of 2 or more');
+  if (!Number.isInteger(concurrency) || concurrency < 1)
+    throw new Error('--concurrency must be a whole number above 0');
   const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!publishableKey) throw new Error('Set SUPABASE_PUBLISHABLE_KEY, from apps/mobile/.env.');
   const id = vmId();

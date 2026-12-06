@@ -192,7 +192,10 @@ async function ensureAlbum() {
     await save();
   }
   const have = await uploadCount(state.album);
-  const need = Math.max(0, albumPhotos - (have ?? 0));
+  // An unknown count is not zero: uploading the full set again would double the album.
+  if (have === null)
+    throw new Error(`Could not read ${state.album.name}'s upload count. Is the API up?`);
+  const need = Math.max(0, albumPhotos - have);
   if (need) {
     const photo = await readFile(join(root, 'loadtest', 'fixtures', 'photo.jpg'));
     const thumbnail = await readFile(join(root, 'loadtest', 'fixtures', 'thumb.webp'));

@@ -33,9 +33,17 @@ import { single } from './lib/stats.mjs';
 
 const { values: args } = parseArgs({ options: { record: { type: 'boolean', default: false } } });
 const shell = process.platform === 'win32';
+// With a shell, Node joins the arguments with spaces and quotes none, so a temp folder under a
+// Windows profile such as C:\Users\First Last would split in two. cmd.exe takes double quotes.
+const quote = (a) => (shell && /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a);
 
 function run(cmd, cmdArgs, opts = {}) {
-  const r = spawnSync(cmd, cmdArgs, { encoding: 'utf8', maxBuffer: 64e6, shell, ...opts });
+  const r = spawnSync(cmd, cmdArgs.map(quote), {
+    encoding: 'utf8',
+    maxBuffer: 64e6,
+    shell,
+    ...opts,
+  });
   if (r.status !== 0)
     throw new Error(
       `${cmd} ${cmdArgs.join(' ')} failed (exit ${r.status}):\n${r.stdout}\n${r.stderr}`,
