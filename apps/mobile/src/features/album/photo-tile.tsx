@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { GLYPH, Glyph } from '@/components/ui/glyph';
+import { BENCH_ENABLED, benchMarkOnce } from '@/lib/bench-marks';
 import { presignedSource } from '@/lib/images';
 
 interface PhotoTileProps {
@@ -62,6 +63,10 @@ export const PhotoTile = memo(function PhotoTile({
       <Image
         source={presignedSource(image)}
         onError={() => onError(mediaId)}
+        // The bench build's end of shutter to album (D-196). expo-image fires onDisplay when the
+        // photo itself is drawn, from cache or the network, and never for a placeholder. Other
+        // builds pass nothing, so the native view sends no event.
+        onDisplay={BENCH_ENABLED ? () => benchMarkOnce('tile-shown', mediaId) : undefined}
         contentFit="cover"
         transition={150}
         accessibilityIgnoresInvertColors

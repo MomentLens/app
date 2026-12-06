@@ -17,6 +17,7 @@ import { useConsentGate } from '@/features/consent/use-consent-gate';
 import { LaunchIris } from '@/features/launch/launch-iris';
 import { initializeQueue, startUploads } from '@/features/upload-queue/queue';
 import { startMoveResume } from '@/features/my-media/move-runtime';
+import { useBenchReady } from '@/lib/bench-marks';
 import { persistOptions, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 import { useServiceStore } from '@/stores/service';
@@ -91,6 +92,8 @@ function RootLayout() {
     const timer = setTimeout(() => setLaunchDone(true), 4000);
     return () => clearTimeout(timer);
   }, [appDrawn, launchDone]);
+  // Half of the bench build's first-usable mark: touches reach the app from this frame on (D-196).
+  useBenchReady('launch', launchDone);
 
   // The provider restores the queries saved for an offline start before any query fetches (D-118).
   return (
