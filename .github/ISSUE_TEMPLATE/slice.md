@@ -1,6 +1,6 @@
 ---
 name: Work slice
-about: One slice from docs/WorkSlices.md. One issue, one stack of PRs.
+about: One slice from docs/WorkSlices.md. One issue, and one PR or one stack of PRs.
 title: "S-XX: <slice name>"
 ---
 
@@ -37,6 +37,7 @@ title: "S-XX: <slice name>"
 **Builds against:** <schema names and paths in packages/shared-types, endpoints and columns from the Depends on slices>
 **Produces:** <schemas, endpoints, tables and columns, jobs, R2 keys, screens that later slices read>
 **Schema stage:** <yes, or no because every schema it uses exists>
+**Shape:** <one PR, `feat/<id>`, when one developer runs every stage; or a stack, naming who runs which stage (D-195, D-197)>
 **Build order and files, one build session per package:**
 1. `apps/api`: <paths>
 2. `apps/mobile`: <paths>

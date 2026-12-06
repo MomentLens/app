@@ -1,5 +1,5 @@
 # MomentLens work slices
-> The assignable unit of work. One slice = one GitHub issue = one stack of PRs.
+> The assignable unit of work. One slice = one GitHub issue = one PR, or one stack of PRs when its stages have more than one owner (D-195).
 
 ## What this file is and is not
 
@@ -480,8 +480,9 @@ AsyncStorage anywhere. No Node APIs in the app.
 Order of work: follow .claude/skills/slice/SKILL.md and, for each stage,
 its file in .claude/skills/slice/stages/, exactly, the same stages the
 /slice command runs, each in a fresh session that starts from the slice
-card in the issue (Handbook §18.8). The slice ships as a stack of PRs,
-each branch cut from the one below; follow "The stack" in SKILL.md. Keep
+card in the issue (Handbook §18.8). The slice ships as one PR, or as a
+stack when the card's Shape says so; follow "The PR, or the stack" in
+SKILL.md. Keep
 its "Decision ledger" in every stage and post the stage's entry to the
 issue before the stage ends.
 0. Check that the issue of every slice in "Depends on" is closed, and read
