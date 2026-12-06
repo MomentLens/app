@@ -7,19 +7,20 @@
 //
 // - bench-admin and bench-guest accounts. The phone's bench app signs in as bench-guest, once, by
 //   hand. The password is in the state file, which git ignores; keep it out of chat.
-// - "Bench album": 200 published photos, uploaded by the Admin through pre-flight, R2 and
+// - "Bench album N": 200 published photos, uploaded by the Admin through pre-flight, R2 and
 //   completion (invariant 1), so the worker publishes them as it would any photo. The app runs
 //   browse it. Nothing is uploaded to it after setup, so Home shows the same album on every run.
 // - "Bench capture N": the Guest's camera target for shutter to album. The Admin checks the Guest
 //   in (spec §5.2, D-157), so pre-flight accepts the Guest's photos with no GPS or QR step.
 // - "Bench worker N": where worker.mjs uploads its bursts.
 //
-// Each event has one sub-event that started an hour before setup and ends a year later. Home
-// shows the album only once the first sub-event has started, and the camera opens only while one is
-// live (my-media-screen.tsx), so a schedule entirely in the future, as D-196 words it, would show
-// neither. With one long live sub-event, no status changes during any run, which is what D-196
-// asks for. Capture and worker events take a new number when their 2,000-upload cap (spec §4.17)
-// comes within the budget, so a run never meets the cap.
+// Each event has one sub-event that starts an hour before setup makes it and runs 14 days, the
+// most spec §4.17 allows (D-88). Home shows the album only once the first sub-event has started,
+// and the camera opens only while one is live (my-media-screen.tsx), so a schedule entirely in the
+// future, as D-196 words it, would show neither. With one live sub-event, no status changes during
+// a run, which is what D-196 asks for. Any event gets the next number once less than 2 days of it
+// are left, the album included (with 200 fresh uploads), and capture and worker events also when
+// their 2,000-upload cap (spec §4.17) comes within the budget (card revision 4, lib/state.mjs).
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -27,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { createApi, pool, uniqueJpeg } from './lib/api.mjs';
-import { statePath } from './lib/state.mjs';
+import { EVENT_SPAN_MS, replaceReason, statePath } from './lib/state.mjs';
 
 const UPLOADS_PER_EVENT = 2000;
 const HOUR = 3600 * 1000;
@@ -79,7 +80,7 @@ state.guest = { email: 'bench-guest@momentlens.me', userId: guest.userId };
 await save();
 
 async function createEvent(name) {
-  const now = Date.now();
+  const startsAt = Date.now() - HOUR;
   const created = api.expect(
     await api.call('POST', '/events', {
       token: admin.token,
@@ -92,8 +93,8 @@ async function createEvent(name) {
         subEvents: [
           {
             name: 'Bench',
-            startsAt: new Date(now - HOUR).toISOString(),
-            endsAt: new Date(now + 365 * 24 * HOUR).toISOString(),
+            startsAt: new Date(startsAt).toISOString(),
+            endsAt: new Date(startsAt + EVENT_SPAN_MS).toISOString(),
             venueIndex: 0,
             verificationRadiusM: 200,
           },
@@ -114,8 +115,9 @@ async function createEvent(name) {
     [200],
     'PUT album',
   );
-  console.log(`Created ${name}`);
-  return { id, name, subEventId: subEvents.subEvents[0].id };
+  const [only] = subEvents.subEvents;
+  console.log(`Created ${name}, live until ${only.endsAt}`);
+  return { id, name, subEventId: only.id, endsAt: only.endsAt };
 }
 
 async function uploadCount(event) {
@@ -155,16 +157,13 @@ async function joinAndCheckIn(event) {
   );
 }
 
-// An event with room for `budget` more uploads, or the next numbered one.
+// An event with 2 days left and room for `budget` more uploads, or the next numbered one.
 async function rotating(key, label, budget, withGuest) {
   const current = state[key];
-  if (current) {
-    const used = await uploadCount(current);
-    if (used !== null && used + budget <= UPLOADS_PER_EVENT) return;
-    console.log(
-      `${current.name} has ${used ?? 'an unknown number of'} uploads, so it gets a new event`,
-    );
-  }
+  const used = current ? await uploadCount(current) : null;
+  const reason = replaceReason(current, { now: Date.now(), used, budget, cap: UPLOADS_PER_EVENT });
+  if (!reason) return;
+  if (current) console.log(`${current.name} gets a new event: ${reason}`);
   const n = (current?.n ?? 0) + 1;
   state[key] = { ...(await createEvent(`${label} ${n}`)), n };
   if (withGuest) await joinAndCheckIn(state[key]);
@@ -180,9 +179,15 @@ async function publishedCount(event) {
   return (page.sectionCounts ?? []).reduce((sum, s) => sum + s.count, 0);
 }
 
+// The album never takes uploads after setup, so only time and --new-album replace it.
 async function ensureAlbum() {
-  if (!state.album || args['new-album']) {
-    state.album = { ...(await createEvent('Bench album')), mediaIds: [] };
+  const reason = args['new-album']
+    ? '--new-album asked for one'
+    : replaceReason(state.album, { now: Date.now() });
+  if (reason) {
+    if (state.album) console.log(`${state.album.name} gets a new album: ${reason}`);
+    const n = (state.album?.n ?? 0) + 1;
+    state.album = { ...(await createEvent(`Bench album ${n}`)), n, mediaIds: [] };
     await joinAndCheckIn(state.album);
     await save();
   }
@@ -191,7 +196,7 @@ async function ensureAlbum() {
   if (need) {
     const photo = await readFile(join(root, 'loadtest', 'fixtures', 'photo.jpg'));
     const thumbnail = await readFile(join(root, 'loadtest', 'fixtures', 'thumb.webp'));
-    console.log(`Uploading ${need} photos to Bench album`);
+    console.log(`Uploading ${need} photos to ${state.album.name}`);
     await pool(
       Array.from({ length: need }, (_, i) => i),
       4,
@@ -215,7 +220,7 @@ async function ensureAlbum() {
     if (published >= albumPhotos) break;
     if (Date.now() > deadline)
       throw new Error(
-        `Bench album has ${published} of ${albumPhotos} photos published after 20 minutes. Is the worker running?`,
+        `${state.album.name} has ${published} of ${albumPhotos} photos published after 20 minutes. Is the worker running?`,
       );
     console.log(`  ${published} of ${albumPhotos} published`);
     await new Promise((resolve) => setTimeout(resolve, 10000));

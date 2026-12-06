@@ -24,7 +24,7 @@ import { parseArgs } from 'node:util';
 
 import { createApi } from './lib/api.mjs';
 import { recordRun, ROOT } from './lib/result.mjs';
-import { readState } from './lib/state.mjs';
+import { assertLive, readState } from './lib/state.mjs';
 import { metric, single } from './lib/stats.mjs';
 import {
   alignLogs,
@@ -248,6 +248,8 @@ async function main() {
   if (!sh(`pm list packages ${PKG}`).includes(PKG))
     throw new Error(`${PKG} is not installed. Build the bench variant (bench/README.md).`);
   const state = readState(args['base-url']);
+  assertLive(state.album);
+  if (!args['skip-capture']) assertLive(state.capture);
   const api = createApi({ baseUrl: args['base-url'], publishableKey });
   const apk = sh(`pm path ${PKG}`)
     .replace(/^package:/, '')
