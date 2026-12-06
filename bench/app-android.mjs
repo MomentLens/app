@@ -27,11 +27,13 @@ import { recordRun, ROOT } from './lib/result.mjs';
 import { readState } from './lib/state.mjs';
 import { metric, single } from './lib/stats.mjs';
 import {
+  alignLogs,
   framesBetween,
   marks,
   readTrace,
   startTrace,
   stopTrace,
+  streamMarks,
   timeStep,
   traceProcessorVersion,
 } from './lib/trace.mjs';
@@ -191,38 +193,42 @@ async function shutterToAlbum(state, api, shots) {
     cursor = page.nextCursor;
   } while (cursor);
   const env = { EVENT: state.capture.name };
-  const since = phoneNow();
-  maestro('open-event.yaml', env);
-  maestro('open-my-media.yaml', env);
-  maestro('open-camera.yaml', env);
-  for (let s = 0; s < shots; s += 1) maestro('shutter.yaml', env);
-  maestro('close-camera.yaml', env);
-  maestro('open-home.yaml', env);
-  const shutters = appMarks(logcat(since)).filter((m) => m.mark === 'shutter');
-  if (shutters.length !== shots)
-    throw new Error(`${shots} presses gave ${shutters.length} admitted shots`);
-  const tiles = await waitForMark(
-    since,
-    (m) => m.mark === 'tile-shown' && !known.has(m.id) && m.t > shutters[0].t,
-    5 * 60 * 1000,
-    `tile for the new photos`,
-  ).then(async (found) => {
-    let all = found;
-    const deadline = Date.now() + 5 * 60 * 1000;
-    while (all.length < shots && Date.now() < deadline) {
+  // Streamed, not dumped: the Maestro flows take seconds each, long enough for the phone's full
+  // ring buffer to drop the shutter marks before a dump could read them.
+  const log = streamMarks(adbArgs, phoneNow());
+  try {
+    maestro('open-event.yaml', env);
+    maestro('open-my-media.yaml', env);
+    maestro('open-camera.yaml', env);
+    for (let s = 0; s < shots; s += 1) maestro('shutter.yaml', env);
+    maestro('close-camera.yaml', env);
+    maestro('open-home.yaml', env);
+    const shutters = appMarks(log.lines).filter((m) => m.mark === 'shutter');
+    if (shutters.length !== shots)
+      throw new Error(`${shots} presses gave ${shutters.length} admitted shots`);
+    // The first tile-shown mark of each new photo, by id.
+    const newTiles = () => {
+      const byId = new Map();
+      for (const m of appMarks(log.lines))
+        if (m.mark === 'tile-shown' && !known.has(m.id) && m.t > shutters[0].t && !byId.has(m.id))
+          byId.set(m.id, m.t);
+      return [...byId.values()];
+    };
+    const deadline = Date.now() + 10 * 60 * 1000;
+    let tiles = newTiles();
+    while (tiles.length < shots && Date.now() < deadline) {
       await sleep(1000);
-      all = appMarks(logcat(since)).filter(
-        (m) => m.mark === 'tile-shown' && !known.has(m.id) && m.t > shutters[0].t,
-      );
+      tiles = newTiles();
     }
-    if (all.length < shots)
-      throw new Error(`${all.length} of ${shots} new tiles shown after 5 minutes`);
-    return all;
-  });
-  maestro('back.yaml', env);
-  // Tiles appear newest first and shots are not tied to ids, so a burst is timed as a whole:
-  // the first shutter to the last tile.
-  return Math.max(...tiles.map((m) => m.t)) - shutters[0].t;
+    if (tiles.length < shots)
+      throw new Error(`${tiles.length} of ${shots} new tiles shown after 10 minutes`);
+    maestro('back.yaml', env);
+    // Tiles appear newest first and shots are not tied to ids, so a burst is timed as a whole:
+    // the first shutter to the last tile.
+    return Math.max(...tiles) - shutters[0].t;
+  } finally {
+    await log.stop();
+  }
 }
 
 async function main() {
@@ -272,20 +278,25 @@ async function main() {
       ]);
       const env = { EVENT: state.album.name };
       for (let i = 0; i < runs; i += 1) {
-        const pid = await startTrace(adbArgs, PKG);
+        const log = streamMarks(adbArgs, phoneNow());
         const traceFile = join(runDir, `run-${i}.pftrace`);
+        let lines;
         try {
-          cold.push(await coldStart(i));
-          await transitions(i, env);
+          const pid = await startTrace(adbArgs, PKG);
+          try {
+            cold.push(await coldStart(i));
+            await transitions(i, env);
+          } finally {
+            await stopTrace(adbArgs, pid, traceFile);
+          }
         } finally {
-          await stopTrace(adbArgs, pid, traceFile);
+          lines = await log.stop();
         }
         const trace = readTrace(traceFile, PKG);
-        const all = marks(trace.logs);
+        const all = marks(alignLogs(trace.clock, lines));
         const launchGo = all.find((m) => m.host === 'go' && m.name === 'launch');
         const launchEnd = all.find((m) => m.host === 'end' && m.name === 'launch');
-        if (!launchGo || !launchEnd)
-          throw new Error('The trace has no launch markers; is android.log recording?');
+        if (!launchGo || !launchEnd) throw new Error('Logcat has no launch markers for this round');
         steps.launch_to_events.push(framesBetween(trace, launchGo.ts, launchEnd.ts));
         for (const t of TRANSITIONS) steps[t.name].push(timeStep(trace, all, t.name, i, t.screen));
         console.error(`run ${i + 1} of ${runs}: cold start ${cold.at(-1)} ms`);
@@ -315,6 +326,7 @@ async function main() {
           better: 'lower',
           samples: list.length,
           frames_drawn: list.reduce((sum, s) => sum + s.frames, 0),
+          self_jank: list.reduce((sum, s) => sum + s.selfJank, 0),
         };
       }
       if (!args['skip-capture']) {

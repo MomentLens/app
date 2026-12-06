@@ -1,4 +1,4 @@
-// Records a Perfetto trace on the phone and reads frames, taps and marks from it with
+// Records a Perfetto trace on the phone and reads frames and taps from it with
 // trace_processor_shell on the Mac (D-196, card revision 2). Pinned to v58.3, the Perfetto the
 // Pixel 7 Pro runs, so the SQL below meets the tables it was written against.
 //
@@ -6,25 +6,28 @@
 //   tap          the app's main thread receiving the touch (its first input slice after the step)
 //   touch ack    tap to the end of the app's first frame after it
 //   destination  tap to the end of the app's first frame after the screen-<name> mark
-//   dropped      the app's frames in the step whose jank_type is a missed deadline
+//   dropped      the app's frames in the step that Perfetto tags as jank a person sees
+//   self jank    the part of those whose cause Perfetto puts in the app
 // A frame's end in actual_frame_timeline_slice is max(GPU done, posted to SurfaceFlinger), not the
 // moment the display showed it, so both times stop at "frame ready".
+//
+// The marks (the host's step lines and the app's MLBENCH lines) come from logcat, not the trace.
+// Perfetto's android.log source records nothing on a user build: a trace of the Pixel 7 Pro
+// (Android 17, user) held no log rows at all. Logcat stamps each line with CLOCK_REALTIME and the
+// trace runs on CLOCK_BOOTTIME, so alignLogs() moves each line onto trace time through the clock
+// snapshots Perfetto writes into every trace. Logcat is streamed for the whole round, because the
+// phone's 256 KiB ring buffer is full in normal use and would drop the round's first marks.
 import { spawn, spawnSync } from 'node:child_process';
 
 export const TRACE_PROCESSOR_VERSION = 'v58.3';
 const DEVICE_TRACE = '/data/misc/perfetto-traces/momentlens-bench.pftrace';
 
+// write_into_file is required: without it, stopping the background session with SIGTERM wrote a
+// file holding ftrace but no frames and no process names (measured on the Pixel 7 Pro, v58.3).
 export function traceConfig(pkg) {
   return `buffers { size_kb: 131072 fill_policy: DISCARD }
 buffers { size_kb: 8192 fill_policy: DISCARD }
 data_sources { config { name: "android.surfaceflinger.frametimeline" } }
-data_sources {
-  config {
-    name: "android.log"
-    target_buffer: 1
-    android_log_config { log_ids: LID_DEFAULT filter_tags: "ReactNativeJS" filter_tags: "MLBENCH_HOST" }
-  }
-}
 data_sources {
   config {
     name: "linux.process_stats"
@@ -49,6 +52,8 @@ data_sources {
   }
 }
 duration_ms: 900000
+write_into_file: true
+file_write_period_ms: 2500
 `;
 }
 
@@ -137,17 +142,13 @@ export function parseCsv(text) {
   return (body ?? []).map((r) => Object.fromEntries(header.map((h, i) => [h, r[i]])));
 }
 
+// v58.3's query command prints CSV on stdout and its progress on stderr.
 function query(tracePath, sql) {
-  // --format csv also keeps the shell out of its agent mode, which caps rows.
-  const r = spawnSync(
-    'trace_processor_shell',
-    ['query', '--format', 'csv', '--no-progress', '-f', '-', tracePath],
-    {
-      input: sql,
-      encoding: 'utf8',
-      maxBuffer: 256e6,
-    },
-  );
+  const r = spawnSync('trace_processor_shell', ['query', '-f', '-', tracePath], {
+    input: sql,
+    encoding: 'utf8',
+    maxBuffer: 256e6,
+  });
   if (r.status !== 0)
     throw new Error(`trace_processor_shell failed: ${r.stderr.trim().split('\n').at(-1)}`);
   return parseCsv(r.stdout);
@@ -159,17 +160,19 @@ export function readTrace(tracePath, pkg) {
     rows.map((r) =>
       Object.fromEntries(Object.entries(r).map(([k, v]) => [k, keys.includes(k) ? Number(v) : v])),
     );
-  const logs = n(
+  // REALTIME readings stay strings: in nanoseconds they pass 2^53, beyond a Number's exact range.
+  const clock = n(
     query(
       tracePath,
-      `select ts, tag, msg from android_logs where tag in ('ReactNativeJS', 'MLBENCH_HOST') order by ts`,
+      `select ts, clock_value as realtime from clock_snapshot where clock_name = 'REALTIME' order by ts`,
     ),
     ['ts'],
   );
+  if (!clock.length) throw new Error(`${tracePath} has no REALTIME clock snapshot`);
   const frames = n(
     query(
       tracePath,
-      `select f.ts, f.dur, f.jank_type from actual_frame_timeline_slice f join process p using (upid)
+      `select f.ts, f.dur, f.jank_type, f.jank_tag from actual_frame_timeline_slice f join process p using (upid)
        where p.name = '${pkg}' order by f.ts`,
     ),
     ['ts', 'dur'],
@@ -183,10 +186,86 @@ export function readTrace(tracePath, pkg) {
     ),
     ['ts'],
   );
-  return { logs, frames, inputs };
+  return { clock, frames, inputs };
 }
 
-const missed = (jank) => jank && jank !== 'None' && !/buffer stuffing/i.test(jank);
+// One line of `logcat -v epoch -v nsec`, or null. ns is the REALTIME stamp as a BigInt.
+export function parseLogcatLine(line) {
+  const m = line.match(/^\s*(\d+)\.(\d{9})\s+\d+\s+\d+\s+\w\s+([^:]+?)\s*:\s(.*)$/);
+  if (!m) return null;
+  return { ns: BigInt(m[1]) * 1_000_000_000n + BigInt(m[2]), tag: m[3], msg: m[4] };
+}
+
+// Logcat lines onto trace time, each through the clock snapshot nearest it. Between snapshots
+// REALTIME and BOOTTIME move together unless NTP steps the wall clock, which a round's few minutes
+// make unlikely and the nearest snapshot keeps small.
+export function alignLogs(clock, lines) {
+  const snaps = clock.map((c) => ({ ts: c.ts, realtime: BigInt(c.realtime) }));
+  return lines.map((l) => {
+    let best = snaps[0];
+    for (const s of snaps) {
+      const d = (a) => (a < 0n ? -a : a);
+      if (d(s.realtime - l.ns) < d(best.realtime - l.ns)) best = s;
+    }
+    return { ts: best.ts + Number(l.ns - best.realtime), tag: l.tag, msg: l.msg };
+  });
+}
+
+// Streams the two mark tags from logcat. `lines` grows as lines arrive; stop() ends the stream and
+// returns them all.
+export function streamMarks(adb, since) {
+  const child = spawn('adb', [
+    ...adb,
+    'logcat',
+    '-v',
+    'epoch',
+    '-v',
+    'nsec',
+    '-b',
+    'main',
+    '-T',
+    since,
+    '-s',
+    'ReactNativeJS:V',
+    'MLBENCH_HOST:V',
+  ]);
+  const lines = [];
+  let rest = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (d) => {
+    const parts = (rest + d).split('\n');
+    rest = parts.pop();
+    for (const p of parts) {
+      const l = parseLogcatLine(p);
+      if (l) lines.push(l);
+    }
+  });
+  return {
+    lines,
+    async stop() {
+      // The phone flushes its last lines a moment after they are written.
+      await new Promise((r) => setTimeout(r, 500));
+      child.kill('SIGTERM');
+      await new Promise((r) => (child.exitCode === null ? child.on('close', r) : r()));
+      const last = parseLogcatLine(rest);
+      if (last) lines.push(last);
+      return lines;
+    },
+  };
+}
+
+// Perfetto's own jank_tag for an app frame (frame_timeline_event_parser.cc, v58.3). "Self Jank" is
+// App Deadline Missed, App Resynced Jitter or Unknown; "Other Jank" is SurfaceFlinger or the
+// display; "Dropped Frame" never reached the screen. Not counted: "Buffer Stuffing" (late but
+// smooth), "Non-perceivable Jank" (a frame with nothing animating, or the display off), "No Jank".
+const SEEN = new Set(['Self Jank', 'Other Jank', 'Dropped Frame']);
+function jank(window) {
+  return {
+    frames: window.length,
+    dropped: window.filter((f) => SEEN.has(f.jank_tag)).length,
+    selfJank: window.filter((f) => f.jank_tag === 'Self Jank').length,
+  };
+}
 
 // The marks in a trace's logs: host step lines and the app's MLBENCH lines.
 export function marks(logs) {
@@ -210,8 +289,7 @@ export function marks(logs) {
 export function timeStep(trace, all, name, i, screen) {
   const start = all.find((m) => m.host === 'go' && m.name === name && m.i === i);
   const end = all.find((m) => m.host === 'end' && m.name === name && m.i === i);
-  if (!start || !end)
-    throw new Error(`The trace has no step markers for ${name} ${i}; is android.log recording?`);
+  if (!start || !end) throw new Error(`Logcat has no step markers for ${name} ${i}`);
   const tap = trace.inputs.find((s) => s.ts > start.ts && s.ts < end.ts);
   if (!tap) throw new Error(`No input reached the app during ${name} ${i}`);
   const frameEnd = (f) => f.ts + f.dur;
@@ -222,12 +300,10 @@ export function timeStep(trace, all, name, i, screen) {
   return {
     ackMs: ack ? (frameEnd(ack) - tap.ts) / 1e6 : null,
     destinationMs: destFrame ? (frameEnd(destFrame) - tap.ts) / 1e6 : null,
-    frames: window.length,
-    dropped: window.filter((f) => missed(f.jank_type)).length,
+    ...jank(window),
   };
 }
 
 export function framesBetween(trace, fromTs, toTs) {
-  const window = trace.frames.filter((f) => f.ts >= fromTs && f.ts < toTs);
-  return { frames: window.length, dropped: window.filter((f) => missed(f.jank_type)).length };
+  return jank(trace.frames.filter((f) => f.ts >= fromTs && f.ts < toTs));
 }
