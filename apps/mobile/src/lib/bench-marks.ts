@@ -18,7 +18,10 @@ export const BENCH_ENABLED = process.env.EXPO_PUBLIC_BENCH === '1';
 // The four screens a timed tap lands on. Launch to Events is timed by first-usable instead.
 export type BenchScreen = 'home' | 'viewer' | 'capture' | 'my-media';
 
-export type BenchMarkName = 'first-usable' | 'shutter' | 'tile-shown' | `screen-${BenchScreen}`;
+// `shutter-void` follows a `shutter` whose photo will never reach the album: it failed to save, or
+// it was saved without joining the upload queue. The harness stops on it instead of waiting for a tile.
+export type BenchMarkName =
+  'first-usable' | 'shutter' | 'shutter-void' | 'tile-shown' | `screen-${BenchScreen}`;
 
 // A mark carries a row id and nothing else, so no URL, token or name reaches a result file
 // (invariant 3). The bench result writer rejects those shapes too.
