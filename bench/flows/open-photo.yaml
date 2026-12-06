@@ -1,6 +1,10 @@
-# Album tile to the viewer: taps the first photo in Home's grid.
+# Album tile to the viewer: taps the first photo in Home's grid, then waits for the viewer's
+# "Photo N of M".
 appId: me.momentlens.app.bench
 ---
 - tapOn:
     text: 'Event photo'
     index: 0
+- extendedWaitUntil:
+    visible: 'Photo [0-9]+ of [0-9]+'
+    timeout: 15000

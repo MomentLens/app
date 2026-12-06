@@ -1,3 +1,8 @@
 appId: me.momentlens.app.bench
 ---
 - tapOn: 'Home'
+- extendedWaitUntil:
+    visible:
+      text: 'Home'
+      selected: true
+    timeout: 15000

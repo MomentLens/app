@@ -1,3 +1,10 @@
+# Back from the camera to My Media. A close the app did not act on fails here, by name, rather
+# than at the next step.
 appId: me.momentlens.app.bench
 ---
 - tapOn: 'Close camera'
+- extendedWaitUntil:
+    visible:
+      text: 'My Media'
+      selected: true
+    timeout: 15000
