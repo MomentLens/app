@@ -4,6 +4,11 @@
 //
 //   SUPABASE_PUBLISHABLE_KEY=... node bench/app-android.mjs --device "Pixel 7 Pro" [--runs 10]
 //
+// The phone is driven with adb alone. One untimed pass reads each screen's accessibility tree for
+// where to tap (lib/ui.mjs). The measured rounds then tap those points with `adb shell input`, under
+// 0.1 s a tap, and learn that a tap landed from the app's own marks, streamed from logcat as they
+// print. A Maestro flow took about 7.5 s a tap and polled the screen to see where it was.
+//
 // Before every cold start the app is force-stopped and compiled the same way, `-m verify`, which is
 // where a fresh install sits, as a Guest's phone is on the wedding day (D-196). Nothing may be in
 // the upload queue when the app is force-stopped (spec §5.4), so capture runs last and the script
@@ -37,10 +42,12 @@ import {
   timeStep,
   traceProcessorVersion,
 } from './lib/trace.mjs';
+import { center, findNode, parseUiDump } from './lib/ui.mjs';
 
 const PKG = 'me.momentlens.app.bench';
-const FLOWS = join(ROOT, 'bench', 'flows');
 const RUNS_DIR = join(ROOT, 'bench', '.runs');
+// My Media's camera button, labelled with the live sub-event's name.
+const OPEN_CAMERA = /^Open camera for /;
 
 const { values: args } = parseArgs({
   options: {
@@ -63,19 +70,7 @@ function adb(...a) {
 }
 const sh = (cmd) => adb('shell', cmd).trim();
 const hostMark = (kind, name, i) => sh(`log -t MLBENCH_HOST "${kind} ${name} ${i}"`);
-
-// One flow, one tap. --no-reinstall-driver keeps Maestro's driver on the phone between flows:
-// reinstalling it took 16 to 41 s a flow on the Pixel 7 Pro, against 7.5 s without.
-function maestro(flow, env = {}) {
-  const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
-  const device = args.serial ? ['--device', args.serial] : [];
-  const r = spawnSync(
-    'maestro',
-    [...device, 'test', '--no-reinstall-driver', ...envArgs, join(FLOWS, flow)],
-    { encoding: 'utf8' },
-  );
-  if (r.status !== 0) throw new Error(`Maestro flow ${flow} failed:\n${r.stdout.slice(-2000)}`);
-}
+const tap = ([x, y]) => sh(`input tap ${x} ${y}`);
 
 // A round's marks, kept beside its trace so a failed round can be read afterwards: the phone's
 // ring buffer has dropped them within minutes.
@@ -90,16 +85,6 @@ function toolVersion(cmd, flag = '--version') {
   return (r.stdout || r.stderr).trim().split('\n')[0];
 }
 
-// Logcat lines since `since` (phone epoch seconds, as logcat -T takes them), main and events buffers.
-function logcat(since) {
-  return adb('logcat', '-d', '-v', 'epoch', '-b', 'main', '-b', 'events', '-T', since)
-    .split('\n')
-    .map((line) => {
-      const m = line.match(/^\s*(\d+\.\d+)\s+\d+\s+\d+\s+\w\s+([^:]+?)\s*:\s(.*)$/);
-      return m && { t: Math.round(Number(m[1]) * 1000), tag: m[2], msg: m[3] };
-    })
-    .filter(Boolean);
-}
 const appMarks = (lines) =>
   lines
     .filter((l) => l.tag === 'ReactNativeJS' && l.msg.startsWith('MLBENCH '))
@@ -111,15 +96,67 @@ const appMarks = (lines) =>
       }
     });
 const phoneNow = () => sh('date +%s.%N').slice(0, 14);
+const screen = (name) => (m) => m.mark === `screen-${name}`;
+const isMark = (name) => (m) => m.mark === name;
 
-async function waitForMark(since, test, timeoutMs, what) {
+// The first app mark from line `from` of a stream on that passes `test`. Node is already reading
+// the stream, so a mark is seen within about 25 ms of logcat printing it.
+async function waitMark(log, from, test, timeoutMs, what) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const found = appMarks(logcat(since)).filter(test);
-    if (found.length) return found;
+    const hit = appMarks(log.lines.slice(from)).find(test);
+    if (hit) return hit;
     if (Date.now() > deadline) throw new Error(`No ${what} within ${timeoutMs / 1000} s`);
-    await sleep(500);
+    await sleep(25);
   }
+}
+
+// Taps a point and waits for the destination's screen mark.
+async function go(log, point, name) {
+  const from = log.lines.length;
+  tap(point);
+  return waitMark(log, from, screen(name), 15000, `screen-${name} mark after the tap at ${point}`);
+}
+
+async function back(log, name) {
+  const from = log.lines.length;
+  sh('input keyevent KEYCODE_BACK');
+  return waitMark(log, from, screen(name), 15000, `screen-${name} mark after Back`);
+}
+
+// The screen's accessibility tree, read again each second until `want` finds what it needs. A dump
+// takes about 2.3 s and loads the phone, so none runs inside a measured step.
+async function screenNodes(want, what) {
+  let nodes = [];
+  for (let k = 0; k < 8; k += 1) {
+    const r = spawnSync('adb', [...adbArgs, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], {
+      encoding: 'utf8',
+      maxBuffer: 16e6,
+      timeout: 30000,
+    });
+    nodes = parseUiDump(r.stdout ?? '');
+    if (want(nodes)) return nodes;
+    await sleep(1000);
+  }
+  const seen = nodes
+    .map((n) => n.desc || n.text)
+    .filter(Boolean)
+    .slice(0, 12)
+    .join(' | ');
+  throw new Error(`${what} never appeared. On screen: ${seen || 'nothing; the dump failed'}`);
+}
+async function locate(label, what) {
+  return center(findNode(await screenNodes((ns) => findNode(ns, label), what), label));
+}
+
+// The launch's wm_create_activity line in logcat's events buffer, in phone epoch ms.
+function launchedAt(since) {
+  const line = adb('logcat', '-d', '-v', 'epoch', '-b', 'events', '-T', since)
+    .split('\n')
+    .find((l) => l.includes('wm_create_activity') && l.includes(`${PKG}/.MainActivity`));
+  const t = line?.match(/^\s*(\d+\.\d+)\s/)?.[1];
+  if (!t) throw new Error('No wm_create_activity line for the launch');
+  return Math.round(Number(t) * 1000);
 }
 
 function compileState() {
@@ -144,55 +181,85 @@ function defaultNetwork() {
   return agent?.match(/ni\{(\w+\[[^\]]*\])/)?.[1] ?? 'unknown';
 }
 
-async function coldStart(i) {
+async function launch(log) {
+  sh(`am force-stop ${PKG}`);
+  const from = log.lines.length;
+  sh(`am start -n ${PKG}/.MainActivity`);
+  return waitMark(log, from, isMark('first-usable'), 30000, 'first-usable mark');
+}
+
+// Where each tap of a round lands, read from the screens once, untimed. Every round taps the same
+// points, and each step checks its destination's mark, so a point that moved fails the round by
+// name instead of timing the wrong screen.
+async function discover(eventName) {
+  const log = streamMarks(adbArgs, phoneNow());
+  try {
+    await launch(log);
+    const at = { event: await locate(eventName, `The "${eventName}" row on Events`) };
+    await go(log, at.event, 'home');
+    const home = await screenNodes(
+      (ns) => findNode(ns, 'Event photo') && findNode(ns, 'My Media'),
+      'A photo tile on Home',
+    );
+    at.tile = center(findNode(home, 'Event photo'));
+    at.home = center(findNode(home, 'Home'));
+    at.myMedia = center(findNode(home, 'My Media'));
+    await go(log, at.myMedia, 'my-media');
+    at.camera = await locate(OPEN_CAMERA, 'The camera button on My Media');
+    return at;
+  } finally {
+    await log.stop();
+  }
+}
+
+async function coldStart(log, i) {
   sh(`am force-stop ${PKG}`);
   sh(`cmd package compile -f -m verify ${PKG}`);
   await sleep(1000);
   const since = phoneNow();
   hostMark('go', 'launch', i);
-  sh(`am start -n ${PKG}/.MainActivity`);
-  const [usable] = await waitForMark(
-    since,
-    (m) => m.mark === 'first-usable',
-    30000,
-    'first-usable mark',
-  );
+  const usable = await launch(log);
   await sleep(1500);
   hostMark('end', 'launch', i);
-  const created = logcat(since).find(
-    (l) => l.tag === 'wm_create_activity' && l.msg.includes(`${PKG}/.MainActivity`),
-  );
-  if (!created) throw new Error('No wm_create_activity line for the launch');
-  return usable.t - created.t;
+  return usable.t - launchedAt(since);
 }
 
-// The four tapped transitions, as Maestro flows, each followed by its way back.
+// The four tapped transitions. Each step is its start mark and its tap in one adb call, the
+// destination's mark, a second for the transition's frames, then its end mark.
 const TRANSITIONS = [
-  { name: 'events_to_home', flow: 'open-event.yaml', screen: 'home', back: null },
-  { name: 'tile_to_viewer', flow: 'open-photo.yaml', screen: 'viewer', back: 'back.yaml' },
-  { name: 'home_to_my_media', flow: 'open-my-media.yaml', screen: 'my-media', back: null },
-  {
-    name: 'my_media_to_capture',
-    flow: 'open-camera.yaml',
-    screen: 'capture',
-    back: 'close-camera.yaml',
-  },
+  { name: 'events_to_home', at: 'event', screen: 'home' },
+  { name: 'tile_to_viewer', at: 'tile', screen: 'viewer' },
+  { name: 'home_to_my_media', at: 'myMedia', screen: 'my-media' },
+  { name: 'my_media_to_capture', at: 'camera', screen: 'capture' },
 ];
 
-async function transitions(i, env) {
+async function transitions(log, i, at) {
   for (const t of TRANSITIONS) {
-    hostMark('go', t.name, i);
-    maestro(t.flow, env);
+    // The grid must hold a tile before one is tapped.
+    if (t.name === 'tile_to_viewer')
+      await waitMark(log, 0, isMark('tile-shown'), 15000, 'tile-shown mark on Home');
+    const [x, y] = at[t.at];
+    const from = log.lines.length;
+    sh(`log -t MLBENCH_HOST "go ${t.name} ${i}"; input tap ${x} ${y}`);
+    await waitMark(
+      log,
+      from,
+      screen(t.screen),
+      15000,
+      `screen-${t.screen} mark after the ${t.name} tap at ${x},${y}`,
+    );
     await sleep(1000);
     hostMark('end', t.name, i);
-    if (t.back) maestro(t.back, env);
+    // Out of the viewer, and a second for the way back to finish before the next step starts.
+    if (t.name === 'tile_to_viewer') {
+      await back(log, 'home');
+      await sleep(1000);
+    }
   }
-  maestro('open-home.yaml', env);
-  maestro('back.yaml', env);
+  // The round ends on Capture: the next round's force-stop closes the camera.
 }
 
-// Shoots `shots` photos in the capture event and times each to its tile on Home.
-async function shutterToAlbum(state, api, shots, runDir) {
+async function knownMedia(api, state) {
   const guest = await api.signIn(state.guest.email, state.password);
   const known = new Set();
   let cursor;
@@ -209,42 +276,71 @@ async function shutterToAlbum(state, api, shots, runDir) {
     page.media.forEach((m) => known.add(m.id));
     cursor = page.nextCursor;
   } while (cursor);
-  const env = { EVENT: state.capture.name };
-  // Streamed, not dumped: the Maestro flows take seconds each, long enough for the phone's full
-  // ring buffer to drop the shutter marks before a dump could read them.
+  return known;
+}
+
+// From Home: opens the camera, presses until it has taken `shots`, returns to Home and waits for
+// each new photo's tile. The shutter is pressed every 250 ms: a press while the last shot is still
+// being saved finds the button disabled and does nothing, so each shot is taken within 250 ms of
+// the camera being ready for it.
+async function shoot(log, at, known, shots) {
+  await go(log, at.myMedia, 'my-media');
+  await go(log, await locate(OPEN_CAMERA, 'The camera button on My Media'), 'capture');
+  const shutter = center(
+    findNode(
+      await screenNodes((ns) => findNode(ns, 'Take photo')?.enabled, 'An enabled "Take photo"'),
+      'Take photo',
+    ),
+  );
+  const from = log.lines.length;
+  const taken = () => appMarks(log.lines.slice(from)).filter(isMark('shutter'));
+  const deadline = Date.now() + 30000;
+  while (taken().length < shots) {
+    if (Date.now() > deadline) throw new Error(`The camera took ${taken().length} of ${shots}`);
+    tap(shutter);
+    await sleep(250);
+  }
+  await back(log, 'my-media');
+  await go(log, at.home, 'home');
+  const shutters = taken();
+  if (shutters.length !== shots)
+    throw new Error(`Asked for ${shots} shots, the camera took ${shutters.length}`);
+
+  // The first tile-shown mark of each new photo, by id.
+  const newTiles = () => {
+    const byId = new Map();
+    for (const m of appMarks(log.lines.slice(from)))
+      if (m.mark === 'tile-shown' && !known.has(m.id) && !byId.has(m.id)) byId.set(m.id, m.t);
+    return byId;
+  };
+  const end = Date.now() + 10 * 60 * 1000;
+  let tiles = newTiles();
+  for (let k = 1; tiles.size < shots && Date.now() < end; k += 1) {
+    await sleep(500);
+    // The screen goes off after 5 minutes without a touch, and an app in the background shows
+    // no tiles. A wake key resets that timer and never reaches the app.
+    if (k % 120 === 0) sh('input keyevent KEYCODE_WAKEUP');
+    tiles = newTiles();
+  }
+  if (tiles.size < shots)
+    throw new Error(`${tiles.size} of ${shots} new tiles shown after 10 minutes`);
+  for (const id of tiles.keys()) known.add(id);
+  // Tiles appear newest first and shots are not tied to ids, so a burst is timed as a whole:
+  // the first shutter to the last tile.
+  return Math.max(...tiles.values()) - shutters[0].t;
+}
+
+async function capture(api, state, at, runDir) {
+  const known = await knownMedia(api, state);
   const log = streamMarks(adbArgs, phoneNow());
   try {
-    maestro('open-event.yaml', env);
-    maestro('open-my-media.yaml', env);
-    maestro('open-camera.yaml', env);
-    for (let s = 0; s < shots; s += 1) maestro('shutter.yaml', env);
-    maestro('close-camera.yaml', env);
-    maestro('open-home.yaml', env);
-    const shutters = appMarks(log.lines).filter((m) => m.mark === 'shutter');
-    if (shutters.length !== shots)
-      throw new Error(`${shots} presses gave ${shutters.length} admitted shots`);
-    // The first tile-shown mark of each new photo, by id.
-    const newTiles = () => {
-      const byId = new Map();
-      for (const m of appMarks(log.lines))
-        if (m.mark === 'tile-shown' && !known.has(m.id) && m.t > shutters[0].t && !byId.has(m.id))
-          byId.set(m.id, m.t);
-      return [...byId.values()];
-    };
-    const deadline = Date.now() + 10 * 60 * 1000;
-    let tiles = newTiles();
-    while (tiles.length < shots && Date.now() < deadline) {
-      await sleep(1000);
-      tiles = newTiles();
-    }
-    if (tiles.length < shots)
-      throw new Error(`${tiles.length} of ${shots} new tiles shown after 10 minutes`);
-    maestro('back.yaml', env);
-    // Tiles appear newest first and shots are not tied to ids, so a burst is timed as a whole:
-    // the first shutter to the last tile.
-    return Math.max(...tiles) - shutters[0].t;
+    await launch(log);
+    await go(log, await locate(state.capture.name, `The "${state.capture.name}" row`), 'home');
+    const one = await shoot(log, at, known, 1);
+    const burst = await shoot(log, at, known, 5);
+    return { one, burst };
   } finally {
-    saveMarks(join(runDir, `capture-${shots}.marks.txt`), await log.stop());
+    saveMarks(join(runDir, 'capture.marks.txt'), await log.stop());
   }
 }
 
@@ -258,7 +354,6 @@ async function main() {
   const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!publishableKey) throw new Error('Set SUPABASE_PUBLISHABLE_KEY, from apps/mobile/.env.');
   const tools = {
-    maestro: toolVersion('maestro'),
     trace_processor: traceProcessorVersion(),
     adb: toolVersion('adb', 'version'),
   };
@@ -273,6 +368,10 @@ async function main() {
     .split('\n')[0];
   const runDir = join(RUNS_DIR, new Date().toISOString().replace(/[:.]/g, '-'));
   mkdirSync(runDir, { recursive: true });
+  // A Maestro driver left running by the e2e flows holds the phone's one UI automation connection,
+  // and `uiautomator dump` is killed while it does. Stopping a package that is not installed is a
+  // no-op.
+  sh('am force-stop dev.mobile.maestro');
 
   const { path } = await recordRun({
     kind: 'app-android',
@@ -291,12 +390,13 @@ async function main() {
       network: defaultNetwork(),
     },
     measure: async () => {
+      const at = await discover(state.album.name);
+      console.error(`Tap points: ${JSON.stringify(at)}`);
       const cold = [];
       const steps = Object.fromEntries([
         ['launch_to_events', []],
         ...TRANSITIONS.map((t) => [t.name, []]),
       ]);
-      const env = { EVENT: state.album.name };
       for (let i = 0; i < runs; i += 1) {
         const log = streamMarks(adbArgs, phoneNow());
         const traceFile = join(runDir, `run-${i}.pftrace`);
@@ -304,8 +404,8 @@ async function main() {
         try {
           const pid = await startTrace(adbArgs, PKG);
           try {
-            cold.push(await coldStart(i));
-            await transitions(i, env);
+            cold.push(await coldStart(log, i));
+            await transitions(log, i, at);
           } finally {
             await stopTrace(adbArgs, pid, traceFile);
           }
@@ -351,12 +451,9 @@ async function main() {
         };
       }
       if (!args['skip-capture']) {
-        metrics.shutter_to_album_one_ms = single(await shutterToAlbum(state, api, 1, runDir), {
-          unit: 'ms',
-        });
-        metrics.shutter_to_album_burst5_ms = single(await shutterToAlbum(state, api, 5, runDir), {
-          unit: 'ms',
-        });
+        const shot = await capture(api, state, at, runDir);
+        metrics.shutter_to_album_one_ms = single(shot.one, { unit: 'ms' });
+        metrics.shutter_to_album_burst5_ms = single(shot.burst, { unit: 'ms' });
       }
       return { metrics, device: { art_compile: art } };
     },

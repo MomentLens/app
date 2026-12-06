@@ -1,4 +1,4 @@
 # The bench accounts' password and event ids, per server (setup.mjs).
 .state/
-# Perfetto traces and Maestro output from app runs, which can hold screenshots of photos.
+# Perfetto traces and logcat marks from app runs.
 .runs/
