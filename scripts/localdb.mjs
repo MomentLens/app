@@ -1,0 +1,238 @@
+// A throwaway database for the RLS and worker SQL suites, the way CI's job `RLS and worker SQL,
+// dev project` runs them (D-195, D-197). It never reaches the dev or stable project.
+//
+//   node scripts/localdb.mjs up     start it; prints the settings the suites need
+//   node scripts/localdb.mjs down   stop it and the stand-in Auth
+//
+// `up` starts supabase/postgres at the tag the dev server runs, on 127.0.0.1:54329, then applies
+// supabase/test/ci-bootstrap.sql as supabase_admin and every migration in supabase/migrations/ in
+// order as postgres, each in one transaction and stopping at the first error. It then runs
+// supabase/test/shim.test.mjs, because a wrong auth.uid() lets every negative test pass (fu-8-02),
+// starts supabase/test/stand-in-auth.mjs on 127.0.0.1:54321, and makes one account, which the
+// worker's SQL test needs to own its test photo. Any failure exits non-zero.
+//
+// The settings go to .slices/localdb/env, and to $GITHUB_ENV in CI. On a developer's machine,
+// load that file so the root .env's dev-project values are not used:
+//
+//   node --env-file=.slices/localdb/env scripts/verify.mjs rls worker-sql --force
+//
+// It needs Docker and Node; psql runs inside the container. The suites still need what
+// scripts/verify.mjs names: pnpm for rls, the worker's Python for worker-sql. The Realtime delivery
+// test skips here (RLS_LOCAL_DB) and r2-bucket.test.ts does not run; both run through the tunnel.
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+// The db image in Supabase's docker-compose.yml at the commit infra/supabase/setup.sh pins.
+const IMAGE = 'supabase/postgres:17.6.1.136';
+const CONTAINER = 'momentlens-localdb';
+const PG_PORT = 54329;
+const AUTH_PORT = 54321;
+// Not secrets: a container on loopback that lives for one run. ci-bootstrap.sql sets the same.
+const PASSWORD = 'postgres';
+const state = join(root, '.slices', 'localdb');
+const pidFile = join(state, 'auth.pid');
+
+const db = (login) => `postgresql://${login}:${PASSWORD}@127.0.0.1:${PG_PORT}/postgres`;
+const settings = {
+  SUPABASE_URL: `http://127.0.0.1:${AUTH_PORT}`,
+  // The stand-in checks the service-role value as GoTrue does, and ignores the publishable one.
+  SUPABASE_PUBLISHABLE_KEY: 'stand-in-publishable-key',
+  SUPABASE_SERVICE_ROLE_KEY: 'stand-in-service-role-key',
+  API_DATABASE_URL: db('momentlens_api'),
+  DATABASE_URL: db('postgres'),
+  RLS_LOCAL_DB: '1',
+};
+
+const log = (msg) => console.log(`localdb: ${msg}`);
+const die = (msg) => {
+  console.error(`localdb: ${msg}`);
+  process.exit(1);
+};
+const docker = (args, input) =>
+  spawnSync('docker', args, { encoding: 'utf8', input, maxBuffer: 64e6 });
+const psql = (login, file) =>
+  docker(
+    [
+      'exec',
+      '-i',
+      '-e',
+      `PGPASSWORD=${PASSWORD}`,
+      CONTAINER,
+      'psql',
+      '-h',
+      '127.0.0.1',
+      '-U',
+      login,
+      '-d',
+      'postgres',
+      '-X',
+      '-q',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '--single-transaction',
+      '-f',
+      '-',
+    ],
+    readFileSync(file, 'utf8'),
+  );
+
+const down = () => {
+  if (existsSync(pidFile)) {
+    try {
+      process.kill(Number(readFileSync(pidFile, 'utf8')));
+    } catch {
+      // Already gone.
+    }
+    rmSync(pidFile);
+  }
+  docker(['rm', '-f', CONTAINER]);
+};
+
+const up = async () => {
+  const started = Date.now();
+  const since = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
+  if (docker(['version']).status !== 0) die('Docker is not running.');
+  if (docker(['inspect', CONTAINER]).status === 0)
+    die(`${CONTAINER} is already running. Run node scripts/localdb.mjs down first.`);
+  mkdirSync(state, { recursive: true });
+
+  const run = docker([
+    'run',
+    '-d',
+    '--name',
+    CONTAINER,
+    '-p',
+    `127.0.0.1:${PG_PORT}:5432`,
+    '-e',
+    `POSTGRES_PASSWORD=${PASSWORD}`,
+    IMAGE,
+  ]);
+  if (run.status !== 0) die(`could not start ${IMAGE}:\n${run.stderr}`);
+  log(`started ${IMAGE} (${since()})`);
+
+  // The image's entrypoint runs its init scripts on a socket-only server, then restarts on TCP. A
+  // TCP login as supabase_admin answers only after that.
+  for (let ready = false; !ready;) {
+    if (Date.now() - started > 180_000)
+      die(
+        `Postgres did not start in 180 s:\n${docker(['logs', '--tail', '40', CONTAINER]).stderr}`,
+      );
+    const r = docker([
+      'exec',
+      '-e',
+      `PGPASSWORD=${PASSWORD}`,
+      CONTAINER,
+      'psql',
+      '-h',
+      '127.0.0.1',
+      '-U',
+      'supabase_admin',
+      '-d',
+      'postgres',
+      '-tAc',
+      'select 1',
+    ]);
+    ready = r.status === 0 && r.stdout.trim() === '1';
+    if (!ready) await sleep(1000);
+  }
+  log(`Postgres answers (${since()})`);
+
+  const boot = psql('supabase_admin', join(root, 'supabase', 'test', 'ci-bootstrap.sql'));
+  if (boot.status !== 0) die(`ci-bootstrap.sql failed:\n${boot.stderr}`);
+
+  const migrations = readdirSync(join(root, 'supabase', 'migrations'))
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+  for (const file of migrations) {
+    const r = psql('postgres', join(root, 'supabase', 'migrations', file));
+    if (r.status !== 0) die(`${file} failed:\n${r.stderr}`);
+  }
+  log(`applied the bootstrap and ${migrations.length} migrations (${since()})`);
+
+  const shim = spawnSync(
+    process.execPath,
+    ['--test', '--test-reporter=tap', 'supabase/test/shim.test.mjs'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, DATABASE_URL: settings.DATABASE_URL },
+    },
+  );
+  if (shim.status !== 0 || !/# pass 3\b/.test(shim.stdout))
+    die(
+      `the auth.uid() shim test failed, so no suite can be trusted:\n${shim.stdout}${shim.stderr}`,
+    );
+  log('the auth.uid() shim reads the claims as Auth does');
+
+  const out = openSync(join(state, 'auth.log'), 'w');
+  const auth = spawn(process.execPath, ['supabase/test/stand-in-auth.mjs'], {
+    cwd: root,
+    detached: true,
+    stdio: ['ignore', out, out],
+    env: {
+      ...process.env,
+      STAND_IN_AUTH_PORT: String(AUTH_PORT),
+      AUTH_DATABASE_URL: db('supabase_auth_admin'),
+      SUPABASE_SERVICE_ROLE_KEY: settings.SUPABASE_SERVICE_ROLE_KEY,
+    },
+  });
+  closeSync(out);
+  auth.unref();
+  writeFileSync(pidFile, String(auth.pid));
+  const authUrl = `${settings.SUPABASE_URL}/auth/v1`;
+  for (let i = 0; ; i += 1) {
+    const ok = await fetch(`${authUrl}/health`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (ok) break;
+    if (i === 50)
+      die(`the stand-in Auth did not answer:\n${readFileSync(join(state, 'auth.log'), 'utf8')}`);
+    await sleep(100);
+  }
+
+  const owner = await fetch(`${authUrl}/admin/users`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${settings.SUPABASE_SERVICE_ROLE_KEY}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      email: 'worker-sql-owner@localdb.test',
+      password: 'worker-sql-owner',
+      email_confirm: true,
+      user_metadata: { full_name: 'Worker SQL owner' },
+    }),
+  });
+  if (!owner.ok) die(`could not make the worker SQL test's account: ${await owner.text()}`);
+  log(`the stand-in Auth answers on ${authUrl} (${since()})`);
+
+  const env = Object.entries(settings)
+    .map(([k, v]) => `${k}=${v}\n`)
+    .join('');
+  writeFileSync(join(state, 'env'), env);
+  if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, env);
+  log(`ready in ${since()}; settings in .slices/localdb/env`);
+};
+
+const command = process.argv[2];
+if (command === 'up') await up();
+else if (command === 'down') down();
+else {
+  console.log('usage: node scripts/localdb.mjs up|down');
+  process.exit(2);
+}

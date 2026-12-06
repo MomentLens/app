@@ -10,9 +10,10 @@
 // reason, or unavailable with what is missing. Full output goes to .slices/<slice>/, or
 // .slices/verify/ without --slice, and CI prints it too.
 //
-// rls and worker-sql run against the shared dev project, so they run only when a path they
-// test changed against --base (default origin/main): supabase/ or apps/api/ for rls, worker/ or
-// supabase/ for worker-sql, and this script or CI's workflow for both. --force runs them anyway.
+// rls and worker-sql need a database: CI's throwaway one from scripts/localdb.mjs, or the dev
+// project through the tunnel (hb §13.4). They run only when a path they test changed against --base
+// (default origin/main): supabase/ or apps/api/ for rls, worker/ or supabase/ for worker-sql, and
+// this script, localdb.mjs or CI's workflow for both. --force runs them anyway.
 // --strict counts an unavailable check as a failure; CI passes it, because there a missing
 // secret or tool is a broken job, not a machine without it. --plan prints what would run.
 //
@@ -61,13 +62,13 @@ const run = (cmd, args, cwd = root, env = {}) =>
   });
 // The same as run, for a check: it does not block, so checks can run side by side. Nothing reads
 // stdin, so it is closed rather than left open for a command that might wait on it.
-const runCheck = (cmd, args, cwd) =>
+const runCheck = (cmd, args, cwd, env = {}) =>
   new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     const child = spawn(cmd, args, {
       cwd,
-      env: process.env,
+      env: { ...process.env, ...env },
       shell: process.platform === 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -149,7 +150,10 @@ const touches = (prefixes) => {
     hit: c.files.some((f) => prefixes.some((p) => f.startsWith(p))),
   };
 };
-// A check that needs the dev project, gated on its paths. Returns a reason to skip, or null.
+// The files that start the database the two suites run against, or run them. A change to one runs
+// both suites.
+const SUITE_TOOLING = ['scripts/verify.mjs', 'scripts/localdb.mjs', '.github/workflows/ci.yml'];
+// A check that needs a database, gated on its paths. Returns a reason to skip, or null.
 const gate = (prefixes) => {
   if (force) return null;
   const t = touches(prefixes);
@@ -192,21 +196,33 @@ add('worker', 'worker ruff format', () => py(), ['-m', 'ruff', 'format', '--chec
   need: pyNeed,
 });
 add('worker', 'worker pytest', () => py(), ['-m', 'pytest'], { cwd: 'worker', need: pyNeed });
-add('rls', 'rls', 'pnpm', ['--filter', 'api', 'test:rls'], {
-  gate: () => gate(['supabase/', 'apps/api/']),
-  need: () => {
-    // The five settings rls.test.ts reads (D-164).
-    const m = missingKeys([
-      'SUPABASE_URL',
-      'SUPABASE_PUBLISHABLE_KEY',
-      'SUPABASE_SERVICE_ROLE_KEY',
-      'API_DATABASE_URL',
-      'DATABASE_URL',
-    ]);
-    if (!has('pnpm')) m.unshift('pnpm');
-    return m.length ? m.join(', ') : null;
+// Against CI's throwaway database (scripts/localdb.mjs sets RLS_LOCAL_DB) it runs rls.test.ts alone:
+// r2-bucket.test.ts needs the real bucket, and runs with test:rls through the tunnel (D-197).
+const localDb = process.env.RLS_LOCAL_DB === '1';
+add(
+  'rls',
+  'rls',
+  'pnpm',
+  localDb
+    ? ['--filter', 'api', 'exec', 'jest', 'tests/integration/rls.test.ts', '--maxConcurrency=16']
+    : ['--filter', 'api', 'test:rls'],
+  {
+    env: localDb ? { REQUIRE_SUPABASE: '1' } : {},
+    gate: () => gate(['supabase/', 'apps/api/', ...SUITE_TOOLING]),
+    need: () => {
+      // The five settings rls.test.ts reads (D-164).
+      const m = missingKeys([
+        'SUPABASE_URL',
+        'SUPABASE_PUBLISHABLE_KEY',
+        'SUPABASE_SERVICE_ROLE_KEY',
+        'API_DATABASE_URL',
+        'DATABASE_URL',
+      ]);
+      if (!has('pnpm')) m.unshift('pnpm');
+      return m.length ? m.join(', ') : null;
+    },
   },
-});
+);
 add(
   'worker-sql',
   'worker sql',
@@ -214,7 +230,7 @@ add(
   ['-m', 'pytest', 'tests/test_dev_sql.py', '--dev-sql'],
   {
     cwd: 'worker',
-    gate: () => gate(['worker/', 'supabase/']),
+    gate: () => gate(['worker/', 'supabase/', ...SUITE_TOOLING]),
     need: () => pyNeed() ?? (missingKeys(['DATABASE_URL']).length ? 'DATABASE_URL' : null),
   },
 );
@@ -271,7 +287,7 @@ const plan = selected.map((c) => ({ c, d: decide(c) }));
 const execute = async ({ c, d }) => {
   if (d.result !== 'run') return { name: c.name, result: d.result, note: d.note, log: '' };
   const cmd = typeof c.cmd === 'function' ? c.cmd() : c.cmd;
-  const r = await runCheck(cmd, c.args, join(root, c.cwd ?? ''));
+  const r = await runCheck(cmd, c.args, join(root, c.cwd ?? ''), c.env);
   const out = `$ ${[cmd, ...c.args].join(' ')}\n${r.stdout}${r.stderr}${r.error ? `\n${r.error.message}` : ''}`;
   const log = join(logs, `${c.name.replace(/\s+/g, '-')}.log`);
   writeFileSync(log, out);

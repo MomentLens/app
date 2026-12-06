@@ -3,7 +3,7 @@
 # local verification cannot drift (D-149). --strict fails a check this job cannot run.
 #
 # The worker's job runs Ruff and pytest with Postgres and R2 faked. The dev-project job runs the
-# RLS negative test (D-106) and the worker's SQL (D-123) against the shared dev project.
+# RLS negative test (D-106) and the worker's SQL (D-123) against a throwaway Postgres (D-197).
 name: CI
 
 on:
@@ -107,14 +107,16 @@ jobs:
       - run: node scripts/verify.mjs --strict bench
 
   dev-project:
-    # The "main: CI" ruleset requires this job by name (D-149), so it still reports on every PR.
-    # It runs no tests: test:rls and the worker's SQL test need Postgres, which listens on the
-    # server's loopback only, and GitHub's runners cannot reach it (D-167). It names the ones this
-    # PR needs, and the developer runs them through the SSH tunnel (hb §13.4) and records the
-    # result in the readiness record's Verification row.
+    # The "main: CI" ruleset requires this job by name (D-149), so it keeps its name and reports on
+    # every PR. It runs test:rls's RLS file and the worker's SQL test against a throwaway Postgres
+    # from the image the dev server runs, with a committed auth.uid() shim and a stand-in for the
+    # Auth endpoints the tests call (scripts/localdb.mjs, D-195, D-197). It never reaches the dev
+    # project and holds no secret. The Realtime delivery test and r2-bucket.test.ts need the real
+    # services, so the developer runs them through the tunnel (hb §13.4). A PR that touches none of
+    # the suites' paths passes without starting Postgres.
     name: RLS and worker SQL, dev project
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     env:
       HUSKY: 0
       BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
@@ -130,20 +132,40 @@ jobs:
           node-version-file: .nvmrc
 
       - id: plan
-        run: node scripts/verify.mjs --plan rls worker-sql --base "$BASE"
+        # workflow_dispatch runs both suites whatever changed.
+        run: node scripts/verify.mjs --plan rls worker-sql --base "$BASE" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
 
-      - name: Name the tests to run through the tunnel
-        env:
-          RLS: ${{ steps.plan.outputs.rls }}
-          WORKER_SQL: ${{ steps.plan.outputs.worker_sql }}
-        run: |
-          need=""
-          if [ "$RLS" = true ]; then need="$need pnpm --filter api test:rls;"; fi
-          if [ "$WORKER_SQL" = true ]; then need="$need node scripts/verify.mjs worker-sql --force;"; fi
-          if [ -n "$need" ]; then
-            msg="Not run in CI. Run through the SSH tunnel before merging (hb §13.4, D-167):$need"
-            echo "::notice title=Dev-project tests::$msg"
-            echo "$msg" >>"$GITHUB_STEP_SUMMARY"
-          else
-            echo "Nothing these tests cover changed against $BASE."
-          fi
+      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
+        uses: pnpm/action-setup@v6
+        with:
+          cache: true
+
+      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - if: steps.plan.outputs.worker_sql == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: worker/.python-version
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+
+      - if: steps.plan.outputs.worker_sql == 'true'
+        run: pip install --no-deps --requirement requirements-dev.txt
+        working-directory: worker
+
+      # Starts Postgres, applies the bootstrap and every migration, checks the auth.uid() shim and
+      # starts the stand-in Auth. Its settings go to $GITHUB_ENV for the next step. It prints how
+      # long each part took, the job's start-up cost.
+      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
+        run: node scripts/localdb.mjs up
+
+      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
+        run: node scripts/verify.mjs --strict rls worker-sql --base "$BASE" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+
+      - if: failure()
+        name: The stand-in Auth's log
+        run: cat .slices/localdb/auth.log || true
+
+      - if: steps.plan.outputs.rls != 'true' && steps.plan.outputs.worker_sql != 'true'
+        run: echo "Nothing these suites cover changed against $BASE."
