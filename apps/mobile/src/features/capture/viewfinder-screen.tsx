@@ -271,8 +271,13 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
     shooting.current = true;
     setBusy(true);
     setProblem(undefined);
+    // Set once the camera has saved the shot, so a later failure (reading its thumbnail) does not
+    // void a photo that is already on its way to the album.
+    let saved = false;
     try {
       const result = await controller.current!.capture(shot);
+      saved = true;
+      if (shot.mode === 'public' && !result.queued) benchMark('shutter-void');
       lastCaptureSubEvent.current = shot.subEventId;
       if (!mounted.current || useAuthStore.getState().userId !== owner) return;
       const uri = await (
@@ -286,6 +291,7 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
           'Photo saved on this phone. Open My Media to finish adding it before it uploads.',
         );
     } catch (error) {
+      if (shot.mode === 'public' && !saved) benchMark('shutter-void');
       if (mounted.current && useAuthStore.getState().userId === owner)
         setProblem(
           error instanceof Error
