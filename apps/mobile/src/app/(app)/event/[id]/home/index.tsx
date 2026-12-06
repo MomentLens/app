@@ -45,6 +45,8 @@ import { photoRouteParams } from '@/features/photo-viewer/model';
 import { nextStatusChange } from '@/features/schedule/schedule';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
 import { useNow } from '@/hooks/use-now';
+import { BENCH_ENABLED } from '@/lib/bench-marks';
+import { BenchScreenMark } from '@/lib/bench-screen-mark';
 import { byPlatform } from '@/lib/copy';
 import { queryClient } from '@/lib/query-client';
 
@@ -53,7 +55,16 @@ const IOS = Platform.OS === 'ios';
 
 // Home, a Guest's and the Admin's landing tab: the album and its filters in one screen (spec §2.5.2).
 // A Photographer is redirected to My Media (spec §4.10, D-118).
-export default function HomeTab() {
+export default function HomeRoute() {
+  return (
+    <>
+      {BENCH_ENABLED && <BenchScreenMark screen="home" />}
+      <HomeTab />
+    </>
+  );
+}
+
+function HomeTab() {
   const eventId = useEventId();
   const { subEventId: initialSubEventId } = useLocalSearchParams<{
     id: string;
