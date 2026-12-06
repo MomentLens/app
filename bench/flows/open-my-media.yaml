@@ -1,0 +1,4 @@
+# Home to My Media: the event's tab bar.
+appId: me.momentlens.app.bench
+---
+- tapOn: 'My Media'

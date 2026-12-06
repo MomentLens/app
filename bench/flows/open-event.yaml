@@ -1,0 +1,7 @@
+# Events to an event's Home: taps the event's card by its name (D-196).
+appId: me.momentlens.app.bench
+---
+- tapOn: ${EVENT}
+- extendedWaitUntil:
+    visible: 'Home'
+    timeout: 15000
