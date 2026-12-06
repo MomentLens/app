@@ -555,7 +555,7 @@ R2 is external, so a compute swap moves no photos. The database is not: it lives
 
 ### 13.4 Migrations, deploys and server logs
 
-All three developers share the dev Supabase project and the dev server, so every command here changes what the other two see. An agent asks before running any of them, every time (root `AGENTS.md`). Run them from the repo root, in PowerShell 7 on Windows.
+The dev Supabase project and the dev server are shared, so every command here changes what every developer sees. The server's VM stays deallocated while nobody needs it, to save credits. An agent asks before starting the VM, every time; a command on a running server, `supabase db push` included, needs no ask (root `AGENTS.md`). Run them from the repo root, in PowerShell 7 on Windows.
 
 **Once per machine.**
 
@@ -940,7 +940,7 @@ Luna medium passed a bounded verifier fixture after receiving every changed path
 | Schema | Card, shared exports and contract files; no helper | Main agent writes the schemas and runs the package checks |
 | Build | One package's card, rules, code and verification evidence; a qualifying verifier | Codex verifier uses `gpt-6-luna` at medium; Claude uses `sonnet` (D-150). Main agent confirms invariant suspicions and keeps the physical-phone and permission gates |
 | Done | Card, final edits, whole-stack checks, review and readiness; a qualifying verifier | Main agent owns final review, answers the explanation with evidence and records readiness after verification of the final head |
-| Cleanup | Readiness, PR state and git state; no helper | Main agent uses the readiness script, asks before each merge and deployment, and preserves branches with unpublished changes |
+| Cleanup | Readiness, PR state and git state; no helper | Main agent uses the readiness script, merges and deploys without asking, and preserves branches with unpublished changes |
 
 **The same checks apply inline.** Without delegation, the main agent performs the auditor's hunt and the verifier's check procedure within the current stage. Verification includes named negative-test evidence, every committed and uncommitted candidate diff, and the human-read areas. A delegated pass receives a complete file manifest and existing check logs at the exact code state; it never rediscovers the candidate files with a shallow search or reruns fresh checks without a reason. Unread coverage and unavailable checks stay unmet. A verifier's suspicions cannot replace the main agent's review or a required human read (D-68).
 
@@ -957,7 +957,7 @@ Codex's auditor inherits the main model at high effort, and its verifier sets Lu
 1. **Pick** a slice whose "Depends on" issues are all closed. If it has no issue, create one from the Work slice template, titled `S-12: <name>`.
 2. **`/slice S-12`** in a fresh session (`$slice S-12` in Codex). Read the read-back, starting with what the docs get wrong and the decisions list. **You decide:** answer every decision, then say go. The agent writes the explanation and the card into the issue, posts the read-back's ledger entry, and opens a doc-fix PR if the docs needed one. `/clear`.
 3. **`/slice S-12 schema`**, when the card gives the slice a schema stage. The agent opens the schema PR on the stack and lists the schemas. Say if one looks wrong. `/clear`.
-4. **`/slice S-12 build api`**, `/clear`, then **`/slice S-12 build mobile`**, in the card's order. Answer every question yourself; never tell the agent to guess. Attach screen designs when the mobile build asks, or let it improvise. **You decide:** run the phone check if the card says one is needed, and say yes or no to each migration push and deploy. Each package opens its own PR on the stack. `/clear`.
+4. **`/slice S-12 build api`**, `/clear`, then **`/slice S-12 build mobile`**, in the card's order. Answer every question yourself; never tell the agent to guess. Attach screen designs when the mobile build asks, or let it improvise. **You decide:** run the phone check if the card says one is needed, and start the VM when the agent asks; it pushes migrations and deploys to a running server on its own. Each package opens its own PR on the stack. `/clear`.
 5. **`/slice S-12 done`.** The agent makes its last edits, runs the final verification, answers the explanation again with evidence and writes the readiness record into the issue. GitHub has already requested the code owners' review. **You decide:** whether to ask another developer too, and whether to record an exception for an item that is not met. For a code owner's own slice there is no review to wait for. The agent runs `/code-review` on each PR and notes it there with the reviewed head and base. `/clear`.
 6. **`/slice S-12 cleanup`** once the reviews are in. It reads the readiness record and refuses to merge while an item is missing, not met or stale. On your yes it merges the stack from the top down, asking you to get the bottom PR approved again once the stack has folded into it, then closes the issue, posts the evidence summary, removes the slice's worktrees and branches, updates `main`, and offers to put the dev server back on `main`.
 

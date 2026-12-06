@@ -142,7 +142,7 @@ cd worker && .venv/bin/python -m app.main   # waits while the dev server's worke
 
 On Windows these run in PowerShell 7, and the venv's programs are in `worker\.venv\Scripts\` instead of `.venv/bin/` (hb §9).
 
-**Shared infrastructure is Handbook §13.4**: a new migration, pushing it to the dev project, deploying the dev server, server logs. All three developers share the dev project and the dev server. Ask the developer before each of these, every time, even inside a task they already approved: `supabase db push`, any command over `ssh momentlens`, `gh pr merge`, and any force push. A migration that has reached the dev project is never edited again; a fix is a new migration (D-116).
+**Shared infrastructure is Handbook §13.4**: a new migration, pushing it to the dev project, deploying the dev server, server logs. The dev server is an Azure VM that stays deallocated while nobody needs it, because every hour it runs spends credits. Ask the developer before starting it, every time. If the server does not answer, ask them to start it; never retry or start it yourself. Once it is running, commands over `ssh momentlens`, the SSH tunnel, server logs, a deploy and `supabase db push` need no ask, and neither does `gh pr merge` on a stack that has passed its checks. Ask before any force push, every time, even inside a task they already approved. A migration that has reached the dev project is never edited again; a fix is a new migration (D-116).
 
 ---
 
