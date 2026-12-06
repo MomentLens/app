@@ -1,0 +1,87 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import type { ExpoConfig } from 'expo/config';
+
+import type * as AppConfigModule from '../app.config';
+
+type AppConfig = typeof AppConfigModule;
+
+const REAL_ID = 'me.momentlens.app';
+const BENCH_ID = 'me.momentlens.app.bench';
+
+function load(): AppConfig {
+  let module: AppConfig | undefined;
+  jest.isolateModules(() => {
+    module = jest.requireActual<AppConfig>('../app.config');
+  });
+  return module!;
+}
+
+// The config Expo passes in: the contents of app.json's `expo` key.
+function staticConfig(): ExpoConfig {
+  const json = jest.requireActual<{ expo: ExpoConfig }>('../app.json');
+  return structuredClone(json.expo);
+}
+
+describe('the app config', () => {
+  it('leaves app.json untouched with no variant set', () => {
+    const config = load().variantConfig(staticConfig(), {});
+
+    expect(config).toEqual(staticConfig());
+    expect(config.ios?.bundleIdentifier).toBe(REAL_ID);
+    expect(config.android?.package).toBe(REAL_ID);
+  });
+
+  // D-189, D-196: a benchmark run must never replace or touch the real install on the Pixel.
+  it('never gives the bench variant the real app id', () => {
+    const config = load().variantConfig(staticConfig(), {
+      APP_VARIANT: 'bench',
+      EXPO_PUBLIC_BENCH: '1',
+    });
+
+    expect(config.ios?.bundleIdentifier).toBe(BENCH_ID);
+    expect(config.android?.package).toBe(BENCH_ID);
+    expect(config.ios?.bundleIdentifier).not.toBe(REAL_ID);
+    expect(config.android?.package).not.toBe(REAL_ID);
+    expect(config.name).toBe('MomentLens Bench');
+    // The real install keeps momentlens:// links to itself.
+    expect(config.scheme).toBe('momentlens-bench');
+    // Firebase lists only the real package, so the Android build would fail on this file.
+    expect(config.android?.googleServicesFile).toBeUndefined();
+  });
+
+  it('leaves the rest of the config alone for the bench variant', () => {
+    const config = load().variantConfig(staticConfig(), {
+      APP_VARIANT: 'bench',
+      EXPO_PUBLIC_BENCH: '1',
+    });
+
+    expect(config.plugins).toEqual(staticConfig().plugins);
+    expect(config.android?.adaptiveIcon).toEqual(staticConfig().android?.adaptiveIcon);
+    expect(config.ios?.icon).toBe(staticConfig().ios?.icon);
+  });
+
+  it('refuses a variant the app does not have', () => {
+    expect(() =>
+      load().variantConfig(staticConfig(), { APP_VARIANT: 'staging', EXPO_PUBLIC_BENCH: '1' }),
+    ).toThrow('APP_VARIANT');
+  });
+
+  it('refuses the bench variant without the marks', () => {
+    expect(() => load().variantConfig(staticConfig(), { APP_VARIANT: 'bench' })).toThrow(
+      'EXPO_PUBLIC_BENCH',
+    );
+  });
+
+  it('refuses the marks without the bench variant', () => {
+    expect(() => load().variantConfig(staticConfig(), { EXPO_PUBLIC_BENCH: '1' })).toThrow(
+      'APP_VARIANT',
+    );
+  });
+
+  it('does not change the config it is given', () => {
+    const input = staticConfig();
+    load().variantConfig(input, { APP_VARIANT: 'bench', EXPO_PUBLIC_BENCH: '1' });
+
+    expect(input).toEqual(staticConfig());
+  });
+});

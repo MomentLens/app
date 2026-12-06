@@ -17,6 +17,7 @@ import { useCreateEvent } from '@/features/events/use-create-event';
 import { useEvents } from '@/features/events/use-events';
 import { useTimingNow } from '@/features/events/use-timing-now';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
+import { useBenchReady } from '@/lib/bench-marks';
 import { byPlatform } from '@/lib/copy';
 import { CREATE_IN_TAB_BAR } from '@/lib/platform';
 
@@ -45,6 +46,9 @@ export function EventsScreen() {
       ),
     [events.data],
   );
+  // Half of the bench build's first-usable mark: the list or its empty state is on screen, not the
+  // spinner or the error (D-196).
+  useBenchReady('events', groups !== null);
 
   function joinWithCode() {
     router.push('/join-code');

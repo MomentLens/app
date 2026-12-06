@@ -27,6 +27,7 @@ import { Glyph } from '@/components/ui/glyph';
 import { eventQueryKey, lostAccess, useEvent } from '@/features/event-shell/use-event';
 import { nextStatusChange } from '@/features/schedule/schedule';
 import { subEventsQueryKey, useSubEvents } from '@/features/schedule/use-sub-events';
+import { benchMark } from '@/lib/bench-marks';
 import { queryClient } from '@/lib/query-client';
 import { useNow } from '@/hooks/use-now';
 import { useAuthStore } from '@/stores/auth';
@@ -228,6 +229,7 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
     });
   }, [owner]);
   async function shutter() {
+    const pressedAt = Date.now();
     if (
       shooting.current ||
       !readiness.current.isReady() ||
@@ -263,6 +265,9 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
       setMode('local_only');
       return;
     }
+    // The bench build's start of shutter to album, at the press, for a shot the camera will take.
+    // A refused press or a Local Only shot never reaches the album, so it leaves no mark (D-196).
+    if (shot.mode === 'public') benchMark('shutter', undefined, pressedAt);
     shooting.current = true;
     setBusy(true);
     setProblem(undefined);
