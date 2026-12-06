@@ -172,7 +172,9 @@ const up = async () => {
       env: { ...process.env, DATABASE_URL: settings.DATABASE_URL },
     },
   );
-  if (shim.status !== 0 || !/# pass 3\b/.test(shim.stdout))
+  // Every test ran and passed: a skipped one means it never reached the database.
+  const count = (label) => Number(shim.stdout.match(new RegExp(`^# ${label} (\\d+)`, 'm'))?.[1]);
+  if (shim.status !== 0 || !(count('pass') > 0) || count('fail') !== 0 || count('skipped') !== 0)
     die(
       `the auth.uid() shim test failed, so no suite can be trusted:\n${shim.stdout}${shim.stderr}`,
     );

@@ -82,9 +82,11 @@ const hash = (password) => {
 };
 const matches = (password, stored) => {
   const [kind, salt, want] = String(stored ?? '').split('$');
-  if (kind !== 'scrypt') return false;
+  const wanted = Buffer.from(want ?? '', 'hex');
+  // A hash of another kind or length is a refused login, as GoTrue answers, never a crash.
+  if (kind !== 'scrypt' || wanted.length !== 32) return false;
   const got = scryptSync(String(password), Buffer.from(salt, 'hex'), 32);
-  return timingSafeEqual(got, Buffer.from(want, 'hex'));
+  return timingSafeEqual(got, wanted);
 };
 
 const USER_COLUMNS = sql`id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, is_anonymous, deleted_at, last_sign_in_at, created_at, updated_at`;

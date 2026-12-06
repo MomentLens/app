@@ -44,9 +44,11 @@ const vmStart = (tokens) => {
   const az = lower.findIndex((t) => /(^|[\\/])az(\.cmd|\.exe)?$/.test(t));
   if (az === -1) return false;
   const rest = lower.slice(az + 1);
-  if (rest[0] === 'vm' && (rest.includes('start') || rest.includes('restart'))) return true;
+  // az takes global flags before the group too: az --subscription x vm start.
+  const group = rest.find((t) => t === 'vm' || t === 'rest');
+  if (group === 'vm' && (rest.includes('start') || rest.includes('restart'))) return true;
   // The same through the REST API: az rest --method post --url .../virtualMachines/<vm>/start
-  return rest[0] === 'rest' && rest.some((t) => /virtualmachines\/[^/]+\/(re)?start\b/.test(t));
+  return group === 'rest' && rest.some((t) => /virtualmachines\/[^/]+\/(re)?start\b/.test(t));
 };
 
 // The reason to ask, or null to let the command through.

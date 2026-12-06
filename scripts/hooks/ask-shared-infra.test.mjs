@@ -25,6 +25,7 @@ const asks = [
   'az vm start -g momentlens -n dubai',
   'az vm start --ids /subscriptions/x/resourceGroups/y/providers/Microsoft.Compute/virtualMachines/z',
   'az vm restart -g momentlens -n dubai',
+  'az --subscription momentlens vm start -g momentlens -n dubai',
   'az rest --method post --url https://management.azure.com/subscriptions/x/resourceGroups/y/providers/Microsoft.Compute/virtualMachines/dubai/start?api-version=2024-07-01',
   'Start-AzVM -ResourceGroupName momentlens -Name dubai',
 ];
