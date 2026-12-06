@@ -166,7 +166,7 @@ const add = (target, name, cmd, args, opts = {}) =>
   checks.push({ target, name, cmd, args, ...opts });
 
 add('docs', 'docs check', 'node', ['scripts/doc.mjs', 'check']);
-add('docs', 'docs tests', 'node', ['--test', 'scripts/*.test.mjs']);
+add('docs', 'docs tests', 'node', ['--test', 'scripts/*.test.mjs', 'scripts/hooks/*.test.mjs']);
 add('bench', 'bench tests', 'node', ['--test', 'bench/*.test.mjs', 'bench/lib/*.test.mjs']);
 add('bench', 'bench ci', 'node', ['bench/ci.mjs'], {
   need: () => (has('pnpm') ? null : 'pnpm'),
