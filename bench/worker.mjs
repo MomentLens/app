@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { cpuCredits, vmId } from './lib/azure.mjs';
 import { createApi, jpegSize, pool, uniqueJpeg } from './lib/api.mjs';
 import { recordRun, ROOT } from './lib/result.mjs';
-import { readState } from './lib/state.mjs';
+import { assertLive, readState } from './lib/state.mjs';
 import { metric } from './lib/stats.mjs';
 
 const UPLOADS_PER_EVENT = 2000;
@@ -119,6 +119,7 @@ async function main() {
   const id = vmId();
   const set = photoSet(args.photos && resolve(args.photos));
   const state = readState(args['base-url']);
+  assertLive(state.worker);
   const api = createApi({ baseUrl: args['base-url'], publishableKey });
   const admin = await api.signIn(state.admin.email, state.password);
   const used = api.expect(

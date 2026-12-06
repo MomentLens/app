@@ -44,13 +44,15 @@ The VM is a burstable B-series machine. When its CPU credits run out it slows do
 
    `worker.mjs` also needs `DATABASE_URL` in the root `.env` pointed at the SSH tunnel (hb §13.4).
 
-3. **The bench events**, once per server, and again whenever a script says an event is full:
+3. **The bench events**, once per server, and again whenever a run script asks for it:
 
    ```bash
    node bench/setup.mjs
    ```
 
    It writes `bench/.state/<host>.json`, which holds the bench accounts' password. Git ignores the folder; keep the file out of chat.
+
+   Each bench event has one sub-event, live for 14 days from an hour before setup made it, the most spec §4.17 allows. Setup replaces any event with less than 2 days left by the next numbered one ("Bench album 2", "Bench capture 2"), and a capture or worker event also when 200 more uploads would pass its cap of 2,000. A new album means 200 fresh uploads to the dev server, so a week of runs costs one setup at most. The run scripts refuse an event that ends within 3 hours.
 
 4. **The bench app**, a release build with its own app id, `me.momentlens.app.bench`, so a run never touches the real install (D-189). The two variables go together; `app.config.ts` refuses either alone.
 
@@ -73,7 +75,7 @@ node bench/report.mjs --charts bench/.runs/charts
 
 `--device` names the phone in the result, and the report compares only results with the same name and kind. Use the same name every time: "Pixel 7 Pro", "Redmi Note 10 Pro".
 
-`app-android.mjs` runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with Maestro. The trace gives the taps and frames. The marks (the script's step lines and the app's `MLBENCH` lines) come from logcat, streamed for the whole round and placed on trace time through the clock snapshots Perfetto writes into every trace, because Perfetto's own logcat source records nothing on a user build like the Pixel's. Last, it shoots one photo and then a burst of 5 in the "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
+`app-android.mjs` runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with Maestro. The trace gives the taps and frames. The marks (the script's step lines and the app's `MLBENCH` lines) come from logcat, streamed for the whole round and placed on trace time through the clock snapshots Perfetto writes into every trace, because Perfetto's own logcat source records nothing on a user build like the Pixel's. Last, it shoots one photo and then a burst of 5 in the current "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
 
 To measure the worker under load, start `worker.mjs --during-server-run` about a minute into `server.mjs`'s hold.
 
