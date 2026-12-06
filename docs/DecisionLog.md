@@ -2060,6 +2060,7 @@ Changed since. These lines override the entry below:
 **Rejected.** Optimizing Express before rewriting it, and redesigning the album before video, which each do the work twice. All phases in one sequence, which left the backend phase no weeks before its stop date. Dropping the rewrite. Moving the rewrite after Phase III, where the submitted design would describe a system that no longer runs.
 **Cost.** Two sessions use Ukasha's usage limit at once, and he reviews two streams of PRs. The spec and the stack now change during the build, so every read-back checks that the sections its slice cites are current.
 **Reopen if.** The department moves a deadline by more than two weeks, or Phase 10 runs past the start of April.
+**Amended (see D-196).** The five transitions, the fixed load, the bench album and touch to destination at p90 are defined there. The iOS simulator never gates, and v1 is the commit on `main` that S-32's PR becomes.
 
 ### D-189: Every manual check leaves a row, and iOS is checked on the simulator
 **Decision.** Amends D-61. Ukasha decided this on 2026-12-04.
@@ -2072,6 +2073,7 @@ Changed since. These lines override the entry below:
 **Rejected.** A recording for every check, which takes longer than the pass. A paid Apple account for TestFlight and push keys.
 **Cost.** The camera, background upload, haptics and push meet a real iPhone first on demo day.
 **Reopen if.** A real iPhone is available before the freeze.
+**Amended (see D-196).** iOS runs on the simulator of the Xcode that `scripts/doctor.mjs` pins until S-34 moves to Xcode 27. Benchmark runs use their own app id, `me.momentlens.app.bench`.
 
 ### D-190: The stable stack runs only during reviews
 **Decision.** Amends D-76 and D-78. Ukasha decided this on 2026-12-04.
@@ -2160,6 +2162,22 @@ Changed since. These lines override the entry below:
 **Rejected.** A stack for every slice. A self-hosted runner, for D-167's reasons. Running the suites only by hand through the tunnel.
 **Cost.** One PR is a bigger read than a stack's smallest PR. The throwaway Postgres adds start-up time to every CI run that needs it, not yet measured. A teammate's Codex session gets no hook.
 **Reopen if.** A one-PR slice proves too large to review, or the throwaway Postgres cannot reproduce the server's roles.
+
+### D-196: How S-32 measures the metric set, and the v1 baseline
+**Decision.** Amends D-188 and D-189. Ukasha decided this on 2026-12-06, at S-32's read-back.
+- The five main transitions in D-188 are launch to Events, Events to an event's Home, an album tile to the viewer, Home to Capture, and Home to My Media.
+- D-188's app metrics gain touch to destination at p90: from a tap to the first frame that shows the destination or its placeholder. D-191's 200 ms gate needs this number, and D-188's list did not have it.
+- The fixed load for the API and live-update metrics is one event of 150 Guests on `loadtest/guests.js`, held for 5 minutes. Each server result records the VM's "CPU Credits Remaining" from Azure, because throttling on this VM shows as lost clock ticks and never as steal (measured 2026-11-13). When the credits run low, Ukasha may deallocate and start the VM, which gave about 117 of the 120 initial credits Microsoft documents. Each restart and each server run asks him first (hb §13.4).
+- App runs use a bench event of 200 published photos, uploaded through the real path, with every sub-event in the future. Home then shows the same state on every run, and no Realtime change arrives during a measured transition.
+- The bench build is a release build with app id `me.momentlens.app.bench`, chosen by an `APP_VARIANT` setting in `apps/mobile/app.config.ts`. S-33 adds its test id to the same setting.
+- Each Android result records the phone's build fingerprint and the app's ART compile state, and the harness compiles the app the same way before each cold start. A monthly Pixel update or background compilation otherwise changes cold start with no change to the app.
+- iOS runs on the simulator of the Xcode that `scripts/doctor.mjs` pins, 26.x with the iOS 26.5 runtime on 2026-12-06. Its numbers are recorded as indicative and never gate. macOS 27, Xcode 27 and SDK 58 move together in S-34, after v1.
+- CI fails only when the JS bundle grows more than 10% over the newest committed result. API microbenchmarks report in the job summary and never fail.
+- v1 is the commit on `main` that S-32's PR becomes. A follow-up PR, `S-32: v1 baseline results`, commits the run made on that commit, and that commit is tagged `v1`. The Redmi Note 10 Pro was unavailable on 2026-12-06, so the Pixel 7 Pro and the simulator run first. The Redmi's results for the v1 commit are added when it returns, and the Phase 7 gate does not sign until they exist.
+**Why.** D-188 named the transitions and the fixed load nowhere, and its 10% rule compares noise unless every run holds the same conditions. Rebase and merge rewrites commit hashes, so a run made before the merge records a commit that `main` never holds.
+**Rejected.** Steal time as the throttling signal, which never shows on this VM. Updating the Mac to macOS 27 before the baseline: Apple supports Xcode 26.6 on macOS 26 only, so it forces Xcode 27 and the iOS 27 SDK, which changes the app's native code before v1 and leaves S-34 no run from before its upgrade. Failing CI on microbenchmark times, which vary between GitHub's runners. Waiting for the Redmi before building.
+**Cost.** The Phase 7 gate waits for the Redmi. Each server run spends VM credits and dev uptime, and a restart takes the dev server down for a few minutes. An API slowdown shows in CI as a report, not a failed check. iOS has no gating number until S-34.
+**Reopen if.** A start after deallocation stops granting initial credits, or GitHub's runners prove steady enough to gate on microbenchmark times.
 
 ## Open items that are not decisions yet
 
