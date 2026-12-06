@@ -22,7 +22,16 @@ The VM is a burstable B-series machine. When its CPU credits run out it slows do
 
 1. **Tools on the Mac**, none of them in a `package.json`:
    - Maestro CLI, for the app flows. Each result records its version.
-   - Perfetto `trace_processor_shell` v58.3, the Perfetto the Pixel 7 Pro runs. Download it from Perfetto's v58.3 release on GitHub, put it on `PATH`, and check `trace_processor_shell --version`. `app-android.mjs` refuses any other version.
+   - Perfetto `trace_processor_shell` v58.3, the Perfetto the Pixel 7 Pro runs. GitHub has no v58.3 release (it jumps from v58.2 to v59.1), so take the binary from Perfetto's build bucket, the one its own `tools/trace_processor` launcher downloads from:
+
+     ```bash
+     curl -fL -o ~/.local/bin/trace_processor_shell https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v58.3/mac-arm64/trace_processor_shell
+     chmod +x ~/.local/bin/trace_processor_shell
+     shasum -a 256 ~/.local/bin/trace_processor_shell
+     trace_processor_shell --version
+     ```
+
+     Perfetto's launcher lists no checksum for v58.3. The copy measured here was `99c75cf71711af7206fac27ae96017d91255a19f6a1afbd635dcf653821eda5d`, and `--version` printed `Perfetto v58.3-11fbaed83`. Any folder on `PATH` works. `app-android.mjs` refuses any other version.
    - k6 2.3.0, as `loadtest/README.md` says.
    - The Azure CLI, signed in (`az login`), for the CPU credits.
 
@@ -64,7 +73,7 @@ node bench/report.mjs --charts bench/.runs/charts
 
 `--device` names the phone in the result, and the report compares only results with the same name and kind. Use the same name every time: "Pixel 7 Pro", "Redmi Note 10 Pro".
 
-`app-android.mjs` runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with Maestro. Last, it shoots one photo and then a burst of 5 in the "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
+`app-android.mjs` runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with Maestro. The trace gives the taps and frames. The marks (the script's step lines and the app's `MLBENCH` lines) come from logcat, streamed for the whole round and placed on trace time through the clock snapshots Perfetto writes into every trace, because Perfetto's own logcat source records nothing on a user build like the Pixel's. Last, it shoots one photo and then a burst of 5 in the "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
 
 To measure the worker under load, start `worker.mjs --during-server-run` about a minute into `server.mjs`'s hold.
 
@@ -73,7 +82,7 @@ To measure the worker under load, start `worker.mjs --during-server-run` about a
 - **Cold start**: from `wm_create_activity`, when Android's system server takes the launch, to the app's `first-usable` mark, when the launch animation is gone and Events shows its list. Both are logcat times on the phone's clock.
 - **Touch acknowledgement**: from the app receiving a tap to the end of its next frame.
 - **Touch to destination**: from the tap to the end of the first frame after the destination's `screen-<name>` mark, content or placeholder. A frame's end in Perfetto's frame timeline is when it was ready for the display, not when the display showed it, so both touch numbers stop at "frame ready".
-- **Dropped frames**: frames in the step whose `jank_type` is a missed deadline. "Buffer Stuffing" is late but smooth, so it is not counted.
+- **Dropped frames**: frames in the step that Perfetto's `jank_tag` marks as Self Jank, Other Jank or Dropped Frame, the three a person can see. Buffer Stuffing (late but smooth) and Non-perceivable Jank (nothing was animating) are not counted. `self_jank` beside each count is the part Perfetto blames on the app; the rest is SurfaceFlinger or the display, so a rise in the count without a rise in `self_jank` points at the phone, not the code.
 - **The five transitions**: launch to Events, Events to an event's Home, an album tile to the viewer, Home to My Media, and My Media to Capture. D-196 says Home to Capture, but the camera opens only from My Media.
 - **Shutter to album**: from the press the camera took (the `shutter` mark) to the new photo's tile on Home (`tile-shown`), on the phone's clock. A burst is the first press to the last tile.
 - **Messages lost** is not measured yet. `loadtest/guests.js` counts the messages a phone received, not the ones it should have.
@@ -92,7 +101,7 @@ The v1 baseline is the run made on the commit `main` holds after S-32 merges. A 
 |---|---|
 | `lib/result.mjs` | The result format, its two guards, and the dirty-tree flag |
 | `lib/stats.mjs` | Nearest-rank percentiles |
-| `lib/trace.mjs` | Starts and stops Perfetto on the phone, and reads taps, frames and marks from a trace |
+| `lib/trace.mjs` | Starts and stops Perfetto on the phone, reads taps and frames from a trace, and streams logcat's marks onto trace time |
 | `lib/api.mjs` | The Auth and API calls `setup.mjs` and `worker.mjs` make, and the upload path |
 | `lib/azure.mjs` | The VM's CPU credits and size |
 | `lib/state.mjs` | Where `setup.mjs` keeps the bench accounts and events |
