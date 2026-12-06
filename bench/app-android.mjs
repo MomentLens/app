@@ -17,7 +17,7 @@
 // dropped frames in each of the five transitions.
 // From dumpsys: memory (total PSS after the transitions) and the APK's size.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -64,16 +64,23 @@ function adb(...a) {
 const sh = (cmd) => adb('shell', cmd).trim();
 const hostMark = (kind, name, i) => sh(`log -t MLBENCH_HOST "${kind} ${name} ${i}"`);
 
+// One flow, one tap. --no-reinstall-driver keeps Maestro's driver on the phone between flows:
+// reinstalling it took 16 to 41 s a flow on the Pixel 7 Pro, against 7.5 s without.
 function maestro(flow, env = {}) {
   const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+  const device = args.serial ? ['--device', args.serial] : [];
   const r = spawnSync(
     'maestro',
-    [...(args.serial ? ['--device', args.serial] : []), 'test', ...envArgs, join(FLOWS, flow)],
-    {
-      encoding: 'utf8',
-    },
+    [...device, 'test', '--no-reinstall-driver', ...envArgs, join(FLOWS, flow)],
+    { encoding: 'utf8' },
   );
   if (r.status !== 0) throw new Error(`Maestro flow ${flow} failed:\n${r.stdout.slice(-2000)}`);
+}
+
+// A round's marks, kept beside its trace so a failed round can be read afterwards: the phone's
+// ring buffer has dropped them within minutes.
+function saveMarks(path, lines) {
+  writeFileSync(path, lines.map((l) => `${l.ns} ${l.tag}: ${l.msg}\n`).join(''));
 }
 
 function toolVersion(cmd, flag = '--version') {
@@ -127,6 +134,16 @@ function compileState() {
   );
 }
 
+// The phone's default network as ConnectivityService names it, such as "MOBILE[LTE]" or "WIFI[]".
+// Album loads and shutter to album travel over it, so a result names it beside the numbers.
+function defaultNetwork() {
+  const dump = adb('shell', 'dumpsys', 'connectivity');
+  const id = dump.match(/Active default network: (\d+)/)?.[1];
+  if (!id) return 'none';
+  const agent = dump.split('\n').find((l) => l.includes(`NetworkAgentInfo{network{${id}}`));
+  return agent?.match(/ni\{(\w+\[[^\]]*\])/)?.[1] ?? 'unknown';
+}
+
 async function coldStart(i) {
   sh(`am force-stop ${PKG}`);
   sh(`cmd package compile -f -m verify ${PKG}`);
@@ -175,7 +192,7 @@ async function transitions(i, env) {
 }
 
 // Shoots `shots` photos in the capture event and times each to its tile on Home.
-async function shutterToAlbum(state, api, shots) {
+async function shutterToAlbum(state, api, shots, runDir) {
   const guest = await api.signIn(state.guest.email, state.password);
   const known = new Set();
   let cursor;
@@ -227,7 +244,7 @@ async function shutterToAlbum(state, api, shots) {
     // the first shutter to the last tile.
     return Math.max(...tiles) - shutters[0].t;
   } finally {
-    await log.stop();
+    saveMarks(join(runDir, `capture-${shots}.marks.txt`), await log.stop());
   }
 }
 
@@ -271,6 +288,7 @@ async function main() {
       app_id: PKG,
       album_event: state.album.name,
       capture_event: state.capture.name,
+      network: defaultNetwork(),
     },
     measure: async () => {
       const cold = [];
@@ -293,6 +311,7 @@ async function main() {
           }
         } finally {
           lines = await log.stop();
+          saveMarks(join(runDir, `run-${i}.marks.txt`), lines);
         }
         const trace = readTrace(traceFile, PKG);
         const all = marks(alignLogs(trace.clock, lines));
@@ -332,10 +351,10 @@ async function main() {
         };
       }
       if (!args['skip-capture']) {
-        metrics.shutter_to_album_one_ms = single(await shutterToAlbum(state, api, 1), {
+        metrics.shutter_to_album_one_ms = single(await shutterToAlbum(state, api, 1, runDir), {
           unit: 'ms',
         });
-        metrics.shutter_to_album_burst5_ms = single(await shutterToAlbum(state, api, 5), {
+        metrics.shutter_to_album_burst5_ms = single(await shutterToAlbum(state, api, 5, runDir), {
           unit: 'ms',
         });
       }

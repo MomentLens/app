@@ -3,3 +3,6 @@
 appId: me.momentlens.app.bench
 ---
 - tapOn: 'Open camera for Bench'
+- extendedWaitUntil:
+    visible: 'Take photo'
+    timeout: 15000

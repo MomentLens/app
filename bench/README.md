@@ -73,7 +73,7 @@ node bench/worker.mjs
 node bench/report.mjs --charts bench/.runs/charts
 ```
 
-`--device` names the phone in the result, and the report compares only results with the same name and kind. Use the same name every time: "Pixel 7 Pro", "Redmi Note 10 Pro".
+`--device` names the phone in the result, and the report compares only results with the same name and kind. Use the same name every time: "Pixel 7 Pro", "Redmi Note 10 Pro". Keep the phone on the same network too: the result records it under `conditions.network` ("MOBILE[LTE]", "WIFI[]"), and album loads and shutter to album change with it.
 
 `app-android.mjs` runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with Maestro. The trace gives the taps and frames. The marks (the script's step lines and the app's `MLBENCH` lines) come from logcat, streamed for the whole round and placed on trace time through the clock snapshots Perfetto writes into every trace, because Perfetto's own logcat source records nothing on a user build like the Pixel's. Last, it shoots one photo and then a burst of 5 in the current "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
 

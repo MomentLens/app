@@ -2,3 +2,8 @@
 appId: me.momentlens.app.bench
 ---
 - tapOn: 'My Media'
+- extendedWaitUntil:
+    visible:
+      text: 'My Media'
+      selected: true
+    timeout: 15000
