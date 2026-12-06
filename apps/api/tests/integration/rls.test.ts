@@ -29,8 +29,9 @@
 //
 // `pnpm --filter api test:rls` loads them from the root .env when it exists and sets
 // REQUIRE_SUPABASE, so a missing value fails there instead of skipping. Plain `pnpm test` skips
-// this file. Where CI runs it is Open since D-163, because GitHub's runners cannot reach Postgres
-// on the server.
+// this file. CI runs it against a throwaway Postgres from the server's image, with a stand-in for
+// Auth's endpoints and no Realtime (scripts/localdb.mjs, D-197), so the Realtime delivery test
+// skips there.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -135,6 +136,11 @@ jest.setTimeout(30_000);
 // GitHub runner. A test added here must not depend on another test's rows, or on running before or
 // after it.
 const it = jestIt.concurrent;
+
+// CI's throwaway database (scripts/localdb.mjs) sets RLS_LOCAL_DB. It has a stand-in for Auth and
+// no Realtime server, so the one test that listens on a Realtime channel skips there and runs
+// through the tunnel (D-197). Every other test runs in both places.
+const itNeedsRealtime = process.env.RLS_LOCAL_DB === '1' ? jestIt.concurrent.skip : it;
 
 // Jest limits concurrent tests, but a pagination fixture creates 51 accounts inside one test.
 // Cap fixture Auth calls separately. Database race tests still send their writes together.
@@ -7751,45 +7757,49 @@ if (project === null) {
         });
       });
 
-      it('delivers an album change to an active member through Realtime, and nothing to an outsider or a removed member', async () => {
-        const [a, g, rem, out] = await Promise.all([
-          createNamedUser('Admin'),
-          createNamedUser('Guest'),
-          createNamedUser('Removed'),
-          createNamedUser('Outsider'),
-        ]);
-        const event = await createdEvent(a.id);
-        await addMember(event.id, g.id, 'guest', 'active');
-        await addMember(event.id, rem.id, 'guest', 'removed');
+      itNeedsRealtime(
+        'delivers an album change to an active member through Realtime, and nothing to an outsider or a removed member',
+        async () => {
+          const [a, g, rem, out] = await Promise.all([
+            createNamedUser('Admin'),
+            createNamedUser('Guest'),
+            createNamedUser('Removed'),
+            createNamedUser('Outsider'),
+          ]);
+          const event = await createdEvent(a.id);
+          await addMember(event.id, g.id, 'guest', 'active');
+          await addMember(event.id, rem.id, 'guest', 'removed');
 
-        const listeners = await Promise.all([g, rem, out].map((user) => listen(user, event.id)));
-        const [member, removed, outsider] = listeners as [
-          (typeof listeners)[number],
-          (typeof listeners)[number],
-          (typeof listeners)[number],
-        ];
-        try {
-          // A change made just after the subscription answers can still be missed while Realtime
-          // registers it, so the album is toggled until the member hears one, five times at most.
-          let open = false;
-          for (let attempt = 0; attempt < 5 && member.received.length === 0; attempt += 1) {
-            open = !open;
-            await expect(store.setAlbum(event.id, open)).resolves.toEqual({
-              albumOpen: open,
-              changed: true,
-            });
-            await waitFor(() => member.received.length > 0, 4_000);
+          const listeners = await Promise.all([g, rem, out].map((user) => listen(user, event.id)));
+          const [member, removed, outsider] = listeners as [
+            (typeof listeners)[number],
+            (typeof listeners)[number],
+            (typeof listeners)[number],
+          ];
+          try {
+            // A change made just after the subscription answers can still be missed while Realtime
+            // registers it, so the album is toggled until the member hears one, five times at most.
+            let open = false;
+            for (let attempt = 0; attempt < 5 && member.received.length === 0; attempt += 1) {
+              open = !open;
+              await expect(store.setAlbum(event.id, open)).resolves.toEqual({
+                albumOpen: open,
+                changed: true,
+              });
+              await waitFor(() => member.received.length > 0, 4_000);
+            }
+            expect(member.received[0]).toMatchObject({ id: event.id });
+            expect(typeof member.received[0]?.album_open).toBe('boolean');
+            // Time for a delivery to the other two, if the policy let one through, to arrive.
+            await new Promise((resolve) => setTimeout(resolve, 4_000));
+            expect(removed.received).toEqual([]);
+            expect(outsider.received).toEqual([]);
+          } finally {
+            await Promise.all(listeners.map((listener) => listener.close()));
           }
-          expect(member.received[0]).toMatchObject({ id: event.id });
-          expect(typeof member.received[0]?.album_open).toBe('boolean');
-          // Time for a delivery to the other two, if the policy let one through, to arrive.
-          await new Promise((resolve) => setTimeout(resolve, 4_000));
-          expect(removed.received).toEqual([]);
-          expect(outsider.received).toEqual([]);
-        } finally {
-          await Promise.all(listeners.map((listener) => listener.close()));
-        }
-      }, 90_000);
+        },
+        90_000,
+      );
 
       it('counts finished uploads and names each active Photographer with none, through album_status', async () => {
         const [a, g, b, p1, p2, p3, p4, pending, removed] = await Promise.all([
