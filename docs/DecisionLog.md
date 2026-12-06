@@ -2162,6 +2162,7 @@ Changed since. These lines override the entry below:
 **Rejected.** A stack for every slice. A self-hosted runner, for D-167's reasons. Running the suites only by hand through the tunnel.
 **Cost.** One PR is a bigger read than a stack's smallest PR. The throwaway Postgres adds start-up time to every CI run that needs it, not yet measured. A teammate's Codex session gets no hook.
 **Reopen if.** A one-PR slice proves too large to review, or the throwaway Postgres cannot reproduce the server's roles.
+**Amended (see D-197).** The developer who runs a slice's stages owns them for this entry, whatever the slice's Owner letter. The CI job runs the suites against Postgres with a committed `auth.uid()` shim, and the tests that need Auth, Realtime or R2 still run through the tunnel. The hook asks before starting the VM and before any force push.
 
 ### D-196: How S-32 measures the metric set, and the v1 baseline
 **Decision.** Amends D-188 and D-189. Ukasha decided this on 2026-12-06, at S-32's read-back.
@@ -2179,6 +2180,18 @@ Changed since. These lines override the entry below:
 **Rejected.** Steal time as the throttling signal, which never shows on this VM. Updating the Mac to macOS 27 before the baseline: Apple supports Xcode 26.6 on macOS 26 only, so it forces Xcode 27 and the iOS 27 SDK, which changes the app's native code before v1 and leaves S-34 no run from before its upgrade. Failing CI on microbenchmark times, which vary between GitHub's runners. Waiting for the Redmi before building.
 **Cost.** The Phase 7 gate waits for the Redmi. Each server run spends VM credits and dev uptime, and a restart takes the dev server down for a few minutes. An API slowdown shows in CI as a report, not a failed check. iOS has no gating number until S-34.
 **Reopen if.** A start after deallocation stops granting initial credits, or GitHub's runners prove steady enough to gate on microbenchmark times.
+
+### D-197: Who owns a slice for D-195, what CI's database runs, and what the hook asks before
+**Decision.** Amends D-195. Ukasha decided this on 2026-12-06, at S-32a's read-back.
+- The developer who runs a slice's stages owns them for D-195, whatever the Owner letter in `docs/WorkSlices.md` says. The letter stays as it is: it names who takes the slice over later (D-188).
+- CI's job `RLS and worker SQL, dev project` starts a throwaway Postgres on the runner from the image the server runs, applies every migration, and adds a committed `auth.uid()` shim that reads the claims the way Supabase Auth's own function does. A test of the shim itself runs first, because a wrong `auth.uid()` lets every negative test pass. The job starts no Auth and no Realtime.
+- The tests that need real Auth, Realtime or R2, `r2-bucket.test.ts` among them, stay out of CI. The developer runs them through the tunnel (hb §13.4) before a slice that touches them merges, and the readiness record's Verification row names the run.
+- The hook in `.claude/settings.json` asks before starting the VM and before any force push, the two commands root `AGENTS.md` has required a yes for since 2026-12-06. A command on a running server, `supabase db push` and `gh pr merge` need no ask.
+- The slice skill's build stage takes a fourth word, `repo`, for CI, scripts, infra and docs outside `apps/api`, `apps/mobile` and `worker`.
+**Why.** D-195 named four commands for the hook a day before root `AGENTS.md` dropped the ask for three of them. A Postgres-only container cannot run the tests that create users through Auth or listen on Realtime, and Ukasha chose its faster start over running the server's Auth and Realtime containers. Owner letters were set on 2026-12-05 for later handover while Ukasha builds alone.
+**Rejected.** The server's db, auth and realtime containers in CI, which run every test but add image pulls to each run. A read-only R2 token as a CI secret. Changing a slice's Owner letter when Ukasha runs it.
+**Cost.** CI covers only the database-level tests. A regression in sign-in, Realtime delivery or bucket privacy shows up only in the tunnel run, and only when the developer runs it.
+**Reopen if.** A regression in an Auth or Realtime test reaches `main`, or the shim and the server's `auth.uid()` disagree.
 
 ## Open items that are not decisions yet
 
