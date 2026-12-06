@@ -1,0 +1,6 @@
+# Album tile to the viewer: taps the first photo in Home's grid.
+appId: me.momentlens.app.bench
+---
+- tapOn:
+    text: 'Event photo'
+    index: 0

@@ -1,0 +1,6 @@
+# One press of the shutter, in Public mode. The camera refuses a press while it is still taking
+# the last one, so the harness counts shutter marks rather than presses.
+appId: me.momentlens.app.bench
+---
+- tapOn: 'Take photo'
+- waitForAnimationToEnd
