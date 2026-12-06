@@ -1,8 +1,0 @@
-# My Media to Capture: the floating camera button, shown while the bench sub-event is live.
-# D-196 names Home to Capture, but the camera opens only from My Media (my-media-screen.tsx).
-appId: me.momentlens.app.bench
----
-- tapOn: 'Open camera for Bench'
-- extendedWaitUntil:
-    visible: 'Take photo'
-    timeout: 15000

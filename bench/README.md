@@ -14,14 +14,14 @@ Scripts that measure D-188's metric set, as D-196 defines it, into `results/` as
 
 ## The shared server comes first
 
-`setup.mjs`, `server.mjs`, `worker.mjs` and the app runs all use the dev server that B and C share. Ask Ukasha before each server or worker run, say when and how long, and tell B and C (hb §13.4). An agent asks every time, even inside an approved task. The scripts never ask; whoever runs them does.
+`setup.mjs`, `server.mjs`, `worker.mjs` and the app runs all use the dev server, which stays deallocated while nobody needs it. An agent asks before starting the VM, every time, and asks again rather than retrying when the server does not answer (hb §13.4). Once it is up, the runs, the SSH tunnel and the bench events need no ask. The scripts never start the VM.
 
-The VM is a burstable B-series machine. When its CPU credits run out it slows down without any sign in the VM itself, so `server.mjs` and `worker.mjs` read "CPU Credits Remaining" from Azure before and after, and refuse to record without it. When the credits are low, Ukasha may deallocate and start the VM, which refills them to about 117. That takes the dev server down for a few minutes and needs his yes each time (D-196).
+The VM is a burstable B-series machine. When its CPU credits run out it slows down without any sign in the VM itself, so `server.mjs` and `worker.mjs` read "CPU Credits Remaining" from Azure before and after, and refuse to record without it. When the credits are low, deallocating and starting the VM refills them to about 117. That takes the dev server down for a few minutes and needs Ukasha's yes each time (D-196).
 
 ## Setup
 
 1. **Tools on the Mac**, none of them in a `package.json`:
-   - Maestro CLI, for the app flows. Each result records its version.
+   - adb, from Android's platform-tools. It drives the phone and reads its logcat. Each result records its version.
    - Perfetto `trace_processor_shell` v58.3, the Perfetto the Pixel 7 Pro runs. GitHub has no v58.3 release (it jumps from v58.2 to v59.1), so take the binary from Perfetto's build bucket, the one its own `tools/trace_processor` launcher downloads from:
 
      ```bash
@@ -75,7 +75,9 @@ node bench/report.mjs --charts bench/.runs/charts
 
 `--device` names the phone in the result, and the report compares only results with the same name and kind. Use the same name every time: "Pixel 7 Pro", "Redmi Note 10 Pro". Keep the phone on the same network too: the result records it under `conditions.network` ("MOBILE[LTE]", "WIFI[]"), and album loads and shutter to album change with it.
 
-`app-android.mjs` runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with Maestro. The trace gives the taps and frames. The marks (the script's step lines and the app's `MLBENCH` lines) come from logcat, streamed for the whole round and placed on trace time through the clock snapshots Perfetto writes into every trace, because Perfetto's own logcat source records nothing on a user build like the Pixel's. Last, it shoots one photo and then a burst of 5 in the current "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
+`app-android.mjs` first makes one untimed pass through the app: it reads each screen's accessibility tree with `uiautomator dump` and keeps the point to tap for the event row, a photo tile, My Media, Home and the camera button (`lib/ui.mjs`). A dump takes about 2.3 s and loads the phone, so none runs in a measured step. Then it runs `--runs` rounds (10 by default). Each round force-stops the app, compiles it with `-m verify` (the state of a fresh install), cold-starts it under a Perfetto trace, then taps through the five transitions with `adb shell input tap` at the points it kept, under 0.1 s a tap. Each step waits for its destination's `screen-<name>` mark, so a tap that lands on the wrong screen fails the round by name instead of timing it. The trace gives the taps and frames. The marks (the script's step lines and the app's `MLBENCH` lines) come from logcat, streamed for the whole round and placed on trace time through the clock snapshots Perfetto writes into every trace, because Perfetto's own logcat source records nothing on a user build like the Pixel's. Last, it shoots one photo and then a burst of 5 in the current "Bench capture" event and waits for each tile on Home. It waits for every shot to be published before it finishes, because force-stopping the app with photos in its queue would lose them (spec §5.4). Traces go to `bench/.runs/`, which git ignores.
+
+Maestro is not used. A flow took about 7.5 s a tap on the Pixel 7 Pro, most of it spent polling the screen. A Maestro driver left on the phone by an e2e run holds Android's one UI automation connection and kills `uiautomator dump`, so the script stops it (`dev.mobile.maestro`) before it starts.
 
 To measure the worker under load, start `worker.mjs --during-server-run` about a minute into `server.mjs`'s hold.
 
@@ -86,7 +88,7 @@ To measure the worker under load, start `worker.mjs --during-server-run` about a
 - **Touch to destination**: from the tap to the end of the first frame after the destination's `screen-<name>` mark, content or placeholder. A frame's end in Perfetto's frame timeline is when it was ready for the display, not when the display showed it, so both touch numbers stop at "frame ready".
 - **Dropped frames**: frames in the step that Perfetto's `jank_tag` marks as Self Jank, Other Jank or Dropped Frame, the three a person can see. Buffer Stuffing (late but smooth) and Non-perceivable Jank (nothing was animating) are not counted. `self_jank` beside each count is the part Perfetto blames on the app; the rest is SurfaceFlinger or the display, so a rise in the count without a rise in `self_jank` points at the phone, not the code.
 - **The five transitions**: launch to Events, Events to an event's Home, an album tile to the viewer, Home to My Media, and My Media to Capture. D-196 says Home to Capture, but the camera opens only from My Media.
-- **Shutter to album**: from the press the camera took (the `shutter` mark) to the new photo's tile on Home (`tile-shown`), on the phone's clock. A burst is the first press to the last tile.
+- **Shutter to album**: from the press the camera took (the `shutter` mark) to the new photo's tile on Home (`tile-shown`), on the phone's clock. A burst is 5 shots, timed from the first shutter mark to the last new tile. The script presses the shutter every 250 ms until the camera has taken 5; a press while the last shot is still saving finds the button disabled and does nothing, so each shot is taken within 250 ms of the camera being ready for it.
 - **Messages lost** is not measured yet. `loadtest/guests.js` counts the messages a phone received, not the ones it should have.
 
 ## Results
@@ -108,4 +110,4 @@ The v1 baseline is the run made on the commit `main` holds after S-32 merges. A 
 | `lib/azure.mjs` | The VM's CPU credits and size |
 | `lib/state.mjs` | Where `setup.mjs` keeps the bench accounts and events |
 | `api-micro.mts` | The API microbenchmarks, on the API's own test fakes |
-| `flows/` | Maestro flows, one tap each |
+| `lib/ui.mjs` | Reads a `uiautomator dump` and finds where to tap by exact label |
