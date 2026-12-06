@@ -295,9 +295,18 @@ async function shoot(log, at, known, shots) {
   );
   const from = log.lines.length;
   const taken = () => appMarks(log.lines.slice(from)).filter(isMark('shutter'));
+  // A shot that failed to save, or saved without joining the queue, never reaches the album, so
+  // the round stops on it rather than waiting 10 minutes for its tile.
+  const checkVoid = () => {
+    if (appMarks(log.lines.slice(from)).some(isMark('shutter-void')))
+      throw new Error('A shot failed to save or did not join the upload queue (shutter-void mark)');
+  };
   const deadline = Date.now() + 30000;
+  // The shutter mark prints at the press the camera admits, and the camera then stays busy for the
+  // whole capture, so the last mark reaches this loop long before the camera could take a sixth.
   while (taken().length < shots) {
     if (Date.now() > deadline) throw new Error(`The camera took ${taken().length} of ${shots}`);
+    checkVoid();
     tap(shutter);
     await sleep(250);
   }
@@ -317,6 +326,7 @@ async function shoot(log, at, known, shots) {
   const end = Date.now() + 10 * 60 * 1000;
   let tiles = newTiles();
   for (let k = 1; tiles.size < shots && Date.now() < end; k += 1) {
+    checkVoid();
     await sleep(500);
     // The screen goes off after 5 minutes without a touch, and an app in the background shows
     // no tiles. A wake key resets that timer and never reaches the app.

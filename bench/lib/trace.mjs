@@ -74,6 +74,10 @@ export function traceProcessorVersion() {
 // Starts tracing and resolves once Perfetto says every data source is running. Returns the
 // Perfetto process id on the phone, which stop() signals.
 export function startTrace(adb, pkg) {
+  // A run stopped with Ctrl-C exits before stopTrace, and its background session keeps writing
+  // DEVICE_TRACE for up to duration_ms. Stop any such session and remove its file first, so this
+  // round's trace holds only this round. Only the bench starts perfetto from adb on the phone.
+  spawnSync('adb', [...adb, 'shell', `pkill -TERM -x perfetto; sleep 1; rm -f ${DEVICE_TRACE}`]);
   return new Promise((resolve, reject) => {
     const child = spawn('adb', [
       ...adb,
