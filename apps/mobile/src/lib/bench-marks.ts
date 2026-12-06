@@ -15,7 +15,10 @@ import { useEffect } from 'react';
 // BENCH_ENABLED is the constant false and the minifier drops each mark's body.
 export const BENCH_ENABLED = process.env.EXPO_PUBLIC_BENCH === '1';
 
-export type BenchMarkName = 'first-usable' | 'shutter' | 'tile-shown';
+// The four screens a timed tap lands on. Launch to Events is timed by first-usable instead.
+export type BenchScreen = 'home' | 'viewer' | 'capture' | 'my-media';
+
+export type BenchMarkName = 'first-usable' | 'shutter' | 'tile-shown' | `screen-${BenchScreen}`;
 
 // A mark carries a row id and nothing else, so no URL, token or name reaches a result file
 // (invariant 3). The bench result writer rejects those shapes too.
