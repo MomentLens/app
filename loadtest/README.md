@@ -6,11 +6,10 @@ Nothing here has a ceiling on load. `GUESTS` sets the number of guests, the seed
 
 ## The shared server comes first
 
-The dev server is shared with B and C and runs about 2 hours a day on student credits. Before every run against it:
+The dev server runs about 2 hours a day on student credits, and its VM stays deallocated the rest of the time. Before a run against it:
 
-- Ask Ukasha, and say the guest count, the hold time and when.
-- Tell B and C. Their phones count toward Realtime's 200 connections and they see the server slow down.
-- An agent asks before each run, every time, as root `AGENTS.md` requires for anything over SSH.
+- The VM must be running. An agent asks before starting it, every time, as root `AGENTS.md` requires; a run on a server that is already up needs no ask.
+- Every phone signed in to the dev server counts toward Realtime's 200 connections, and anyone using the server during a run sees it slow down.
 
 The scripts change nothing on the server: no setting, no limit, no deploy. Raising a limit after a run is a separate decision (see "The ladder").
 
