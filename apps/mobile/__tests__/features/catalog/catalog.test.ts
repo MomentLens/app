@@ -4,6 +4,7 @@ import type { PresignedImage } from '@momentlens/shared-types';
 import type * as Gate from '@/features/consent/gate';
 import type * as Api from '@/lib/api';
 import type * as Images from '@/lib/images';
+import type * as QueryClient from '@/lib/query-client';
 import type * as Entries from '@/features/catalog/entries';
 import type * as Navigation from '@/features/catalog/navigation';
 import type * as Pictures from '@/features/catalog/pictures';
@@ -44,6 +45,7 @@ let images: typeof Images;
 let entries: typeof Entries;
 let navigation: typeof Navigation;
 let pictures: typeof Pictures;
+let queries: typeof QueryClient;
 let session: typeof Session;
 let transport: typeof Transport;
 let world: typeof World;
@@ -56,6 +58,7 @@ beforeAll(() => {
     entries = jest.requireActual('@/features/catalog/entries');
     navigation = jest.requireActual('@/features/catalog/navigation');
     pictures = jest.requireActual('@/features/catalog/pictures');
+    queries = jest.requireActual('@/lib/query-client');
     session = jest.requireActual('@/features/catalog/session');
     transport = jest.requireActual('@/features/catalog/transport');
     world = jest.requireActual('@/features/catalog/world');
@@ -254,20 +257,32 @@ describe('the screen catalog', () => {
     mockStorage.clear();
   });
 
-  it('never saves the query cache while it is on', () => {
+  // Both use the query client from the same module registry as the session, so they read the flag
+  // enterCatalog set rather than a fresh copy that is always off.
+  it('never saves the query cache while it is on', async () => {
     enter('loaded');
     // The fixture user's kept consent is the one thing the catalog stores on purpose.
     const before = new Set(mockStorage.keys());
-    jest.isolateModules(() => {
-      const { queryPersister } =
-        jest.requireActual<typeof import('@/lib/query-client')>('@/lib/query-client');
-      void queryPersister.persistClient({
-        timestamp: 1,
-        buster: '',
-        clientState: { queries: [], mutations: [] },
-      });
+    await queries.queryPersister.persistClient({
+      timestamp: 1,
+      buster: '',
+      clientState: { queries: [], mutations: [] },
     });
+    // The persister throttles writes to one a second.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     expect([...mockStorage.keys()].filter((key) => !before.has(key))).toEqual([]);
+  });
+
+  it('never restores the saved cache while it is on, and leaves it on disk', async () => {
+    const saved = JSON.stringify({
+      userId: 'someone-real',
+      client: { timestamp: Date.now(), buster: '', clientState: { queries: [], mutations: [] } },
+    });
+    mockStorage.set('momentlens-queries', saved);
+    enter('loaded');
+    await expect(queries.queryPersister.restoreClient()).resolves.toBeUndefined();
+    expect(mockStorage.get('momentlens-queries')).toBe(saved);
+    mockStorage.delete('momentlens-queries');
   });
 
   it('defaults catalog taps and bare links to loaded while honoring explicit states', () => {

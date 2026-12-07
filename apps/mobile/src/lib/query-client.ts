@@ -78,9 +78,11 @@ const storage = createMMKV({ id: 'query-cache' });
 
 export const queryPersister = createAsyncStoragePersister({
   storage: {
-    getItem: (key: string) => storage.getString(key) ?? null,
-    // The screen catalog's fixtures never reach the saved cache, where the next real start would
-    // find them (D-198).
+    // The screen catalog neither restores the saved cache nor saves to it (D-198). A cold start
+    // from a catalog link turns the catalog on before the provider restores, because a child's
+    // effect runs before its parent's, so without this the restore would lay real data over the
+    // fixtures. The fixtures never reach the saved cache, where the next real start would find them.
+    getItem: (key: string) => (catalogFlag.active ? null : (storage.getString(key) ?? null)),
     setItem: (key: string, value: string) => {
       if (!catalogFlag.active) storage.set(key, value);
     },
