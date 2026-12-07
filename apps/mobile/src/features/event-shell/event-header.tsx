@@ -7,7 +7,7 @@ import { BackButton } from '@/components/ui/back-button';
 export function EventHeader({ onBack }: { onBack: () => void }) {
   return (
     <View className="h-14 flex-row items-center bg-background ios:px-4 android:px-1">
-      <BackButton label="Back to Events" onPress={onBack} />
+      <BackButton testID="event-header.back-to-events" label="Back to Events" onPress={onBack} />
     </View>
   );
 }

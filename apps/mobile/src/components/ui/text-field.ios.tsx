@@ -27,9 +27,11 @@ export function TextField({
 
   return (
     <Row
+      testID={`${input.testID}.row`}
       trailing={
         secure ? (
           <Pressable
+            testID={`${input.testID}.reveal`}
             accessibilityRole="button"
             accessibilityLabel={
               revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`

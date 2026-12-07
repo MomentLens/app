@@ -129,6 +129,7 @@ export function StatusCard({ eventId }: { eventId: string }) {
           </Text>
         </View>
         <Toggle
+          testID="status-card.album-open"
           value={album.open}
           onValueChange={album.setOpen}
           disabled={album.busy || !album.known}

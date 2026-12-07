@@ -9,6 +9,7 @@ import { addNetworkStateListener, type NetworkState } from 'expo-network';
 import { AppState, Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
+import { catalogFlag } from '@/lib/catalog-flag';
 import { useAuthStore } from '@/stores/auth';
 
 // The app's one TanStack Query client. It lives in a module rather than in the root layout's state
@@ -78,7 +79,11 @@ const storage = createMMKV({ id: 'query-cache' });
 export const queryPersister = createAsyncStoragePersister({
   storage: {
     getItem: (key: string) => storage.getString(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, value),
+    // The screen catalog's fixtures never reach the saved cache, where the next real start would
+    // find them (D-198).
+    setItem: (key: string, value: string) => {
+      if (!catalogFlag.active) storage.set(key, value);
+    },
     removeItem: (key: string) => {
       storage.remove(key);
     },

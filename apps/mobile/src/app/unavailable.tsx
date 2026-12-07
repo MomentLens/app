@@ -40,6 +40,7 @@ export default function UnavailableScreen() {
         <>
           {problem ? <FormMessage message={problem} /> : null}
           <Button
+            testID="unavailable.try-again"
             label={checking ? 'Checking' : byPlatform('Try Again', 'Try again')}
             busy={checking}
             onPress={() => void tryAgain()}

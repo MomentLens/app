@@ -177,11 +177,16 @@ export function BlurScreen({ eventId, mediaId }: { eventId: string; mediaId: str
       <StatusBar style="light" />
       <View className="h-16 flex-row items-center gap-3 px-4 android:pl-1">
         {IOS ? (
-          <GlassButton label={hasDraft ? 'Cancel' : 'Done'} onPress={leave} wide>
+          <GlassButton
+            testID="blur.leave"
+            label={hasDraft ? 'Cancel' : 'Done'}
+            onPress={leave}
+            wide>
             <Text className="font-body text-body text-onPhoto">{hasDraft ? 'Cancel' : 'Done'}</Text>
           </GlassButton>
         ) : (
           <Pressable
+            testID="blur.close"
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={leave}
@@ -250,6 +255,7 @@ function PhotoButton({
   const tone = disabled ? 'text-onPhoto/40' : quiet ? 'text-onPhoto' : 'text-scrim';
   return (
     <Pressable
+      testID={`blur.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}

@@ -322,7 +322,7 @@ export function PhotoViewerScreen({
 function CloseButton({ onPress }: { onPress: () => void }) {
   if (IOS) {
     return (
-      <GlassButton label="Close" onPress={onPress}>
+      <GlassButton testID="photo-viewer.close" label="Close" onPress={onPress}>
         <Glyph name={GLYPH.close} size={20} tone="onPhoto" />
       </GlassButton>
     );
@@ -341,13 +341,17 @@ function BarButton({
 }) {
   if (IOS) {
     return (
-      <GlassButton label={label} onPress={onPress}>
+      <GlassButton
+        label={label}
+        testID={`photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+        onPress={onPress}>
         <Glyph name={glyph} size={20} tone="onPhoto" />
       </GlassButton>
     );
   }
   return (
     <Pressable
+      testID={`photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -381,6 +385,7 @@ function Action({
 }) {
   return (
     <Pressable
+      testID={`photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
@@ -401,6 +406,7 @@ function Action({
 function PhotoButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable
+      testID={`photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}

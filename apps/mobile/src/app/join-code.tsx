@@ -122,6 +122,7 @@ export default function JoinCodeScreen() {
       onBack={back}
       footer={
         <Button
+          testID="join-code.continue"
           label={busy ? 'Checking' : 'Continue'}
           busy={busy}
           disabled={code.length < SHORTCODE_LENGTH || codeProblem(code) !== null}

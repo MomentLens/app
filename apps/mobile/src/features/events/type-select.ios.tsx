@@ -8,9 +8,10 @@ import { EVENT_TYPE_LABEL, EVENT_TYPES, type TypeSelectProps } from '@/features/
 
 // Step 1's Event Type on iOS (D-110): a row with SwiftUI's menu picker at its trailing end, as a
 // settings row picks one of a few (D-124). Until a type is chosen it reads "Choose".
-export function TypeSelect({ value, onChange, error }: TypeSelectProps) {
+export function TypeSelect({ testID, value, onChange, error }: TypeSelectProps) {
   return (
     <Row
+      testID={`${testID}`}
       trailing={
         <TintedHost matchContents className="text-accentText">
           <Picker<EventType | ''>

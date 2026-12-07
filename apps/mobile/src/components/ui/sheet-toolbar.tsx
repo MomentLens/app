@@ -19,6 +19,9 @@ export interface SheetConfirm {
 }
 
 interface SheetToolbarProps {
+  // The sheet's `<screen>` prefix (D-198): the close button is `<id>.close` and the confirm
+  // button `<id>.confirm`.
+  testID: string;
   title?: string;
   onClose: () => void;
   confirm?: SheetConfirm;
@@ -27,7 +30,7 @@ interface SheetToolbarProps {
 // The bar at the top of a sheet (D-125). iOS 26: close on Liquid Glass at the leading end, the
 // title in the middle, and a gold checkmark or a text action at the trailing end. Android: Material
 // 3's close icon, the title, and Save.
-export function SheetToolbar({ title, onClose, confirm }: SheetToolbarProps) {
+export function SheetToolbar({ testID, title, onClose, confirm }: SheetToolbarProps) {
   const { colorScheme } = useColorScheme();
   const accent = useTokenColor('accent');
 
@@ -35,7 +38,7 @@ export function SheetToolbar({ title, onClose, confirm }: SheetToolbarProps) {
     const onGold = colorScheme === 'dark' ? 'background' : 'textPrimary';
     return (
       <View className="h-16 flex-row items-center justify-between px-4">
-        <GlassButton label="Close" onPress={onClose}>
+        <GlassButton label="Close" testID={`${testID}.close`} onPress={onClose}>
           <Glyph name={GLYPH.close} size={18} tone="textPrimary" />
         </GlassButton>
         {title ? (
@@ -52,6 +55,7 @@ export function SheetToolbar({ title, onClose, confirm }: SheetToolbarProps) {
           confirm.kind === 'action' ? (
             <GlassButton
               label={confirm.label}
+              testID={`${testID}.confirm`}
               onPress={confirm.onPress}
               disabled={confirm.disabled}
               wide>
@@ -60,6 +64,7 @@ export function SheetToolbar({ title, onClose, confirm }: SheetToolbarProps) {
           ) : (
             <GlassButton
               label={confirm.label}
+              testID={`${testID}.confirm`}
               onPress={confirm.onPress}
               disabled={confirm.disabled || confirm.busy}
               tint={accent}>
@@ -79,7 +84,12 @@ export function SheetToolbar({ title, onClose, confirm }: SheetToolbarProps) {
 
   return (
     <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
-      <BarIconButton glyph={GLYPH.close} label="Close" onPress={onClose} />
+      <BarIconButton
+        glyph={GLYPH.close}
+        label="Close"
+        testID={`${testID}.close`}
+        onPress={onClose}
+      />
       <Text
         accessibilityRole="header"
         numberOfLines={1}
@@ -91,12 +101,14 @@ export function SheetToolbar({ title, onClose, confirm }: SheetToolbarProps) {
           <BarIconButton
             glyph={confirm.glyph}
             label={confirm.label}
+            testID={`${testID}.confirm`}
             onPress={confirm.onPress}
             disabled={confirm.disabled}
           />
         ) : (
           <Button
             label={confirm.label}
+            testID={`${testID}.confirm`}
             size="small"
             variant={confirm.kind === 'action' ? 'quiet' : 'primary'}
             busy={confirm.busy}

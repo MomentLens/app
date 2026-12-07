@@ -403,6 +403,7 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
                   : 'The event or schedule could not be loaded.'}
               </Text>
               <Pressable
+                testID="capture.camera-permission"
                 accessibilityRole="button"
                 onPress={() => {
                   if (!permission.granted)

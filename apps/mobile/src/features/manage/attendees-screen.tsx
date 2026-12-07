@@ -159,6 +159,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
         <View style={{ paddingTop: insets.top }}>
           <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
             <BarIconButton
+              testID="attendees.back-to-manage"
               glyph={GLYPH.back}
               label="Back to Manage"
               onPress={() => router.back()}
@@ -171,6 +172,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
       ) : null}
       <View className="gap-3 pt-2 ios:px-5 android:px-4">
         <SearchField
+          testID="attendees.search-names"
           placeholder="Search names"
           value={typed}
           onChangeText={setTyped}
@@ -188,6 +190,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
             const selected = choice.value === role;
             return (
               <Pressable
+                testID={`attendees.filter.${choice.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                 key={choice.label}
                 accessibilityRole="button"
                 accessibilityLabel={`Filter ${choice.label}`}
@@ -206,6 +209,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
         </ScrollView>
         <View ref={selector} collapsable={false}>
           <Pressable
+            testID="attendees.coverage"
             accessibilityRole="button"
             accessibilityLabel={
               'Check-in coverage for ' + (selectedSubEvent?.name ?? 'no sub-events')
@@ -238,6 +242,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
               { value: 'not_checked_in' as const, label: 'Not checked in' },
             ].map((choice) => (
               <Pressable
+                testID={`attendees.filter.${choice.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                 key={choice.label}
                 accessibilityRole="button"
                 accessibilityLabel={'Filter ' + choice.label}
@@ -311,6 +316,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
           return (
             <View className="ios:mx-5 android:mx-4 android:pb-0.5">
               <Pressable
+                testID={`attendees.person-${person.userId}`}
                 accessibilityRole="button"
                 accessibilityLabel={[person.fullName, subtitle, coverage]
                   .filter(Boolean)
@@ -371,6 +377,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
                 </Text>
                 {query.isError || schedule.isError ? (
                   <Button
+                    testID="attendees.try-again"
                     label="Try again"
                     variant="secondary"
                     busy={query.isFetching}
@@ -387,6 +394,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
               <ActivityIndicator className="text-textSecondary" />
             ) : query.isError && items.length > 0 ? (
               <Button
+                testID="attendees.try-again-2"
                 label="Try again"
                 variant="secondary"
                 busy={query.isFetching}
@@ -397,6 +405,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
               />
             ) : query.hasNextPage ? (
               <Button
+                testID="attendees.load-more-attendees"
                 label="Load more attendees"
                 variant="quiet"
                 onPress={() => void query.fetchNextPage()}
@@ -406,6 +415,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
         }
       />
       <AnchoredMenu
+        testID="attendees.role-menu"
         anchor={anchor}
         onClose={() => setAnchor(null)}
         matchAnchorWidth

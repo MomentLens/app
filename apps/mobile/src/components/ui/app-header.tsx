@@ -17,6 +17,8 @@ export const HEADER_SLOT = 'ios:h-11 ios:w-11 android:h-12 android:w-12';
 export interface HeaderAction {
   icon: IconName;
   label: string;
+  // `<screen>.<control>` (D-198).
+  testID: string;
   onPress?: () => void;
   // Drawn but not pressable, for a placeholder whose slice has not landed yet.
   disabled?: boolean;
@@ -27,9 +29,10 @@ interface AppHeaderProps {
   right?: ReactNode;
 }
 
-function Action({ icon, label, onPress, disabled = false }: HeaderAction) {
+function Action({ icon, label, testID, onPress, disabled = false }: HeaderAction) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}

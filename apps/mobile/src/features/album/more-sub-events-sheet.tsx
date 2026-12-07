@@ -68,12 +68,17 @@ function MoreSubEventsContent({
   return (
     <View className="flex-1 bg-background">
       <SheetHandle />
-      <SheetToolbar title="Sub-Events" onClose={onClose} />
+      <SheetToolbar
+        testID="more-sub-events-sheet.sub-events"
+        title="Sub-Events"
+        onClose={onClose}
+      />
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
         <View className="overflow-hidden rounded-2xl border border-border bg-surface">
           {/* All sub-events row */}
           <Pressable
+            testID="more-sub-events.all"
             accessibilityRole="button"
             accessibilityLabel={known ? `All sub-events, ${photos(totalCount)}` : 'All sub-events'}
             onPress={() => {
@@ -107,6 +112,7 @@ function MoreSubEventsContent({
 
             return (
               <Pressable
+                testID={`more-sub-events.sub-event-${subEvent.id}`}
                 key={subEvent.id}
                 accessibilityRole="button"
                 accessibilityLabel={status ? `${subEvent.name}, ${status}` : subEvent.name}

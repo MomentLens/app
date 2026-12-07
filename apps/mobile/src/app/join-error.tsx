@@ -31,6 +31,7 @@ export default function JoinErrorScreen() {
       footer={
         <>
           <Button
+            testID="join-error.back"
             label={
               signedIn
                 ? byPlatform('Back to Events', 'Back to events')
@@ -39,6 +40,7 @@ export default function JoinErrorScreen() {
             onPress={leave}
           />
           <Button
+            testID="join-error.join-with-a-code"
             label={byPlatform('Join with a Code Instead', 'Join with a code instead')}
             variant="quiet"
             onPress={() => router.replace('/join-code')}

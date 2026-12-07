@@ -167,6 +167,7 @@ export function ScheduleScreen({ eventId }: { eventId: string }) {
           Check the connection and try again.
         </Text>
         <Button
+          testID="schedule.try-again"
           label={schedule.isFetching ? 'Trying again' : byPlatform('Try Again', 'Try again')}
           variant="secondary"
           size="small"
@@ -231,6 +232,7 @@ export function ScheduleScreen({ eventId }: { eventId: string }) {
           ? [
               {
                 key: 'add',
+                testID: 'schedule.add',
                 label: 'Add a sub-event',
                 glyph: GLYPH.add,
                 disabled: !canAdd,
@@ -245,6 +247,7 @@ export function ScheduleScreen({ eventId }: { eventId: string }) {
         <>
           {fab ? (
             <Fab
+              testID="schedule.add-sub-event"
               icon="plus"
               label="Add a sub-event"
               onPress={() => setSheet(addTarget())}

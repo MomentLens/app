@@ -182,6 +182,7 @@ function SheetContent({
                 : undefined
             }>
             <Row
+              testID="schedule-sheet.delete"
               title={
                 busy === 'delete'
                   ? byPlatform('Deleting…', 'Deleting')

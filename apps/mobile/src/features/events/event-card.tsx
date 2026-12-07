@@ -104,6 +104,7 @@ export function CoverCard({ event, live = false, now, onPress }: CoverCardProps)
 
   return (
     <Pressable
+      testID={`events.event-${event.id}`}
       accessibilityRole="button"
       accessibilityLabel={`${event.name}, ${live ? 'happening now, ' : ''}${line}, ${ROLE_LABEL[event.role]}${unseen ? NEW_LABEL : ''}`}
       onPress={onPress}
@@ -173,6 +174,7 @@ export function PastEventRow({ event, onPress }: { event: EventListItem; onPress
   }
   return (
     <Row
+      testID={`events.event-${event.id}`}
       leading={<CoverThumb event={event} size={44} />}
       leadingWidth={44}
       title={event.name}

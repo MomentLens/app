@@ -1,6 +1,5 @@
 import type { MediaImage, SubEvent } from '@momentlens/shared-types';
-import type { ImageSource } from 'expo-image';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, type PresignedSource } from '@/lib/images';
 import type { QueueItem, StoppedReason } from '@/features/upload-queue/types';
 import type { CaptureDraft } from '@/features/capture/capture-store';
 
@@ -155,7 +154,7 @@ export function viewerSource(item: MyMediaItem): ViewerSource {
 }
 // The served file, cached under the endpoint's key, the object key plus variant_version, never the
 // rotating URL or the media id (root invariant 2, D-86).
-export function remoteImage(image: MediaImage): ImageSource {
+export function remoteImage(image: MediaImage): PresignedSource {
   return presignedSource(image);
 }
 // What the delete dialog says the phone's copy leaves behind. A draft that never reached the

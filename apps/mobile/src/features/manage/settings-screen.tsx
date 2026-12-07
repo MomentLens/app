@@ -291,6 +291,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
           Check the connection and try again.
         </Text>
         <Button
+          testID="settings.try-again"
           label={query.isFetching ? 'Trying again' : byPlatform('Try Again', 'Try again')}
           variant="secondary"
           size="small"
@@ -320,6 +321,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
         />
         <FieldGroup>
           <TextField
+            testID="settings.event-name"
             label="Event name"
             value={shown.name}
             onChangeText={(name) => edit({ name })}
@@ -329,6 +331,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
             error={problems.name}
           />
           <TextField
+            testID="settings.description-optional"
             label={byPlatform('Description (Optional)', 'Description (optional)')}
             placeholder="Tell guests what to expect"
             value={shown.description}
@@ -341,10 +344,12 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
         {/* iOS explains a switch in the section's footer, Android on the row's second line. */}
         <Section footer={IOS ? note : undefined}>
           <Row
+            testID="settings.approval-label"
             title={approvalLabel}
             subtitle={IOS ? undefined : note}
             trailing={
               <Toggle
+                testID="settings.approval-toggle"
                 accessibilityLabel={approvalLabel}
                 value={manual}
                 disabled={busy}
@@ -355,6 +360,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
         </Section>
         <Section footer="The dates follow the first and last sub-events. Change them in the Schedule.">
           <Row
+            testID="settings.dates"
             title="Dates"
             {...(IOS ? { value: dates ?? undefined } : { subtitle: dates ?? undefined })}
             accessibilityLabel={dates ? `Dates, ${dates}` : 'Dates'}
@@ -369,6 +375,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
           headerTone="danger"
           footer="Archiving moves the event to Past and stops both invite links. Deleting gives guests 14 days to save their photos, then removes everything.">
           <Row
+            testID="settings.archive-event"
             title={byPlatform('Archive Event', 'Archive event')}
             leading={<Glyph name={GLYPH.archive} size={20} tone="textPrimary" />}
             value={archived ? 'Archived' : undefined}
@@ -381,6 +388,7 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
             onPress={() => void onArchive()}
           />
           <Row
+            testID="settings.delete-event"
             title={byPlatform('Delete Event', 'Delete event')}
             leading={<Glyph name={GLYPH.trash} size={20} tone="danger" />}
             destructive

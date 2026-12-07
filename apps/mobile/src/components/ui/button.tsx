@@ -11,6 +11,8 @@ type Size = 'regular' | 'small';
 
 interface ButtonProps {
   label: string;
+  // The control's id for Maestro, the catalog and the bench, `<screen>.<control>` (D-198).
+  testID: string;
   onPress: () => void;
   variant?: Variant;
   size?: Size;
@@ -52,6 +54,7 @@ const HEIGHT: Record<Size, string> = {
 
 export function Button({
   label,
+  testID,
   onPress,
   variant = 'primary',
   size = 'regular',
@@ -76,6 +79,7 @@ export function Button({
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}

@@ -111,6 +111,7 @@ function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCar
             )}
           </View>
           <Pressable
+            testID={`invite.options-${invite.role}`}
             ref={more}
             accessibilityRole="button"
             accessibilityLabel={`${inviteRoleName(invite.role)} invite options`}
@@ -140,6 +141,7 @@ function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCar
         <View className="flex-row gap-2">
           <View className="flex-1">
             <Button
+              testID="invite.share"
               label="Share"
               size="small"
               disabled={disabled || inactive}
@@ -148,6 +150,7 @@ function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCar
           </View>
           <View className="flex-1">
             <Button
+              testID="invite.copy-code"
               label="Copy code"
               size="small"
               variant="secondary"
@@ -157,6 +160,7 @@ function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCar
           </View>
         </View>
         <Button
+          testID="invite.copy-link"
           label="Copy link"
           size="small"
           variant="quiet"
@@ -175,6 +179,7 @@ function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCar
         ) : null}
       </View>
       <AnchoredMenu
+        testID="invite.revoke-regenerate"
         anchor={anchor}
         onClose={() => setAnchor(null)}
         items={[
@@ -281,6 +286,7 @@ export function InviteScreen({ eventId }: { eventId: string }) {
         <View style={{ paddingTop: insets.top }}>
           <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
             <BarIconButton
+              testID="invite.back-to-manage"
               glyph={GLYPH.back}
               label="Back to Manage"
               onPress={() => router.back()}
@@ -330,6 +336,7 @@ export function InviteScreen({ eventId }: { eventId: string }) {
           Approval Mode or approve anyone.
         </Text>
         <Button
+          testID="invite.refresh-invites"
           label="Refresh invites"
           variant="quiet"
           size="small"

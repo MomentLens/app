@@ -90,7 +90,12 @@ export function DnpScreen({ eventId }: { eventId: string }) {
       {IOS ? null : (
         <View style={{ paddingTop: insets.top }}>
           <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
-            <BarIconButton glyph={GLYPH.back} label="Back" onPress={() => router.back()} />
+            <BarIconButton
+              testID="dnp.back"
+              glyph={GLYPH.back}
+              label="Back"
+              onPress={() => router.back()}
+            />
             <Text
               accessibilityRole="header"
               numberOfLines={1}
@@ -125,22 +130,27 @@ export function DnpScreen({ eventId }: { eventId: string }) {
           header={byPlatform('What Happens', 'What happens')}
           footer="It hides faces it recognizes. If you find a photo where your face isn't blurred, draw a blur over it.">
           <Row
+            testID="dnp.in-this-event"
             leading={<Icon name="eye-off" size={20} className="text-textSecondary" />}
             title="In this event's photos, everyone else sees a blur where your face is, the organizer included."
           />
           <Row
+            testID="dnp.photos-already-shared-here"
             leading={<Icon name="images" size={20} className="text-textSecondary" />}
             title="Photos already shared here are blurred too. That takes a few minutes."
           />
           <Row
+            testID="dnp.your-profile-photo-shows"
             leading={<Icon name="user" size={20} className="text-textSecondary" />}
             title="Your profile photo shows as your initials in this event."
           />
           <Row
+            testID="dnp.permanent"
             leading={<Icon name="lock" size={20} className="text-textSecondary" />}
             title="It's permanent for this event. Nobody can turn it off, including you."
           />
           <Row
+            testID="dnp.your-other-events-aren"
             leading={<Icon name="calendar" size={20} className="text-textSecondary" />}
             title="Your other events aren't affected. Turn it on in each one where you want it."
           />
@@ -151,11 +161,13 @@ export function DnpScreen({ eventId }: { eventId: string }) {
         <Section header="Matching">
           {referencesQuery.isPending ? (
             <Row
+              testID="dnp.checking-your-reference-photos"
               leading={<ActivityIndicator className="text-textSecondary" />}
               title="Checking your reference photos"
             />
           ) : referencesQuery.isError && !referencesQuery.data ? (
             <Row
+              testID="dnp.reference-photos-could-not"
               title="Reference photos could not be loaded"
               subtitle="Tap to try again"
               onPress={() => void referencesQuery.refetch()}
@@ -163,6 +175,7 @@ export function DnpScreen({ eventId }: { eventId: string }) {
           ) : summary.ready === 0 ? (
             <>
               <Row
+                testID="dnp.references-problem"
                 leading={<Icon name="circle-alert" size={20} className="text-danger" />}
                 title={
                   summary.checking > 0
@@ -176,6 +189,7 @@ export function DnpScreen({ eventId }: { eventId: string }) {
                 }
               />
               <Row
+                testID="dnp.add-reference-photo"
                 title={byPlatform('Add Reference Photo', 'Add reference photo')}
                 action
                 chevron
@@ -189,6 +203,7 @@ export function DnpScreen({ eventId }: { eventId: string }) {
             </>
           ) : (
             <Row
+              testID="dnp.references-ready"
               leading={<Icon name="check" size={20} className="text-success" />}
               title={
                 summary.ready === 1
@@ -229,6 +244,7 @@ export function DnpScreen({ eventId }: { eventId: string }) {
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           className="gap-3 border-t border-border bg-background px-5 pt-3">
           <Pressable
+            testID="dnp.understand"
             accessibilityRole="checkbox"
             accessibilityLabel="I understand this is permanent."
             accessibilityState={{ checked, disabled: !canCheck }}
@@ -248,6 +264,7 @@ export function DnpScreen({ eventId }: { eventId: string }) {
             </Text>
           </Pressable>
           <Button
+            testID="dnp.turn-on-do-not"
             label={byPlatform('Turn On Do Not Publish', 'Turn on Do Not Publish')}
             busy={busy}
             disabled={!canConfirm}

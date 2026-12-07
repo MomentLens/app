@@ -31,7 +31,11 @@ export default function Viewfinder(p: ViewfinderProps) {
   return (
     <View className="flex-1 bg-scrim" style={{ paddingTop: p.top, paddingBottom: p.bottom }}>
       <View className="h-16 flex-row items-center gap-4 px-5">
-        <Pressable accessibilityRole="button" accessibilityLabel="Close camera" onPress={p.onClose}>
+        <Pressable
+          testID="capture.close"
+          accessibilityRole="button"
+          accessibilityLabel="Close camera"
+          onPress={p.onClose}>
           <Glass circle>
             <Glyph name={GLYPH.close} tone="onPhoto" size={20} />
           </Glass>
@@ -50,6 +54,7 @@ export default function Viewfinder(p: ViewfinderProps) {
         <SessionStack photos={p.photos} onPress={p.onClose} round />
         <Shutter busy={p.busy} ready={p.ready} onPress={p.onShutter} />
         <Pressable
+          testID="capture.flip"
           disabled={p.busy || !p.ready}
           accessibilityRole="button"
           accessibilityLabel="Flip camera"
@@ -62,6 +67,7 @@ export default function Viewfinder(p: ViewfinderProps) {
       <View className="h-20 flex-row items-center justify-center gap-3">
         {(['public', 'local_only'] as const).map((mode) => (
           <Pressable
+            testID={`capture.mode-${mode}`}
             key={mode}
             accessibilityRole="button"
             accessibilityState={{ selected: p.mode === mode }}

@@ -67,7 +67,12 @@ export function SubScreenFrame({ title, children }: SubScreenFrameProps) {
       <Stack.Screen options={{ headerShown: false }} />
       <Animated.View style={[{ paddingTop: insets.top, zIndex: 1 }, barStyle]}>
         <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
-          <BarIconButton glyph={GLYPH.back} label="Back" onPress={() => router.back()} />
+          <BarIconButton
+            testID="sub-screen-frame.back"
+            glyph={GLYPH.back}
+            label="Back"
+            onPress={() => router.back()}
+          />
           <Text
             accessibilityRole="header"
             numberOfLines={1}

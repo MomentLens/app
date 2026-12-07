@@ -279,13 +279,17 @@ function BarButton({
 }) {
   if (IOS) {
     return (
-      <GlassButton label={label} onPress={onPress}>
+      <GlassButton
+        label={label}
+        testID={`flagged-photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+        onPress={onPress}>
         <Glyph name={glyph} size={20} tone="onPhoto" />
       </GlassButton>
     );
   }
   return (
     <Pressable
+      testID={`flagged-photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -312,6 +316,7 @@ function ModerationButton({
   const text = danger && IOS ? 'text-danger' : 'text-onPhoto';
   return (
     <Pressable
+      testID={`flagged-photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
@@ -328,6 +333,7 @@ function ModerationButton({
 function ViewerButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable
+      testID={`flagged-photo-viewer.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}

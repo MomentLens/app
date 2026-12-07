@@ -124,6 +124,7 @@ export function SubEventForm({
   return (
     <View className="flex-1">
       <SheetToolbar
+        testID="sub-event-form"
         title={title}
         onClose={onClose}
         confirm={{ label: submitLabel, kind: 'done', busy, onPress: submit }}
@@ -131,6 +132,7 @@ export function SubEventForm({
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-6 pb-10 pt-2">
         <FieldGroup>
           <TextField
+            testID="sub-event-form.mehndi-nikah-walima"
             label="Name"
             placeholder="Mehndi, Nikah, Walima"
             value={name}
@@ -142,6 +144,7 @@ export function SubEventForm({
 
         <FieldGroup header="Time">
           <DateTimeField
+            testID="sub-event-form.starts"
             label="Starts"
             dateLabel="Start date"
             timeLabel="Start time"
@@ -149,6 +152,7 @@ export function SubEventForm({
             onChange={changeStart}
           />
           <DateTimeField
+            testID="sub-event-form.ends"
             label="Ends"
             dateLabel="End date"
             timeLabel="End time"
@@ -165,6 +169,7 @@ export function SubEventForm({
             const selected = candidate.key === venue?.key;
             return (
               <Row
+                testID={`sub-event-form.venue-${candidate.key}`}
                 key={candidate.key}
                 title={candidate.name}
                 leading={Platform.OS === 'android' ? <Radio selected={selected} /> : undefined}
@@ -179,6 +184,7 @@ export function SubEventForm({
             );
           })}
           <Row
+            testID="sub-event-form.find-a-venue"
             leading={<Glyph name={GLYPH.venue} size={22} tone="accentText" />}
             title={byPlatform('Find a Venue…', 'Find a venue')}
             action
@@ -190,6 +196,7 @@ export function SubEventForm({
           header={byPlatform('Check-In Radius', 'Check-in radius')}
           footer={problems.radiusM ? <FieldProblem message={problems.radiusM} /> : radiusLine}>
           <Row
+            testID="sub-event-form.radius"
             trailing={
               <Text className="font-body text-body text-textSecondary">
                 {formatRadius(radiusM)}

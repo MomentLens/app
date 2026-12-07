@@ -7,6 +7,8 @@ type SearchFieldProps = Omit<TextInputProps, 'className' | 'style' | 'placeholde
   placeholder: string;
   value: string;
   onChangeText: (text: string) => void;
+  // The field's id, `<screen>.<field>` (D-198). Its clear button is `<id>.clear`.
+  testID: string;
 };
 
 // Each platform's search field (D-124): iOS's capsule with a magnifying glass, and Material 3's
@@ -31,6 +33,7 @@ export function SearchField({ placeholder, value, onChangeText, ...input }: Sear
       />
       {value !== '' ? (
         <Pressable
+          testID={`${input.testID}.clear`}
           accessibilityRole="button"
           accessibilityLabel="Clear"
           hitSlop={10}

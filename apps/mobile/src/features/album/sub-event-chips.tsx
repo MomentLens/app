@@ -92,6 +92,7 @@ export function SubEventChips({
         contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
         {/* "All" chip */}
         <Pressable
+          testID="album.chip-all"
           accessibilityRole="button"
           accessibilityLabel="All sub-events"
           onLayout={(e) => recordLayout('all', e)}
@@ -125,6 +126,7 @@ export function SubEventChips({
 
           return (
             <Pressable
+              testID={`album.chip-${subEvent.id}`}
               key={subEvent.id}
               accessibilityRole="button"
               accessibilityLabel={`${subEvent.name}${isLive ? ', In Progress' : ''}`}
@@ -161,6 +163,7 @@ export function SubEventChips({
         {/* "More" chip if more than 6 sub-events */}
         {hasMore ? (
           <Pressable
+            testID="album.chip-more"
             accessibilityRole="button"
             accessibilityLabel="More sub-events"
             onPress={onOpenMore}

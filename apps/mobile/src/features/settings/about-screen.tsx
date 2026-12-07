@@ -30,6 +30,7 @@ export function AboutScreen({ licensesHref }: { licensesHref: string }) {
       <Section header={byPlatform('Terms & Privacy Policy', 'Terms and privacy policy')}>
         {CONSENT_SECTIONS.map((section) => (
           <Row
+            testID={`about.${section.key}`}
             key={section.key}
             leading={<Glyph name={section.glyph} size={22} tone="accentText" />}
             leadingWidth={28}>
@@ -49,11 +50,16 @@ export function AboutScreen({ licensesHref }: { licensesHref: string }) {
 
       <Section>
         <Row
+          testID="about.open-source-licenses"
           title={byPlatform('Open Source Licenses', 'Open source licenses')}
           chevron
           onPress={() => router.push(licensesHref as never)}
         />
-        <Row title={byPlatform('App Version', 'App version')} value={version} />
+        <Row
+          testID="about.app-version"
+          title={byPlatform('App Version', 'App version')}
+          value={version}
+        />
       </Section>
     </SubScreenFrame>
   );

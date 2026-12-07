@@ -7,6 +7,8 @@ import { useTokenColor } from '@/hooks/use-token-color';
 
 type FabProps = {
   label: string;
+  // The control's id for Maestro, the catalog and the bench, `<screen>.<control>` (D-198).
+  testID: string;
   onPress: () => void;
   // Distance from the bottom of the screen's content area, so the caller can clear a tab bar that
   // lies over the content, as iOS's does.
@@ -23,7 +25,7 @@ const GLASS = Platform.OS === 'ios' && isLiquidGlassAvailable();
 //
 // The gold takes dark content in both modes, as the primary Button does, since white on it fails
 // contrast.
-export function Fab({ icon, glyph, label, onPress, bottom }: FabProps) {
+export function Fab({ icon, glyph, label, testID, onPress, bottom }: FabProps) {
   const ripple = useTokenColor('textPrimary', 0.12);
   const accent = useTokenColor('accent');
   const content = glyph ? (
@@ -34,6 +36,7 @@ export function Fab({ icon, glyph, label, onPress, bottom }: FabProps) {
   if (GLASS)
     return (
       <Pressable
+        testID={testID}
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={onPress}
@@ -57,6 +60,7 @@ export function Fab({ icon, glyph, label, onPress, bottom }: FabProps) {
       style={{ bottom, elevation: Platform.OS === 'android' ? 6 : undefined }}
       className="absolute right-4 h-14 w-14 bg-accent android:rounded-2xl ios:rounded-full ios:shadow-lg">
       <Pressable
+        testID={testID}
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={onPress}

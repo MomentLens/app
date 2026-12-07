@@ -26,6 +26,7 @@ export function LiveCard({ subEvent, number, onOpen, onViewPhotos, onDelay }: Li
   const times = formatTimeRange(new Date(subEvent.startsAt), new Date(subEvent.endsAt));
   return (
     <Pressable
+      testID="schedule.live-card"
       accessibilityRole="button"
       accessibilityLabel={`Live now, ${subEvent.name}, ${times}, ${subEvent.venue.name}`}
       accessibilityHint="Opens the sub-event"
@@ -53,6 +54,7 @@ export function LiveCard({ subEvent, number, onOpen, onViewPhotos, onDelay }: Li
         <View className="flex-row gap-2.5 pt-1">
           {onViewPhotos ? (
             <Pressable
+              testID="schedule.live-card.photos"
               accessibilityRole="button"
               accessibilityLabel={`View photos from ${subEvent.name}`}
               onPress={onViewPhotos}
@@ -65,7 +67,13 @@ export function LiveCard({ subEvent, number, onOpen, onViewPhotos, onDelay }: Li
           ) : null}
           {onDelay ? (
             <View className="flex-1">
-              <Button label="Delay" icon="clock" size="small" onPress={onDelay} />
+              <Button
+                testID="live-card.delay"
+                label="Delay"
+                icon="clock"
+                size="small"
+                onPress={onDelay}
+              />
             </View>
           ) : null}
         </View>

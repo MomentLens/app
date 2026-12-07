@@ -76,6 +76,7 @@ export function StorageScreen() {
 
       <Section>
         <Row
+          testID="storage.image-cache"
           leading={<View className="h-3 w-3 rounded-full bg-accent" />}
           leadingWidth={16}
           title={byPlatform('Image Cache', 'Image cache')}
@@ -83,6 +84,7 @@ export function StorageScreen() {
           trailing={breakdown === null ? <ActivityIndicator /> : undefined}
         />
         <Row
+          testID="storage.local-only-and-upload"
           leading={<View className="h-3 w-3 rounded-full bg-accentText" />}
           leadingWidth={16}
           title={byPlatform('Local Only & Upload Queue', 'Local only and upload queue')}
@@ -94,6 +96,7 @@ export function StorageScreen() {
       {IOS ? (
         <Section footer="Photos download again when you open them. Your Local Only photos and photos waiting to upload stay.">
           <Row
+            testID="storage.clear-cache-row"
             title={
               clearing
                 ? byPlatform('Clearing Image Cache', 'Clearing image cache')
@@ -108,6 +111,7 @@ export function StorageScreen() {
       ) : (
         <View className="gap-2 px-4">
           <Button
+            testID="storage.clear-cache"
             label={clearing ? 'Clearing image cache' : 'Clear image cache'}
             variant="tonal"
             busy={clearing}

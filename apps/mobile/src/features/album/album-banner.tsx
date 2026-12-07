@@ -43,6 +43,7 @@ export function AlbumBanner({ eventId, role }: { eventId: string; role: Membersh
         </View>
         {admin ? (
           <Toggle
+            testID="album-banner.album-open"
             value={album.open}
             onValueChange={album.setOpen}
             disabled={album.busy}

@@ -151,6 +151,7 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
               {notice ? <FormMessage message={notice} /> : null}
               <Account />
               <Button
+                testID="join-confirm.join-event"
                 label={byPlatform('Join Event', 'Join event')}
                 busy={join.isPending}
                 onPress={() => {
@@ -159,6 +160,7 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
                 }}
               />
               <Button
+                testID="join-confirm.not-now"
                 label={byPlatform('Not Now', 'Not now')}
                 variant="quiet"
                 disabled={join.isPending}
@@ -170,7 +172,7 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
       ) : (
         <SafeAreaView style={{ flex: 1 }}>
           <View className="h-14 flex-row items-center ios:px-4 android:px-1">
-            <BackButton onPress={leave} />
+            <BackButton testID="join-confirm.back" onPress={leave} />
           </View>
           {preview.isError ? (
             <Centered>
@@ -182,11 +184,17 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
               </Text>
               <View className="w-full gap-2">
                 <Button
+                  testID="join-confirm.try-again"
                   label={preview.isFetching ? 'Trying again' : byPlatform('Try Again', 'Try again')}
                   busy={preview.isFetching}
                   onPress={() => void preview.refetch()}
                 />
-                <Button label={byPlatform('Not Now', 'Not now')} variant="quiet" onPress={leave} />
+                <Button
+                  testID="join-confirm.not-now-2"
+                  label={byPlatform('Not Now', 'Not now')}
+                  variant="quiet"
+                  onPress={leave}
+                />
               </View>
             </Centered>
           ) : (
@@ -201,7 +209,7 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
           pointerEvents="box-none"
           style={{ position: 'absolute', top: insets.top + 6, left: 0, right: 0 }}>
           <View className="flex-row ios:px-4 android:px-1">
-            <BackButton onPress={leave} />
+            <BackButton testID="join-confirm.back" onPress={leave} />
           </View>
         </View>
       ) : null}
@@ -234,6 +242,7 @@ function Preview({ answer }: { answer: ResolveInviteResponse }) {
           <Section header={event.venueNames.length > 1 ? 'Venues' : 'Venue'}>
             {event.venueNames.map((name, i) => (
               <Row
+                testID={`join-confirm.venue-${name}`}
                 key={`${name}-${i}`}
                 leading={<Glyph name={GLYPH.pin} size={20} tone="textSecondary" />}
                 title={name}

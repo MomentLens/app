@@ -70,7 +70,7 @@ function FilterSheetContent({
   return (
     <View className="flex-1 bg-background">
       <SheetHandle />
-      <SheetToolbar title="Filter" onClose={onClose} />
+      <SheetToolbar testID="uploader-sheet.filter" title="Filter" onClose={onClose} />
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -120,6 +120,7 @@ function TabButton({
 }) {
   return (
     <Pressable
+      testID={`uploader-sheet.tab.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       accessibilityLabel={`${label} filter`}
@@ -205,6 +206,7 @@ function PeopleTab({
       />
 
       <SearchField
+        testID="uploader-sheet.search-people"
         placeholder={byPlatform('Search People', 'Search people')}
         value={search}
         onChangeText={setSearch}
@@ -279,6 +281,7 @@ function FindMyPhotosRow({
     : 'Every photo of you at this event';
   return (
     <Pressable
+      testID="uploader-sheet.find-my-photos"
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${subtitle}`}
       accessibilityState={{ disabled: checking, selected }}
@@ -310,7 +313,11 @@ function ListLoadFailed({ what, onRetry }: { what: string; onRetry: () => void }
   return (
     <View className="items-center justify-center gap-2 py-8">
       <Text className="font-body text-body text-textSecondary">{`Couldn't load ${what}`}</Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8}>
+      <Pressable
+        testID={`uploader-sheet.retry.${what.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+        accessibilityRole="button"
+        onPress={onRetry}
+        hitSlop={8}>
         <Text className="font-body font-semibold text-accentText">
           {byPlatform('Try Again', 'Try again')}
         </Text>
@@ -344,6 +351,7 @@ function ListRow({
 }) {
   return (
     <Pressable
+      testID={`uploader-sheet.row.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${count} photos`}
       accessibilityState={{ selected }}
@@ -387,7 +395,12 @@ function UploadersTab({
 
   return (
     <>
-      <SearchField placeholder="Search uploaders" value={search} onChangeText={setSearch} />
+      <SearchField
+        testID="uploader-sheet.search-uploaders"
+        placeholder="Search uploaders"
+        value={search}
+        onChangeText={setSearch}
+      />
 
       <View className="gap-2">
         <Text className="font-bodySecondary text-bodySecondary text-accentText">

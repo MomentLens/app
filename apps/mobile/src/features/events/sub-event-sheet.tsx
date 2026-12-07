@@ -67,6 +67,7 @@ function SheetContent({ target, onClose }: { target: SheetTarget; onClose: () =>
         editing ? (
           <Section>
             <Row
+              testID="sub-event-sheet.remove-sub-event"
               title={byPlatform('Remove Sub-Event', 'Remove sub-event')}
               destructive
               center

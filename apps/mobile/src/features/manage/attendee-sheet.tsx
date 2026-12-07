@@ -225,7 +225,7 @@ export function AttendeeSheet({
   return (
     <View collapsable={false} className="bg-background">
       <SheetHandle />
-      <SheetToolbar onClose={() => router.back()} />
+      <SheetToolbar testID="attendee-sheet" onClose={() => router.back()} />
       <ScrollView contentContainerStyle={{ paddingBottom: bottom, gap: 24 }}>
         <View className="ios:items-center ios:gap-3 ios:px-5 android:flex-row android:items-center android:gap-4 android:px-6">
           <AttendeeInitials
@@ -267,6 +267,7 @@ export function AttendeeSheet({
               const label = covered ? 'Checked in' : upcoming ? 'Not started' : 'Not yet';
               return (
                 <Row
+                  testID={`attendee-sheet.sub-event-${sub.id}`}
                   key={sub.id}
                   title={romanNumeral(index + 1) + ' · ' + sub.name}
                   value={label}
@@ -281,10 +282,13 @@ export function AttendeeSheet({
               );
             }) ?? (
               <Row
+                testID="attendee-sheet.check-ins"
                 title={schedule.isError ? 'Check-ins could not be loaded' : 'Loading check-ins'}
               />
             )}
-            {schedule.data?.subEvents.length === 0 ? <Row title="No sub-events" /> : null}
+            {schedule.data?.subEvents.length === 0 ? (
+              <Row testID="attendee-sheet.no-sub-events" title="No sub-events" />
+            ) : null}
           </Section>
         ) : (
           <Text className="px-6 font-body text-body text-textSecondary">
@@ -295,6 +299,7 @@ export function AttendeeSheet({
           IOS ? (
             <Section footer="Counts for every sub-event, past and future. Use it when GPS and the venue QR both fail. Their phone picks it up the next time it refreshes.">
               <Row
+                testID="attendee-sheet.check-in-manually"
                 title="Check in manually"
                 action
                 leading={<Icon name="check" className="text-accentText" />}
@@ -305,6 +310,7 @@ export function AttendeeSheet({
           ) : (
             <View className="gap-2 px-4">
               <Button
+                testID="attendee-sheet.check-in-manually-2"
                 label="Check in manually"
                 icon="check"
                 variant="tonal"
@@ -328,6 +334,7 @@ export function AttendeeSheet({
               {IOS ? (
                 <Section footer="For someone who joined through the wrong link.">
                   <Row
+                    testID="attendee-sheet.role"
                     title="Role"
                     value={roleLabel}
                     onPress={roleMenu}
@@ -338,6 +345,7 @@ export function AttendeeSheet({
               ) : (
                 <View className="gap-2 px-4">
                   <Pressable
+                    testID="attendee-sheet.role"
                     accessibilityRole="button"
                     accessibilityLabel={'Role, ' + roleLabel}
                     accessibilityState={{ disabled: !ready }}
@@ -359,6 +367,7 @@ export function AttendeeSheet({
             {IOS ? (
               <Section footer="Someone you remove can rejoin with a live invite. Someone you block cannot. Their photos stay in the album.">
                 <Row
+                  testID="attendee-sheet.remove-from-event"
                   title="Remove from event"
                   destructive
                   leading={<Icon name="user" className="text-danger" />}
@@ -366,6 +375,7 @@ export function AttendeeSheet({
                   disabled={!ready}
                 />
                 <Row
+                  testID="attendee-sheet.block"
                   title="Block"
                   destructive
                   leading={<Icon name="ban" className="text-danger" />}
@@ -378,6 +388,7 @@ export function AttendeeSheet({
                 <View className="flex-row gap-2">
                   {(['remove', 'block'] as const).map((kind) => (
                     <Pressable
+                      testID={`attendee-sheet.${kind}`}
                       key={kind}
                       accessibilityRole="button"
                       accessibilityLabel={kind === 'remove' ? 'Remove from event' : 'Block'}
@@ -416,6 +427,7 @@ export function AttendeeSheet({
                   Connect and refresh before changing this attendee.
                 </Text>
                 <Button
+                  testID="attendee-sheet.refresh-attendees"
                   label="Refresh attendees"
                   variant="secondary"
                   busy={query.isFetching}
@@ -427,6 +439,7 @@ export function AttendeeSheet({
         )}
       </ScrollView>
       <AnchoredMenu
+        testID="attendee-sheet.guest"
         anchor={anchor}
         onClose={() => setAnchor(null)}
         matchAnchorWidth

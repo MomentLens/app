@@ -31,6 +31,9 @@ const itemHeight = (item: MenuItem) => (item.detail ? ITEM_WITH_DETAIL : ITEM);
 const PAD = 8;
 
 interface AnchoredMenuProps {
+  // The menu's `<screen>` prefix (D-198): each item is `<id>.<item key>`, and the scrim that
+  // closes it `<id>.close`.
+  testID: string;
   anchor: MenuAnchor | null;
   items: readonly MenuItem[];
   onClose: () => void;
@@ -44,6 +47,7 @@ interface AnchoredMenuProps {
 // low on the screen (D-127). iOS gets UIKit's context menu instead (expo-router's Link.Menu). A
 // select field's menu opens the same way, the field's width (D-124).
 export function AnchoredMenu({
+  testID,
   anchor,
   items,
   onClose,
@@ -74,7 +78,11 @@ export function AnchoredMenu({
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close the menu" onPress={onClose} style={{ flex: 1 }}>
+      <Pressable
+        testID={`${testID}.close`}
+        accessibilityLabel="Close the menu"
+        onPress={onClose}
+        style={{ flex: 1 }}>
         <View
           accessibilityRole="menu"
           style={{ position: 'absolute', top, left, width, elevation: 3 }}
@@ -82,6 +90,7 @@ export function AnchoredMenu({
           {items.map((item) => (
             <Pressable
               key={item.key}
+              testID={`${testID}.${item.key}`}
               accessibilityRole="menuitem"
               accessibilityState={{ disabled: item.disabled }}
               disabled={item.disabled}

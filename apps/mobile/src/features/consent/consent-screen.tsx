@@ -73,12 +73,14 @@ export function ConsentScreen() {
         <>
           {problem ? <FormMessage message={problem} /> : null}
           <Button
+            testID="consent.agree-and-continue"
             label={byPlatform('Agree and Continue', 'Agree and continue')}
             busy={busy}
             disabled={leaving}
             onPress={() => void agree()}
           />
           <Button
+            testID="consent.log-out"
             label={byPlatform('Log Out', 'Log out')}
             variant="quiet"
             busy={leaving}

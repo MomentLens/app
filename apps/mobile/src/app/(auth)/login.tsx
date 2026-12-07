@@ -58,9 +58,15 @@ export default function LoginScreen() {
       subtitle="Every guest's photos from the wedding, in one album."
       footer={
         <>
-          <Button label={byPlatform('Log In', 'Log in')} busy={busy} onPress={() => void logIn()} />
+          <Button
+            testID="login.log-in"
+            label={byPlatform('Log In', 'Log in')}
+            busy={busy}
+            onPress={() => void logIn()}
+          />
           {/* Spec §2.4 step 2: Manual Join Entry, for a code or a pasted link. */}
           <Button
+            testID="login.join-with-invite-code"
             label={byPlatform('Join with Invite Code', 'Join with invite code')}
             icon="ticket"
             variant="secondary"
@@ -70,6 +76,7 @@ export default function LoginScreen() {
           <Text className="pt-1 text-center font-bodySecondary text-bodySecondary text-textSecondary">
             New here?{' '}
             <TextLink
+              testID="login.create-account"
               label={byPlatform('Create Account', 'Create account')}
               disabled={busy}
               onPress={() => router.push('/signup')}
@@ -81,6 +88,7 @@ export default function LoginScreen() {
       <View className="gap-2">
         <FieldGroup>
           <TextField
+            testID="login.email"
             label="Email"
             placeholder="name@email.com"
             value={email}
@@ -96,6 +104,7 @@ export default function LoginScreen() {
             editable={!busy}
           />
           <TextField
+            testID="login.password"
             ref={passwordRef}
             label="Password"
             secure
@@ -112,6 +121,7 @@ export default function LoginScreen() {
         </FieldGroup>
         <View className="items-end ios:px-9 android:px-6">
           <TextLink
+            testID="login.forgot-password"
             label="Forgot password?"
             disabled={busy}
             onPress={() => router.push('/forgot-password')}

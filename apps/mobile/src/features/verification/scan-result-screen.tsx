@@ -59,7 +59,7 @@ export function ScanResultScreen({ eventId, subEventId }: { eventId: string; sub
               : 'Return to My Media for the latest result. If photos still need a check-in, scan the current venue code or ask the organizer.'}
         </Text>
         <View className={Platform.OS === 'ios' ? 'w-full' : 'self-end'}>
-          <Button label="Done" onPress={done} />
+          <Button testID="scan-result.done" label="Done" onPress={done} />
         </View>
       </View>
     </View>

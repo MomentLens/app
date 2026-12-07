@@ -54,6 +54,7 @@ export default function SubEventsStep() {
             />
           ))}
           <Row
+            testID="events-new-sub-events.add-sub-event"
             leading={<Glyph name={GLYPH.add} size={22} tone="accentText" />}
             title={byPlatform('Add Sub-Event', 'Add sub-event')}
             action

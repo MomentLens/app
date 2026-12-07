@@ -32,6 +32,36 @@ const RESTRICTED_IMPORT_MESSAGES = {
     'No AsyncStorage patterns in this stack (apps/mobile/AGENTS.md, "Local rules"). Use expo-sqlite for structured/queued data or react-native-mmkv for key-value state.',
 };
 
+// Every control carries a testID named `<screen>.<control>` (D-198): Maestro, the screen catalog's
+// capture and the bench tap by it. The pieces in components/ui take it as a required prop, so the
+// type checker catches those; this catches the core controls. A spread may carry it, as the text
+// fields' `{...input}` does, so an element with a spread passes. A rule of its own rather than
+// no-restricted-syntax, which already warns about Animated and cannot also fail.
+const requireTestId = {
+  meta: {
+    type: 'problem',
+    messages: {
+      missing:
+        '<{{name}}> needs a testID named `<screen>.<control>` (D-198). Maestro, the catalog capture and the bench find controls by it.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const CONTROLS = new Set(['Pressable', 'TextInput', 'Switch']);
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type !== 'JSXIdentifier' || !CONTROLS.has(node.name.name)) return;
+        const named = node.attributes.some(
+          (a) =>
+            a.type === 'JSXSpreadAttribute' ||
+            (a.type === 'JSXAttribute' && a.name.name === 'testID'),
+        );
+        if (!named) context.report({ node, messageId: 'missing', data: { name: node.name.name } });
+      },
+    };
+  },
+};
+
 module.exports = defineConfig([
   {
     ignores: ['dist/*', '.expo/*', 'android/*', 'ios/*'],
@@ -41,7 +71,9 @@ module.exports = defineConfig([
 
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
+    plugins: { momentlens: { rules: { 'require-testid': requireTestId } } },
     rules: {
+      'momentlens/require-testid': 'error',
       'no-restricted-imports': [
         'error',
         {

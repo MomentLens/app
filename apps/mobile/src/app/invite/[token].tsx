@@ -53,11 +53,12 @@ export default function InviteLinkScreen() {
         footer={
           <>
             <Button
+              testID="invite.try-again"
               label={invite.isFetching ? 'Trying again' : 'Try again'}
               busy={invite.isFetching}
               onPress={() => void invite.refetch()}
             />
-            <Button label="Cancel" variant="quiet" onPress={leave} />
+            <Button testID="invite.cancel" label="Cancel" variant="quiet" onPress={leave} />
           </>
         }
       />

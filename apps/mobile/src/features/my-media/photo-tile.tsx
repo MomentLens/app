@@ -29,6 +29,7 @@ export function PhotoTile({
   } as const;
   const tile = (
     <Pressable
+      testID={`my-media.item-${item.id}`}
       ref={ref}
       style={{ flex: 1, aspectRatio: 1 }}
       accessibilityRole="button"

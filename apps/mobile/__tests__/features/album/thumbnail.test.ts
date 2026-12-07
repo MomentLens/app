@@ -15,7 +15,8 @@ describe('Album thumbnail loading and cache keys (D-60, D-86, D-148)', () => {
       isOwnVariant: false,
     };
 
-    const source = presignedSource(thumb);
+    // Outside the screen catalog the source is always the remote one.
+    const source = presignedSource(thumb) as { uri: string; cacheKey: string };
     expect(source.uri).toBe(thumb.url);
     expect(source.cacheKey).toBe('events/e1/media/public/m1_thumb.webp#v2');
   });

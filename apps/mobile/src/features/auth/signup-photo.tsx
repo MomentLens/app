@@ -59,6 +59,7 @@ export function SignupPhoto({
   return (
     <View className="items-center gap-2 pb-2">
       <Pressable
+        testID="signup.photo"
         accessibilityRole="button"
         accessibilityLabel={photo ? 'Change profile photo' : 'Add a profile photo'}
         accessibilityHint="Optional"

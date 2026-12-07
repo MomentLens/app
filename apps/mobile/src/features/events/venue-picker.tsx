@@ -142,7 +142,11 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
 
   const header = (
     <View className="h-14 flex-row items-center ios:px-4 android:px-1">
-      <BackButton label="Back to the sub-event" onPress={onBack} />
+      <BackButton
+        testID="venue-picker.back-to-the-sub"
+        label="Back to the sub-event"
+        onPress={onBack}
+      />
       <Text
         accessibilityRole="header"
         className="flex-1 font-h2 ios:mr-11 ios:text-center ios:text-body android:px-1 android:text-h2 text-textPrimary">
@@ -153,6 +157,7 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
 
   const search_ = (
     <SearchField
+      testID="venue-picker.search"
       placeholder={byPlatform('Hall, hotel or address', 'Search halls, hotels, addresses')}
       value={query}
       onChangeText={(text) => {
@@ -192,6 +197,7 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
           </View>
           <Section>
             <Row
+              testID="venue-picker.use-my-current-location"
               leading={<Glyph name={GLYPH.location} size={22} tone="accentText" />}
               title="Use my current location"
               trailing={busy === 'here' ? <ActivityIndicator /> : undefined}
@@ -205,6 +211,7 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
               <Section header="Results">
                 {results.map((candidate, i) => (
                   <Row
+                    testID={`venue-picker.result-${i}`}
                     key={`${candidate.lat},${candidate.lng},${i}`}
                     leading={<Glyph name={GLYPH.pin} size={22} tone="textSecondary" />}
                     title={candidate.name}
@@ -223,6 +230,7 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
             <View className="gap-4">
               <FieldGroup>
                 <TextField
+                  testID="venue-picker.what-guests-call-it"
                   label="Venue name"
                   placeholder="What guests call it"
                   value={name}
@@ -236,6 +244,7 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
               </FieldGroup>
               <View className="px-4">
                 <Button
+                  testID="venue-picker.use-this-venue"
                   label="Use this venue"
                   disabled={!nameOk}
                   onPress={() => place && onDone(place)}
@@ -277,7 +286,10 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
           onLayout={(event) => setOverlay(Math.round(event.nativeEvent.layout.height))}
           className="absolute bottom-0 left-0 right-0 gap-3 p-3">
           <View pointerEvents="box-none" className="items-end">
-            <GlassButton label="Use my current location" onPress={() => void takeCurrentPlace()}>
+            <GlassButton
+              testID="venue-picker.use-my-current-location-2"
+              label="Use my current location"
+              onPress={() => void takeCurrentPlace()}>
               {busy === 'here' ? (
                 <ActivityIndicator />
               ) : (
@@ -306,6 +318,7 @@ export function VenuePicker({ radiusM, onDone, onBack }: VenuePickerProps) {
                 </Text>
               </View>
               <Button
+                testID="venue-picker.use-this-venue-2"
                 label="Use This Venue"
                 disabled={!nameOk}
                 onPress={() => place && onDone(place)}
@@ -337,6 +350,7 @@ function NameInput({
   const muted = useTokenColor('textMuted');
   return (
     <TextInput
+      testID="venue-picker.venue-name"
       accessibilityLabel="Venue name"
       value={value}
       onChangeText={onChangeText}
@@ -375,6 +389,7 @@ function ResultsPanel({
       ) : (
         results.map((candidate, i) => (
           <Pressable
+            testID={`venue-picker.result-${i}`}
             key={`${candidate.lat},${candidate.lng},${i}`}
             accessibilityRole="button"
             onPress={() => onChoose(candidate)}

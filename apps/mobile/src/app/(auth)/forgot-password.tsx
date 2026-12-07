@@ -66,6 +66,7 @@ export default function ForgotPasswordScreen() {
         onBack={() => setSentTo(null)}
         footer={
           <Button
+            testID="forgot-password.back-to-log-in"
             label={byPlatform('Back to Log In', 'Back to log in')}
             variant="secondary"
             onPress={backToLogin}
@@ -82,6 +83,7 @@ export default function ForgotPasswordScreen() {
       onBack={backToLogin}
       footer={
         <Button
+          testID="forgot-password.send-reset-link"
           label={byPlatform('Send Reset Link', 'Send reset link')}
           busy={busy}
           onPress={() => void sendLink()}
@@ -89,6 +91,7 @@ export default function ForgotPasswordScreen() {
       }>
       <FieldGroup>
         <TextField
+          testID="forgot-password.email"
           label="Email"
           placeholder="name@email.com"
           value={email}

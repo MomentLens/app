@@ -84,11 +84,17 @@ export function LargeTitleScreen({
             <BarIconButton
               glyph={leading.glyph ?? GLYPH.back}
               label={leading.label}
+              testID={leading.testID}
               onPress={leading.onPress}
               disabled={leading.disabled}
             />
           ) : back ? (
-            <BarIconButton glyph={GLYPH.back} label={back.label} onPress={back.onPress} />
+            <BarIconButton
+              glyph={GLYPH.back}
+              label={back.label}
+              testID={back.testID}
+              onPress={back.onPress}
+            />
           ) : (
             <View className="w-3" />
           )}
@@ -103,6 +109,7 @@ export function LargeTitleScreen({
                 key={action.key}
                 glyph={action.glyph}
                 label={action.label}
+                testID={action.testID}
                 onPress={action.onPress}
                 disabled={action.disabled}
               />
