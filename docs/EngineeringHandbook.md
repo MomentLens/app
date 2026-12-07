@@ -401,7 +401,7 @@ Testing proportionate to your timeline.
 - **Unit tests, most of your test effort.** Pure logic, no UI, no network: Haversine distance for GPS verification, hard-coded limit checks, the pre-flight verification branch (§7), sub-event status computation from timestamps (spec §4.3: overlaps, the gaps between sub-events, and the event's span computed from its sub-events, D-88). Jest with the `jest-expo` preset for the app and plain Jest for the API, since `jest-expo` is an Expo preset with no place on an Express server; `pytest` for the worker.
   - There is no pHash Hamming distance test any more. Deduplication is a hash equality check.
   - There is no client-pipeline role branch to test any more either (D-58).
-- **E2E tests, few, and only for flows that would be genuinely bad to break.** Maestro against a handful of critical paths: sign up, join event, capture, see it in the album. Verify a Do Not Publish face is blurred for a second viewer. Verify photos sit in the local queue when location permission is denied and only upload after a QR scan. Do not try to E2E everything.
+- **E2E tests, few, and only for flows that would be genuinely bad to break.** One Maestro smoke flow, `e2e/smoke.yaml`, signs in, joins a fresh event, takes a photo and waits for it in the album, on the test app (D-198). It runs in full on the Pixel 7 Pro; the iOS simulator has no camera and skips the photo. Sign-up, a Do Not Publish face blurred for a second viewer, and photos held in the local queue while location permission is denied until a QR scan are rows in S-37's checklists instead, the privacy ones recorded (D-189). Do not try to E2E everything.
 
 ### 11.3 Integration tests, and the one to write first
 
@@ -485,6 +485,8 @@ The force push drops the PR's approval, so wait for its checks and get it approv
 - `development`: includes the dev client, for §10's iteration loop.
 - `preview`: internal distribution, for "here, try this build" moments without the dev client attached.
 - `production`: what you demo from at your defense. It builds an APK with internal distribution, because the demo phones get the app by sideload (D-61) and Android's store format, an app bundle, cannot be sideloaded.
+
+**App variants.** `APP_VARIANT` in `apps/mobile/app.config.ts` builds the same app under another id, so a run never touches the real install. `bench` is the release build S-32's harness measures, `me.momentlens.app.bench` (D-196). `test` is a development build for Maestro, the screen catalog and agents, `me.momentlens.app.test` (D-198). The stable app gets its own id in S-35 (D-190). `android/` and `ios/` are generated for one variant at a time, so switching needs `expo prebuild --clean` with the new variant's variables; the `android:test` and `ios:test` scripts do it first.
 
 ### 13.2 Backend: one server for development and the demo
 
