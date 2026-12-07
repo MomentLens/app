@@ -81,6 +81,7 @@ export function AlbumLoadFailed({ retrying, onRetry }: { retrying: boolean; onRe
         Check the connection and try again.
       </Text>
       <Button
+        testID="album.try-again"
         label={retrying ? 'Trying again' : byPlatform('Try Again', 'Try again')}
         variant="secondary"
         size="small"

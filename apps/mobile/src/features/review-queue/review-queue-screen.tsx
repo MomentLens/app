@@ -210,6 +210,7 @@ export function ReviewQueueScreen({ eventId }: { eventId: string }) {
         <View style={{ paddingTop: insets.top }}>
           <View className="min-h-16 flex-row items-center pl-1 pr-2">
             <BarIconButton
+              testID="review-queue.back-to-manage"
               glyph={GLYPH.back}
               label="Back to Manage"
               onPress={() => router.back()}
@@ -225,6 +226,7 @@ export function ReviewQueueScreen({ eventId }: { eventId: string }) {
       ) : null}
       <View className="px-4 pb-3 pt-2">
         <Segmented
+          testID="review-queue.show-flagged-photos-or"
           options={[
             { value: 'flags', label: segmentLabel(FLAGGED, openCount(flags.data)) },
             { value: 'regions', label: segmentLabel(BLURRED, openCount(regions.data)) },
@@ -367,6 +369,7 @@ function ListState({
           Check the connection and try again.
         </Text>
         <Button
+          testID="review-queue.try-again"
           label={byPlatform('Try Again', 'Try again')}
           variant="secondary"
           busy={query.isFetching}
@@ -396,6 +399,7 @@ function Footer({ query, text }: { query: ListQuery; text: string }) {
         <ActivityIndicator className="text-textSecondary" />
       ) : query.isError ? (
         <Button
+          testID="review-queue.try-again-2"
           label={byPlatform('Try Again', 'Try again')}
           variant="secondary"
           busy={query.isFetching}
@@ -405,7 +409,12 @@ function Footer({ query, text }: { query: ListQuery; text: string }) {
           }}
         />
       ) : query.hasNextPage ? (
-        <Button label="Load more" variant="quiet" onPress={() => void query.fetchNextPage()} />
+        <Button
+          testID="review-queue.load-more"
+          label="Load more"
+          variant="quiet"
+          onPress={() => void query.fetchNextPage()}
+        />
       ) : null}
     </View>
   );
@@ -432,6 +441,7 @@ const FlaggedCard = memo(function FlaggedCard({
   return (
     <View className={`pb-4 ${left ? 'pl-4 pr-2' : 'pl-2 pr-4'}`}>
       <Pressable
+        testID={`review-queue.entry-${entry.media.id}`}
         accessibilityRole="button"
         accessibilityLabel={`${heading}. ${summary}`}
         accessibilityHint="Opens the photo to keep or delete it."

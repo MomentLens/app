@@ -56,12 +56,17 @@ export function EventTabScreen({
       title={title ?? event?.name ?? ''}
       subtitle={subtitle}
       // router.back() inside the tabs would step back through them first on Android.
-      back={leading ? undefined : { label: 'Back to Events', onPress: () => router.dismissTo('/') }}
+      back={
+        leading
+          ? undefined
+          : { label: 'Back to Events', testID: 'event.back', onPress: () => router.dismissTo('/') }
+      }
       leading={leading}
       actions={actions}
       trailing={
         hideAvatar || event?.deletedAt !== null ? undefined : (
           <Pressable
+            testID="event.preferences"
             accessibilityRole="button"
             accessibilityLabel={byPlatform('Event Preferences', 'Event preferences')}
             hitSlop={8}

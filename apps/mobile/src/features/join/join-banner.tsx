@@ -29,6 +29,7 @@ export function JoinBanner() {
         </Text>
       </View>
       <Pressable
+        testID="join-banner.dismiss"
         accessibilityRole="button"
         accessibilityLabel={`Don't join ${invite.eventName}`}
         onPress={clearPendingInvite}

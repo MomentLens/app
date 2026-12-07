@@ -9,9 +9,10 @@ import type { DateTimeFieldProps } from '@/features/events/date-time-field.types
 // A sub-event's start or end on iOS: a row with SwiftUI's compact date picker, a date button and a
 // time button that open Apple's calendar and time wheel (D-128). Times are the phone's own zone,
 // and a start in the past is allowed (D-110).
-export function DateTimeField({ label, value, onChange, error }: DateTimeFieldProps) {
+export function DateTimeField({ testID, label, value, onChange, error }: DateTimeFieldProps) {
   return (
     <Row
+      testID={`${testID}`}
       trailing={
         <TintedHost matchContents className="text-accentText">
           <DatePicker

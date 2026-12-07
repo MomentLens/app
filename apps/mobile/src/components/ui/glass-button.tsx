@@ -8,6 +8,7 @@ const GLASS = isLiquidGlassAvailable();
 // translucent circle before iOS 26.
 export function GlassButton({
   label,
+  testID,
   onPress,
   disabled = false,
   tint,
@@ -15,6 +16,7 @@ export function GlassButton({
   children,
 }: {
   label: string;
+  testID: string;
   onPress: () => void;
   disabled?: boolean;
   tint?: string;
@@ -24,6 +26,7 @@ export function GlassButton({
   const shape = { height: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: wide ? 16 : 0 };
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}

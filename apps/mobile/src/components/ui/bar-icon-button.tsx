@@ -7,17 +7,20 @@ import { useTokenColor } from '@/hooks/use-token-color';
 export function BarIconButton({
   glyph,
   label,
+  testID,
   onPress,
   disabled = false,
 }: {
   glyph: GlyphName;
   label: string;
+  testID: string;
   onPress: () => void;
   disabled?: boolean;
 }) {
   const ripple = useTokenColor('textPrimary', 0.12);
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}

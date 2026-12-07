@@ -104,6 +104,7 @@ function RequestRow({
   const body = (
     <View ref={row} collapsable={false}>
       <Pressable
+        testID={`approvals.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
         accessibilityRole={selecting ? 'checkbox' : 'button'}
         accessibilityLabel={label}
         accessibilityHint={selecting ? 'Changes the selection.' : 'Long press for Select or Block.'}
@@ -163,6 +164,7 @@ function RequestRow({
         {!selecting ? (
           <View className="flex-row gap-2">
             <Pressable
+              testID={`approvals.reject-${person.userId}`}
               accessibilityRole="button"
               accessibilityLabel={`Reject ${person.fullName}`}
               accessibilityState={{ disabled }}
@@ -172,6 +174,7 @@ function RequestRow({
               <Icon name="x" size={IOS ? 20 : 24} className="text-textSecondary" />
             </Pressable>
             <Pressable
+              testID={`approvals.approve-${person.userId}`}
               accessibilityRole="button"
               accessibilityLabel={`Approve ${person.fullName}`}
               accessibilityState={{ disabled }}
@@ -188,6 +191,7 @@ function RequestRow({
         ) : null}
       </Pressable>
       <AnchoredMenu
+        testID="approvals.row-menu"
         anchor={anchor}
         onClose={() => setAnchor(null)}
         items={[
@@ -214,6 +218,7 @@ function RequestRow({
           overshootRight={false}
           renderRightActions={(_progress, _translation, swipeable) => (
             <Pressable
+              testID={`approvals.block-${person.userId}`}
               accessibilityRole="button"
               accessibilityLabel={`Block ${person.fullName}`}
               disabled={disabled}
@@ -370,6 +375,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                 headerLeft: selecting
                   ? () => (
                       <GlassButton
+                        testID="approvals.select-all-loaded-requests"
                         label="Select all loaded requests"
                         wide
                         disabled={!ready}
@@ -382,6 +388,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                   people.length > 0 || selecting
                     ? () => (
                         <GlassButton
+                          testID="approvals.select"
                           label={selecting ? 'Done selecting' : 'Select requests'}
                           wide
                           disabled={busy}
@@ -400,6 +407,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
         <View style={{ paddingTop: insets.top }} className={selecting ? 'bg-surfaceContainer' : ''}>
           <View className={`min-h-16 flex-row items-center pl-1 ${selecting ? 'pr-4' : 'pr-2'}`}>
             <BarIconButton
+              testID="approvals.back"
               glyph={selecting ? GLYPH.close : GLYPH.back}
               label={selecting ? 'Cancel selection' : 'Back to Manage'}
               disabled={busy}
@@ -416,6 +424,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
               // Reject sends at once with no confirm.
               <View className="flex-row items-center gap-2">
                 <Button
+                  testID="approvals.reject"
                   label="Reject"
                   variant="quiet"
                   size="small"
@@ -423,6 +432,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                   onPress={() => void act(selected, 'reject')}
                 />
                 <Button
+                  testID="approvals.approve"
                   label={`Approve ${count}`}
                   size="small"
                   disabled={!ready || count === 0}
@@ -488,6 +498,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                 </Text>
                 {/* Approve All means the selection (D-144), so this selects and the bar approves. */}
                 <Pressable
+                  testID="approvals.select-all"
                   accessibilityRole="button"
                   accessibilityLabel={`Select ${allLoaded} loaded requests`}
                   disabled={!ready}
@@ -541,6 +552,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                     Check the connection and try again.
                   </Text>
                   <Button
+                    testID="approvals.try-again"
                     label="Try again"
                     variant="secondary"
                     busy={query.isFetching}
@@ -562,6 +574,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                     here until you let them in.
                   </Text>
                   <Pressable
+                    testID="approvals.open-settings"
                     accessibilityRole="button"
                     onPress={() =>
                       router.push({
@@ -596,6 +609,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                   <ActivityIndicator className="text-textSecondary" />
                 ) : query.isError ? (
                   <Button
+                    testID="approvals.try-again-2"
                     label="Try again"
                     variant="secondary"
                     busy={query.isFetching}
@@ -606,6 +620,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                   />
                 ) : query.hasNextPage ? (
                   <Button
+                    testID="approvals.load-more-requests"
                     label="Load more requests"
                     variant="quiet"
                     disabled={busy}
@@ -622,6 +637,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
           style={{ position: 'absolute', left: 20, right: 20, bottom: Math.max(insets.bottom, 12) }}
           className="flex-row items-center gap-3 rounded-full border border-border bg-surfaceContainer p-2">
           <Pressable
+            testID="approvals.reject-selected"
             accessibilityRole="button"
             accessibilityLabel={`Reject ${count} selected requests`}
             disabled={!ready || count === 0}
@@ -630,6 +646,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
             <Text className="font-buttonLabel text-buttonLabel text-textPrimary">Reject</Text>
           </Pressable>
           <Pressable
+            testID="approvals.approve-selected"
             accessibilityRole="button"
             disabled={!ready || count === 0}
             onPress={() => void act(selected, 'approve')}

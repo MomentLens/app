@@ -77,7 +77,7 @@ export function DelaySheet({ eventId, subEventId }: DelaySheetProps) {
     return (
       <View collapsable={false} className="gap-4 bg-background" style={{ paddingBottom: bottom }}>
         <SheetHandle />
-        <SheetToolbar onClose={onClose} />
+        <SheetToolbar testID="delay-sheet" onClose={onClose} />
         <View className="gap-2 px-5">
           <Text accessibilityRole="header" className="font-h2 text-h2 text-textPrimary">
             This sub-event is gone
@@ -117,12 +117,13 @@ export function DelaySheet({ eventId, subEventId }: DelaySheetProps) {
   return (
     <View collapsable={false} className="gap-4 bg-background" style={{ paddingBottom: bottom }}>
       <SheetHandle />
-      <SheetToolbar title={`Delay ${subEvent.name}`} onClose={onClose} />
+      <SheetToolbar testID="delay-sheet" title={`Delay ${subEvent.name}`} onClose={onClose} />
       <View className="gap-5 ios:px-5 android:px-6">
         <Text className="text-center font-bodySecondary text-bodySecondary text-textSecondary">
           Now {before}
         </Text>
         <Segmented
+          testID="delay-sheet.delay-by"
           accessibilityLabel="Delay by"
           options={CHOICES}
           value={choice}
@@ -150,6 +151,7 @@ export function DelaySheet({ eventId, subEventId }: DelaySheetProps) {
 
         {problem ? <FormMessage message={problem} /> : null}
         <Button
+          testID="delay-sheet.delay"
           label={retry && problem ? 'Try again' : `Delay ${amountLabel(minutes)}`}
           busy={busy}
           disabled={minutes === 0}

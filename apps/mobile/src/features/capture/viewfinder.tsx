@@ -28,6 +28,7 @@ export default function Viewfinder(p: ViewfinderProps) {
     <View className="flex-1 bg-scrim" style={{ paddingTop: p.top, paddingBottom: p.bottom }}>
       <View className="h-16 flex-row items-center gap-3 px-4">
         <Pressable
+          testID="capture.close"
           accessibilityRole="button"
           accessibilityLabel="Close camera"
           onPress={p.onClose}
@@ -41,6 +42,7 @@ export default function Viewfinder(p: ViewfinderProps) {
       <PreviewArea preview={p.preview} shots={p.shots} />
       <View className="h-28 flex-row items-center justify-between px-8">
         <Pressable
+          testID="capture.flip"
           disabled={p.busy || !p.ready}
           accessibilityRole="button"
           accessibilityLabel="Flip camera"
@@ -57,6 +59,7 @@ export default function Viewfinder(p: ViewfinderProps) {
             const selected = p.mode === mode;
             return (
               <Pressable
+                testID={`capture.mode-${mode}`}
                 key={mode}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}

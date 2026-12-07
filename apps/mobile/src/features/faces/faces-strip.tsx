@@ -58,6 +58,7 @@ function FaceChip({ face, onPress }: { face: PhotoFace; onPress: () => void }) {
   const label = face.kind === 'person' ? face.fullName : 'Unknown';
   return (
     <Pressable
+      testID={`faces.${faceKey(face)}`}
       accessibilityRole="button"
       accessibilityLabel={`Show photos of ${face.kind === 'person' ? label : 'this unknown person'}`}
       onPress={onPress}

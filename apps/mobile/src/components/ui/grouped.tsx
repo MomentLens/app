@@ -21,7 +21,7 @@ interface SectionProps {
   header?: string;
   headerTone?: 'default' | 'danger';
   // A text action at the header's trailing end, such as Edit on the wizard's review.
-  headerAction?: { label: string; onPress: () => void };
+  headerAction?: { label: string; testID: string; onPress: () => void };
   footer?: ReactNode;
   children: ReactNode;
 }
@@ -54,6 +54,7 @@ export function Section({
           )}
           {headerAction ? (
             <Text
+              testID={headerAction.testID}
               accessibilityRole="button"
               suppressHighlighting
               onPress={headerAction.onPress}
@@ -89,6 +90,9 @@ export function SectionGap() {
 }
 
 interface RowProps {
+  // Every row has one, `<screen>.<row>` (D-198): Maestro taps a pressable row by it and reads a
+  // value row by it.
+  testID: string;
   title?: string;
   subtitle?: string;
   // A value at the trailing end, such as "Off" or "2".
@@ -115,6 +119,7 @@ interface RowProps {
 }
 
 export function Row({
+  testID,
   title,
   subtitle,
   value,
@@ -198,7 +203,7 @@ export function Row({
 
   if (!pressable) {
     return (
-      <View style={androidShape} className={className}>
+      <View testID={testID} style={androidShape} className={className}>
         {hairline}
         {body}
       </View>
@@ -206,6 +211,7 @@ export function Row({
   }
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}

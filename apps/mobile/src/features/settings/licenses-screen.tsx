@@ -21,7 +21,12 @@ export function LicensesScreen() {
     <SubScreenFrame title={byPlatform('Open Source Licenses', 'Open source licenses')}>
       <Section footer="MomentLens is built with these open source libraries.">
         {LICENSES.map((item) => (
-          <Row key={item.name} title={item.name} value={item.license} />
+          <Row
+            testID={`licenses.${item.name}`}
+            key={item.name}
+            title={item.name}
+            value={item.license}
+          />
         ))}
       </Section>
     </SubScreenFrame>

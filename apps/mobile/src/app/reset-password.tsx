@@ -124,11 +124,13 @@ export default function ResetPasswordScreen() {
           <>
             {status === 'signedOut' ? (
               <Button
+                testID="reset-password.request-a-new-link"
                 label="Request a new link"
                 onPress={() => router.replace('/forgot-password')}
               />
             ) : null}
             <Button
+              testID="reset-password.leave"
               label={status === 'signedIn' ? 'Go to Home' : 'Back to log in'}
               variant={status === 'signedOut' ? 'secondary' : 'primary'}
               onPress={leave}
@@ -143,9 +145,17 @@ export default function ResetPasswordScreen() {
     <AuthScreen
       title="Choose a new password"
       subtitle="Saving it logs your other devices out within the hour."
-      footer={<Button label="Save password" busy={busy} onPress={() => void save()} />}>
+      footer={
+        <Button
+          testID="reset-password.save-password"
+          label="Save password"
+          busy={busy}
+          onPress={() => void save()}
+        />
+      }>
       <FieldGroup footer={`At least ${PASSWORD_MIN} characters.`}>
         <TextField
+          testID="reset-password.new-password"
           label="New password"
           secure
           value={password}

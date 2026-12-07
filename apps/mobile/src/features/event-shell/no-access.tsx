@@ -37,7 +37,11 @@ export function NoAccess({ reason, onBack }: { reason: LostAccess; onBack: () =>
         </Text>
         <Text className="text-center font-body text-body text-textSecondary">{copy.body}</Text>
       </View>
-      <Button label={byPlatform('Back to Events', 'Back to events')} onPress={onBack} />
+      <Button
+        testID="no-access.back-to-events"
+        label={byPlatform('Back to Events', 'Back to events')}
+        onPress={onBack}
+      />
     </View>
   );
 }
@@ -54,6 +58,7 @@ export function LoadFailed({ retrying, onRetry }: { retrying: boolean; onRetry: 
         Check the connection and try again.
       </Text>
       <Button
+        testID="no-access.try-again"
         label={retrying ? 'Trying again' : byPlatform('Try Again', 'Try again')}
         variant="secondary"
         busy={retrying}

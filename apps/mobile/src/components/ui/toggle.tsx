@@ -6,6 +6,8 @@ interface ToggleProps {
   value: boolean;
   onValueChange: (value: boolean) => void;
   accessibilityLabel: string;
+  // The control's id for Maestro, the catalog and the bench, `<screen>.<control>` (D-198).
+  testID: string;
   disabled?: boolean;
 }
 
@@ -16,11 +18,21 @@ export function Toggle({
   value,
   onValueChange,
   accessibilityLabel,
+  testID,
   disabled = false,
 }: ToggleProps) {
   return (
-    <TintedHost matchContents accessibilityLabel={accessibilityLabel} className="text-accent">
-      <Switch value={value} onValueChange={onValueChange} disabled={disabled} />
+    <TintedHost
+      testID={testID}
+      matchContents
+      accessibilityLabel={accessibilityLabel}
+      className="text-accent">
+      <Switch
+        testID={`${testID}.switch`}
+        value={value}
+        onValueChange={onValueChange}
+        disabled={disabled}
+      />
     </TintedHost>
   );
 }

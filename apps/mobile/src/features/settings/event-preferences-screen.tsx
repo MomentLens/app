@@ -74,7 +74,7 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
                     type: 'custom',
                     hidesSharedBackground: true,
                     element: (
-                      <GlassButton label="Close" onPress={close}>
+                      <GlassButton testID="event-preferences.close" label="Close" onPress={close}>
                         <Icon name="x" size={18} className="text-textPrimary" />
                       </GlassButton>
                     ),
@@ -88,7 +88,12 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
       {IOS ? null : (
         <View style={{ paddingTop: insets.top }}>
           <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
-            <BarIconButton glyph={GLYPH.close} label="Close" onPress={close} />
+            <BarIconButton
+              testID="event-preferences.close-2"
+              glyph={GLYPH.close}
+              label="Close"
+              onPress={close}
+            />
             <Text
               accessibilityRole="header"
               numberOfLines={1}
@@ -105,6 +110,7 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
         contentContainerClassName="pb-10 pt-3">
         <Section>
           <Row
+            testID="event-preferences.profile"
             leading={<Avatar size={48} />}
             leadingWidth={48}
             chevron
@@ -128,6 +134,7 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
             <SectionGap />
             <Section>
               <Row
+                testID="event-preferences.blurring-your-face"
                 leading={<ActivityIndicator className="text-accent" />}
                 leadingWidth={32}
                 title={byPlatform('Blurring Your Face', 'Blurring your face')}
@@ -141,6 +148,7 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
 
         <Section header={byPlatform('This Event', 'This event')} footer={footer}>
           <Row
+            testID="event-preferences.reference-photos"
             leading={<Icon name="user-square" size={20} className="text-accentText" />}
             title={byPlatform('Reference Photos', 'Reference photos')}
             {...(IOS
@@ -159,6 +167,7 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
           />
           {dnpActive ? (
             <Row
+              testID="event-preferences.do-not-publish"
               leading={<Icon name="shield-check" size={20} className="text-accentText" />}
               title="Do Not Publish"
               trailing={
@@ -173,6 +182,7 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
             />
           ) : (
             <Row
+              testID="event-preferences.do-not-publish-off"
               leading={<Icon name="shield-check" size={20} className="text-accentText" />}
               title="Do Not Publish"
               {...(IOS ? { value: 'Off' } : { subtitle: 'Off' })}

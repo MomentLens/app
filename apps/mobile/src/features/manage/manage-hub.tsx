@@ -40,6 +40,7 @@ export function ManageHub({ eventId }: { eventId: string }) {
       <SectionGap />
       <Section>
         <Row
+          testID="manage-hub.pending-approvals"
           title={byPlatform('Pending Approvals', 'Pending approvals')}
           leading={<HubGlyph name={GLYPH.approvals} />}
           chevron
@@ -48,6 +49,7 @@ export function ManageHub({ eventId }: { eventId: string }) {
           }
         />
         <Row
+          testID="manage-hub.review-queue"
           title={byPlatform('Review Queue', 'Review queue')}
           leading={<HubGlyph name={GLYPH.reviewQueue} />}
           chevron
@@ -59,6 +61,7 @@ export function ManageHub({ eventId }: { eventId: string }) {
       <SectionGap />
       <Section>
         <Row
+          testID="manage-hub.attendees"
           title="Attendees"
           leading={<HubGlyph name={GLYPH.attendees} />}
           chevron
@@ -67,6 +70,7 @@ export function ManageHub({ eventId }: { eventId: string }) {
           }
         />
         <Row
+          testID="manage-hub.invite"
           title="Invite"
           {...detail('Links and codes')}
           leading={<HubGlyph name={GLYPH.invite} />}
@@ -84,6 +88,7 @@ export function ManageHub({ eventId }: { eventId: string }) {
         {/* The Schedule tab already holds Add and Delay, so the hub links to it rather than
             repeating it (spec §2.5.7). */}
         <Row
+          testID="manage-hub.sub-events"
           title={subEventsTitle}
           {...detail(IOS ? count : 'Opens the Schedule')}
           accessibilityLabel={count ? `${subEventsTitle}, ${count}` : subEventsTitle}
@@ -93,6 +98,7 @@ export function ManageHub({ eventId }: { eventId: string }) {
           onPress={() => router.navigate(tabHref(eventId, 'schedule'))}
         />
         <Row
+          testID="manage-hub.event-settings"
           title={byPlatform('Event Settings', 'Event settings')}
           leading={<HubGlyph name={GLYPH.settings} />}
           chevron

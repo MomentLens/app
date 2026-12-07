@@ -81,6 +81,7 @@ export function EventsScreen() {
           Check the connection and try again.
         </Text>
         <Button
+          testID="events.try-again"
           label={events.isFetching ? 'Trying again' : byPlatform('Try Again', 'Try again')}
           variant="secondary"
           size="small"
@@ -103,6 +104,7 @@ export function EventsScreen() {
           <Section>
             {requests.map((request) => (
               <Row
+                testID="events.event-name"
                 key={request.eventId}
                 leading={<Glyph name={GLYPH.clock} size={22} tone="textSecondary" />}
                 title={request.eventName}
@@ -154,6 +156,7 @@ export function EventsScreen() {
       title="Events"
       actions={[
         {
+          testID: 'events.join-with-code',
           key: 'join',
           label: 'Join with code',
           text: 'Join',
@@ -166,6 +169,7 @@ export function EventsScreen() {
       overlay={
         fab ? (
           <Fab
+            testID="events.create-event"
             icon="plus"
             label="Create an event"
             onPress={createEvent}
@@ -212,6 +216,7 @@ function NoEvents({ onJoin }: { onJoin: () => void }) {
       </Text>
       <View className="pt-2">
         <Button
+          testID="events.join-with-code-2"
           label={byPlatform('Join with Code', 'Join with code')}
           icon="ticket"
           variant={Platform.OS === 'ios' ? 'secondary' : 'tonal'}

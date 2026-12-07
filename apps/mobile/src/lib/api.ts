@@ -92,6 +92,7 @@ import {
   type Session,
 } from '@supabase/supabase-js';
 
+import { catalogFlag } from '@/lib/catalog-flag';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/auth';
 import { setServiceUnavailable, useServiceStore } from '@/stores/service';
@@ -103,6 +104,15 @@ import { setServiceUnavailable, useServiceStore } from '@/stores/service';
 // Read with dot notation on purpose. Expo inlines EXPO_PUBLIC_ variables at build time only when
 // they are referenced this way, never through destructuring or brackets.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL;
+
+// The screen catalog's fixtures, in development and bench builds only (D-198). The condition is
+// written out here rather than imported, because Metro folds it to `false` in a release build only
+// when it sees it in this file, and then leaves the catalog out of the bundle. While the catalog is
+// on, every request below is answered from fixtures and parsed like a real answer.
+const catalogTransport: typeof import('@/features/catalog/transport') | null =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- an import cannot be left out of a release bundle
+  __DEV__ || process.env.EXPO_PUBLIC_BENCH === '1' ? require('@/features/catalog/transport') : null;
+const fromCatalog = () => (catalogFlag.active ? catalogTransport : null);
 
 // Longer than the API's own 3-second database timeout plus a slow mobile round trip.
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -217,6 +227,8 @@ async function request(
   { method = 'GET', body, signal }: RequestOptions = {},
   accessToken?: string,
 ) {
+  const catalog = fromCatalog();
+  if (catalog) return catalog.answer(path, { method, body, signal });
   if (!API_URL) {
     throw new ApiError('EXPO_PUBLIC_API_URL is not set. Add it to apps/mobile/.env, then reload.');
   }
@@ -340,6 +352,8 @@ async function authenticatedRequest(
   options: RequestOptions = {},
   owner?: string,
 ): Promise<Response> {
+  const catalog = fromCatalog();
+  if (catalog) return checked(await catalog.answer(path, options));
   const first = await request(path, options, await accessToken(owner));
   if (first.status !== 401) {
     return checked(first);
@@ -360,6 +374,8 @@ async function optionallyAuthenticatedRequest(
   path: string,
   options: RequestOptions = {},
 ): Promise<Response> {
+  const catalog = fromCatalog();
+  if (catalog) return checked(await catalog.answer(path, options));
   const { data, error } = await supabase.auth.getSession();
   if (authServerFailed(error)) {
     checkService();

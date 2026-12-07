@@ -63,6 +63,7 @@ export default function BasicInfoStep() {
       <CoverField cover={draft.cover} onChange={(cover) => updateBasics({ cover })} />
       <FieldGroup>
         <TextField
+          testID="events-new.event-name"
           label="Event name"
           placeholder="Ayesha & Bilal"
           value={draft.name}
@@ -72,6 +73,7 @@ export default function BasicInfoStep() {
           error={problems.name}
         />
         <TypeSelect
+          testID="events-new.type"
           value={draft.type}
           onChange={(type) => updateBasics({ type })}
           error={problems.type}
@@ -79,6 +81,7 @@ export default function BasicInfoStep() {
       </FieldGroup>
       <FieldGroup>
         <TextField
+          testID="events-new.description-optional"
           label={byPlatform('Description (Optional)', 'Description (optional)')}
           placeholder="Tell guests what to expect"
           value={draft.description}
@@ -94,9 +97,11 @@ export default function BasicInfoStep() {
             : 'Anyone with an invite joins straight away. Turn it on to approve each person first.'
         }>
         <Row
+          testID="events-new.approval-mode"
           title={byPlatform('Approval Mode', 'Approval mode')}
           trailing={
             <Toggle
+              testID="events-new.approval-mode-2"
               accessibilityLabel={byPlatform('Approval Mode', 'Approval mode')}
               value={draft.approvalRequired}
               onValueChange={(approvalRequired) => updateBasics({ approvalRequired })}

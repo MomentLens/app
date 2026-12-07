@@ -212,14 +212,17 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
       <Section>
         {profile.status === 'error' ? (
           <Row
+            testID="account-settings.your-profile-could-not"
             title="Your profile could not be loaded"
             subtitle={profile.isFetching ? 'Trying again' : 'Tap to try again'}
             onPress={() => void profile.refetch()}
           />
         ) : (
           <Row
+            testID="account-settings.change-profile-photo"
             leading={
               <Pressable
+                testID="account-settings.profile-photo"
                 accessibilityRole="button"
                 accessibilityLabel={byPlatform('Change Profile Photo', 'Change profile photo')}
                 accessibilityState={{ busy: settingPhoto, disabled: settingPhoto }}
@@ -266,10 +269,12 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
         header="Notifications"
         footer="For every event you're in. MomentLens sends only these two.">
         <Row
+          testID="account-settings.approval-alerts"
           leading={<Icon name="bell" size={20} className="text-accentText" />}
           title={byPlatform('Approval Alerts', 'Approval alerts')}
           trailing={
             <Toggle
+              testID="account-settings.approval-alerts-2"
               accessibilityLabel={byPlatform('Approval Alerts', 'Approval alerts')}
               value={
                 pendingNotification?.field === 'notifyApproval'
@@ -282,10 +287,12 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
           }
         />
         <Row
+          testID="account-settings.album-opens-and-closes"
           leading={<Icon name="images" size={20} className="text-accentText" />}
           title={byPlatform('Album Opens and Closes', 'Album opens and closes')}
           trailing={
             <Toggle
+              testID="account-settings.album-opens-and-closes-2"
               accessibilityLabel={byPlatform('Album Opens and Closes', 'Album opens and closes')}
               value={
                 pendingNotification?.field === 'notifyAlbum'
@@ -311,10 +318,12 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
         header={byPlatform('On This Phone', 'On this phone')}
         footer="These stay on this phone and don't follow your account.">
         <Row
+          testID="account-settings.upload-over-mobile-data"
           leading={<Icon name="arrow-up-circle" size={20} className="text-accentText" />}
           title={byPlatform('Upload over Mobile Data', 'Upload over mobile data')}
           trailing={
             <Toggle
+              testID="account-settings.upload-over-mobile-data-2"
               accessibilityLabel={byPlatform('Upload over Mobile Data', 'Upload over mobile data')}
               value={uploadOverMobileData}
               onValueChange={setUploadOverMobileData}
@@ -323,6 +332,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
         />
         <View ref={cameraAnchorRef} collapsable={false}>
           <Row
+            testID="account-settings.camera-mode"
             leading={<Icon name="camera" size={20} className="text-accentText" />}
             title={byPlatform('Camera Starts In', 'Camera starts in')}
             {...(IOS
@@ -336,6 +346,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
         </View>
         <View ref={themeAnchorRef} collapsable={false}>
           <Row
+            testID="account-settings.appearance"
             leading={<Icon name="moon" size={20} className="text-accentText" />}
             title="Appearance"
             {...(IOS
@@ -348,6 +359,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
           />
         </View>
         <Row
+          testID="account-settings.storage"
           leading={<Icon name="hard-drive" size={20} className="text-accentText" />}
           title="Storage"
           {...(IOS ? { value: storageLabel } : { subtitle: storageLabel })}
@@ -360,12 +372,14 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
 
       <Section header="Account">
         <Row
+          testID="account-settings.change-password"
           leading={<Icon name="key-round" size={20} className="text-accentText" />}
           title={byPlatform('Change Password', 'Change password')}
           chevron
           onPress={() => router.push(`${basePath}/change-password` as never)}
         />
         <Row
+          testID="account-settings.about"
           leading={<Icon name="info" size={20} className="text-accentText" />}
           title={byPlatform('About & Legal', 'About and legal')}
           {...(IOS ? { value: versionLabel } : { subtitle: versionLabel })}
@@ -373,6 +387,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
           onPress={() => router.push(`${basePath}/about` as never)}
         />
         <Row
+          testID="account-settings.delete-my-account"
           leading={<Icon name="trash-2" size={20} className="text-danger" />}
           title={byPlatform('Delete My Account', 'Delete my account')}
           destructive
@@ -385,6 +400,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
 
       <Section>
         <Row
+          testID="account-settings.log-out"
           title={
             loggingOut ? byPlatform('Logging Out', 'Logging out') : byPlatform('Log Out', 'Log out')
           }
@@ -396,6 +412,7 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
       </Section>
 
       <AnchoredMenu
+        testID="account-settings.public"
         anchor={menuAnchor}
         onClose={() => {
           setMenuAnchor(null);

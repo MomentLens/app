@@ -63,6 +63,7 @@ export function DeleteAccountScreen() {
         header={byPlatform('Contact Support', 'Contact support')}
         footer="Email from the address on your MomentLens account so we can confirm it is yours.">
         <Row
+          testID="delete-account.support-email"
           leading={<Icon name="mail" size={20} className="text-accentText" />}
           title={SUPPORT_EMAIL}
           value={copied ? 'Copied' : undefined}
@@ -75,6 +76,7 @@ export function DeleteAccountScreen() {
       {IOS ? (
         <Section>
           <Row
+            testID="delete-account.email-support"
             title={byPlatform('Email Support', 'Email support')}
             action
             center
@@ -84,6 +86,7 @@ export function DeleteAccountScreen() {
       ) : (
         <View className="px-4">
           <Button
+            testID="delete-account.email-support-2"
             label="Email support"
             icon="mail"
             variant="tonal"

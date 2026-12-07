@@ -8,4 +8,6 @@ export interface SegmentedProps<T extends string | number> {
   value: T;
   onChange: (value: T) => void;
   accessibilityLabel: string;
+  // `<screen>.<control>` (D-198), on the native control's host view.
+  testID: string;
 }

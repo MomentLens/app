@@ -368,12 +368,14 @@ function MediaContent({ eventId }: { eventId: string }) {
       overlay={
         <>
           <AnchoredMenu
+            testID="my-media.menu"
             anchor={menu?.anchor ?? null}
             onClose={() => setMenu(null)}
             items={menu?.items ?? []}
           />
           {camera ? (
             <Fab
+              testID="my-media.camera"
               glyph={GLYPH.camera}
               bottom={IOS ? insets.bottom + BottomTabInset + 16 : 16}
               {...camera}
@@ -468,6 +470,7 @@ function MediaContent({ eventId }: { eventId: string }) {
                   </View>
                   {section.canAdd ? (
                     <Button
+                      testID="my-media.add-media"
                       label={IOS ? 'Add Media' : 'Add media'}
                       icon="plus"
                       variant={IOS ? 'secondary' : 'tonal'}

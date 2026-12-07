@@ -10,12 +10,14 @@ import { useTokenColor } from '@/hooks/use-token-color';
 
 // One read-only outlined field that opens a picker, its label always raised onto the outline.
 function PickerField({
+  testID,
   label,
   value,
   icon,
   error,
   onPress,
 }: {
+  testID: string;
   label: string;
   value: string;
   icon: IconName;
@@ -25,6 +27,7 @@ function PickerField({
   const ripple = useTokenColor('textPrimary', 0.12);
   return (
     <Pressable
+      testID={`${testID}`}
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${value}`}
       onPress={onPress}
@@ -46,6 +49,7 @@ function PickerField({
 // and time picker dialogs (D-128). Times are the phone's own zone, and a start in the past is
 // allowed (D-110).
 export function DateTimeField({
+  testID,
   dateLabel,
   timeLabel,
   value,
@@ -65,6 +69,7 @@ export function DateTimeField({
     <View className="gap-1">
       <View className="flex-row gap-3">
         <PickerField
+          testID={`${testID}.date`}
           label={dateLabel}
           value={formatDay(value)}
           icon="calendar"
@@ -72,6 +77,7 @@ export function DateTimeField({
           onPress={() => setOpen('date')}
         />
         <PickerField
+          testID={`${testID}.time`}
           label={timeLabel}
           value={formatTime(value)}
           icon="clock"

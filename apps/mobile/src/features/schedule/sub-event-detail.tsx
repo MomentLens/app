@@ -111,6 +111,7 @@ export function SubEventDetail({ eventId, subEventId }: SubEventDetailProps) {
           <View className="flex-row gap-3 pt-2">
             <View className="flex-1">
               <Button
+                testID="sub-event-detail.directions"
                 label={byPlatform('Directions', 'Directions')}
                 icon="navigation"
                 onPress={() => directions(subEvent.venue)}
@@ -118,7 +119,13 @@ export function SubEventDetail({ eventId, subEventId }: SubEventDetailProps) {
             </View>
             {can.viewPhotos ? (
               <View className="flex-1">
-                <Button label="Photos" icon="images" variant="secondary" onPress={viewPhotos} />
+                <Button
+                  testID="sub-event-detail.photos"
+                  label="Photos"
+                  icon="images"
+                  variant="secondary"
+                  onPress={viewPhotos}
+                />
               </View>
             ) : null}
           </View>
@@ -127,12 +134,14 @@ export function SubEventDetail({ eventId, subEventId }: SubEventDetailProps) {
         {can.edit ? (
           <Section>
             <Row
+              testID="sub-event-detail.delay"
               leading={<Glyph name={GLYPH.delay} size={22} tone="textSecondary" />}
               title={byPlatform('Delay…', 'Delay')}
               chevron
               onPress={delay}
             />
             <Row
+              testID="sub-event-detail.venue-check-in-qr"
               leading={<Glyph name={GLYPH.qr} size={22} tone="textSecondary" />}
               title={byPlatform('Venue Check-In QR', 'Venue check-in QR')}
               chevron
@@ -153,6 +162,7 @@ export function SubEventDetail({ eventId, subEventId }: SubEventDetailProps) {
     <View collapsable={false} className="gap-4 bg-background" style={{ paddingBottom: bottom }}>
       <SheetHandle />
       <SheetToolbar
+        testID="sub-event-detail.edit"
         onClose={close}
         confirm={
           can.edit && subEvent

@@ -106,6 +106,7 @@ export const ZoomablePhoto = memo(function ZoomablePhoto({
           Could not load this photo.
         </Text>
         <Pressable
+          testID={`photo-viewer.retry-${media.id}`}
           accessibilityRole="button"
           onPress={() => onRetry(media.id)}
           className="min-h-11 items-center justify-center rounded-full bg-onPhoto/15 px-5 active:opacity-70">

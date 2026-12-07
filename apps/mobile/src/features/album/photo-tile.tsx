@@ -43,6 +43,7 @@ export const PhotoTile = memo(function PhotoTile({
 
   return (
     <Pressable
+      testID={`album.photo-${mediaId}`}
       onPress={() => (selecting ? onToggle(mediaId) : onPress(mediaId))}
       // Always set, selecting or not. Pressable skips onPress on the release after a long press only
       // while onLongPress is set, and the long press that starts a selection turns this tile into a

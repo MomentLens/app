@@ -33,6 +33,7 @@ export default function JoinBlockedScreen() {
       subtitle={`The organizer of ${event} has blocked you from joining it. If you think this is a mistake, contact them.`}
       footer={
         <Button
+          testID="join-blocked.back"
           label={
             signedIn
               ? byPlatform('Back to Events', 'Back to events')

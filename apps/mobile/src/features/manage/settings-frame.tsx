@@ -32,7 +32,12 @@ export function SettingsFrame({ title, save, onBack, children }: SettingsFramePr
     <View className="flex-1 bg-background">
       <Animated.View style={[{ paddingTop: insets.top, zIndex: 1 }, barStyle]}>
         <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
-          <BarIconButton glyph={GLYPH.back} label="Back" onPress={onBack} />
+          <BarIconButton
+            testID="settings-frame.back"
+            glyph={GLYPH.back}
+            label="Back"
+            onPress={onBack}
+          />
           <Text
             accessibilityRole="header"
             numberOfLines={1}
@@ -40,6 +45,7 @@ export function SettingsFrame({ title, save, onBack, children }: SettingsFramePr
             {title}
           </Text>
           <Button
+            testID="settings-frame.save"
             label={save.label}
             size="small"
             busy={save.busy}

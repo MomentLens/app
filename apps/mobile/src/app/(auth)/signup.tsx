@@ -97,13 +97,19 @@ export default function SignupScreen() {
       footer={
         <>
           <Button
+            testID="signup.create-account"
             label={byPlatform('Create Account', 'Create account')}
             busy={busy}
             onPress={() => void signUp()}
           />
           <Text className="pt-1 text-center font-bodySecondary text-bodySecondary text-textSecondary">
             Already have an account?{' '}
-            <TextLink label={byPlatform('Log In', 'Log in')} disabled={busy} onPress={toLogin} />
+            <TextLink
+              testID="signup.log-in"
+              label={byPlatform('Log In', 'Log in')}
+              disabled={busy}
+              onPress={toLogin}
+            />
           </Text>
         </>
       }>
@@ -111,6 +117,7 @@ export default function SignupScreen() {
       <SignupPhoto photo={photo} onChange={setPhoto} disabled={busy} />
       <FieldGroup footer={`At least ${PASSWORD_MIN} characters.`}>
         <TextField
+          testID="signup.full-name"
           label="Full name"
           value={name}
           onChangeText={setName}
@@ -124,6 +131,7 @@ export default function SignupScreen() {
           editable={!busy}
         />
         <TextField
+          testID="signup.email"
           ref={emailRef}
           label="Email"
           placeholder="name@email.com"
@@ -141,6 +149,7 @@ export default function SignupScreen() {
           editable={!busy}
         />
         <TextField
+          testID="signup.password"
           ref={passwordRef}
           label="Password"
           secure

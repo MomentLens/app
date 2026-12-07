@@ -43,6 +43,7 @@ export function SelectionBar({
           {saving ? `Saving ${saving.done} of ${saving.total}…` : photoCountLabel(count)}
         </Text>
         <Button
+          testID="selection-bar.save"
           label="Save"
           size="small"
           busy={saving !== null}

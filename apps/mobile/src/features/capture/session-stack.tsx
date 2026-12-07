@@ -18,6 +18,7 @@ export function SessionStack({
   if (!photos.length) return <View style={{ width: 56, height: 56 }} />;
   return (
     <Pressable
+      testID="capture.session-stack"
       accessibilityRole="button"
       accessibilityLabel={`${photos.length} captures. Review in My Media.`}
       onPress={onPress}

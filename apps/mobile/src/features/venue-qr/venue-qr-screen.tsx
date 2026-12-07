@@ -219,7 +219,12 @@ function QrContent({
       {Platform.OS === 'android' ? (
         <View style={{ paddingTop: insets.top }}>
           <View className="h-16 flex-row items-center gap-1 pl-1 pr-4">
-            <BarIconButton glyph={GLYPH.back} label="Back" onPress={() => router.back()} />
+            <BarIconButton
+              testID="venue-qr.back"
+              glyph={GLYPH.back}
+              label="Back"
+              onPress={() => router.back()}
+            />
             <Text accessibilityRole="header" className="flex-1 font-h2 text-h2 text-textPrimary">
               Venue check-in QR
             </Text>
@@ -264,6 +269,7 @@ function QrContent({
               </Text>
             </View>
             <Button
+              testID="venue-qr.download-for-printing"
               label="Download for printing"
               icon="qr-code"
               disabled={disabled}
@@ -277,6 +283,7 @@ function QrContent({
               PNG. Choose where to save or print it.
             </Text>
             <Button
+              testID="venue-qr.replace-venue-code"
               label="Replace venue code"
               variant="destructive"
               disabled={disabled}
@@ -290,6 +297,7 @@ function QrContent({
         ) : null}
         {admin ? (
           <Button
+            testID="venue-qr.refresh-code"
             label="Refresh code"
             variant="quiet"
             busy={query.isFetching}

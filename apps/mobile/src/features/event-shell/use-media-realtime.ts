@@ -9,6 +9,7 @@ import { reviewQueueKey } from '@/features/review-queue/model';
 import { getMediaStatus } from '@/lib/api';
 import { getQueue } from '@/features/upload-queue/queue';
 import { queryClient } from '@/lib/query-client';
+import { catalogFlag } from '@/lib/catalog-flag';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/auth';
 
@@ -44,7 +45,8 @@ export function useMediaRealtime(eventId: string) {
   const currentUserId = useAuthStore((state) => state.userId);
 
   useEffect(() => {
-    if (!eventId) return;
+    // The screen catalog shows fixed data, so nothing may change under it (D-198).
+    if (!eventId || catalogFlag.active) return;
 
     let refetchTimer: ReturnType<typeof setTimeout> | undefined;
     let firstPendingAt: number | null = null;

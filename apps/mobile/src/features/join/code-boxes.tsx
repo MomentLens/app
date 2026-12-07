@@ -102,6 +102,7 @@ export function CodeBoxes({ code, onChangeText, onSubmit, invalid }: CodeBoxesPr
         );
       })}
       <TextInput
+        testID="join-code.input"
         ref={inputRef}
         value={code}
         onChangeText={change}

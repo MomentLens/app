@@ -9,7 +9,7 @@ import { useTokenColor } from '@/hooks/use-token-color';
 
 // Step 1's Event Type on Android (D-110): Material 3's exposed dropdown, an outlined field that
 // opens a menu of the three types under it (D-124).
-export function TypeSelect({ value, onChange, error }: TypeSelectProps) {
+export function TypeSelect({ testID, value, onChange, error }: TypeSelectProps) {
   const box = useRef<View>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const ripple = useTokenColor('textPrimary', 0.12);
@@ -19,6 +19,7 @@ export function TypeSelect({ value, onChange, error }: TypeSelectProps) {
     <View className="gap-1">
       <View ref={box} collapsable={false}>
         <Pressable
+          testID={`${testID}`}
           accessibilityRole="button"
           accessibilityLabel={`Event type, ${value ? EVENT_TYPE_LABEL[value] : 'not chosen'}`}
           accessibilityState={{ expanded: open }}
@@ -49,6 +50,7 @@ export function TypeSelect({ value, onChange, error }: TypeSelectProps) {
         </Text>
       ) : null}
       <AnchoredMenu
+        testID={`${testID}.menu`}
         anchor={anchor}
         items={EVENT_TYPES.map((type) => ({
           key: type,

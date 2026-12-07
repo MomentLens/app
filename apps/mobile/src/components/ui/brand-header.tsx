@@ -8,6 +8,8 @@ interface BrandHeaderProps {
   onBack?: () => void;
 }
 
+export const BRAND_BACK_TEST_ID = 'brand-header.back';
+
 // The bar at the top of every signed-out screen, with the wordmark centred and an optional back
 // chevron. Same height and sizes as the signed-in AppHeader.
 export function BrandHeader({ onBack }: BrandHeaderProps) {
@@ -15,6 +17,7 @@ export function BrandHeader({ onBack }: BrandHeaderProps) {
     <View className={`flex-row items-center justify-center ${HEADER_BAR}`}>
       {onBack ? (
         <Pressable
+          testID={BRAND_BACK_TEST_ID}
           accessibilityRole="button"
           accessibilityLabel="Back"
           hitSlop={12}

@@ -56,6 +56,7 @@ export function VenueQrSection({ eventId }: { eventId: string }) {
             />
           </View>
           <Button
+            testID="venue-qr-section.preview-and-print"
             label="Preview and print"
             icon="qr-code"
             variant="secondary"
@@ -70,6 +71,7 @@ export function VenueQrSection({ eventId }: { eventId: string }) {
         </View>
       ))}
       <Button
+        testID="venue-qr-section.refresh-venue-codes"
         label="Refresh venue codes"
         variant="quiet"
         size="small"

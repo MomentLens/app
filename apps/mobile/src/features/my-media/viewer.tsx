@@ -155,6 +155,7 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
         </Text>
         {served.data === null ? null : (
           <Pressable
+            testID="my-media-viewer.try-again"
             accessibilityRole="button"
             accessibilityLabel="Try Again"
             onPress={() => void served.refetch()}
@@ -210,13 +211,14 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
 function CloseButton({ onPress }: { onPress: () => void }) {
   if (IOS) {
     return (
-      <GlassButton label="Close" onPress={onPress}>
+      <GlassButton testID="viewer.close" label="Close" onPress={onPress}>
         <Glyph name={GLYPH.close} size={20} tone="onPhoto" />
       </GlassButton>
     );
   }
   return (
     <Pressable
+      testID="my-media-viewer.back"
       accessibilityRole="button"
       accessibilityLabel="Back"
       onPress={onPress}

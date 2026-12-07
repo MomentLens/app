@@ -84,6 +84,8 @@
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "android:test": "node scripts/test-app.mjs android",
+    "ios:test": "node scripts/test-app.mjs ios",
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",

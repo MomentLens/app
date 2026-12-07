@@ -7,6 +7,8 @@ export type TextFieldProps = Omit<
 > & {
   // What the field is for. iOS shows it as the placeholder; Android as the floating label.
   label: string;
+  // The field's id, `<screen>.<field>` (D-198). A password field's eye button is `<id>.reveal`.
+  testID: string;
   // An example, shown on Android once the empty field has focus.
   placeholder?: string;
   // A password field: masked, with an eye button that shows what was typed.

@@ -121,7 +121,11 @@ export default function PendingApprovalScreen() {
       {/* SafeAreaView is not a React Native core component, so its layout stays in style. */}
       <SafeAreaView style={{ flex: 1 }}>
         <View className="h-14 flex-row items-center ios:px-4 android:px-1">
-          <BackButton label="Back to Events" onPress={toEvents} />
+          <BackButton
+            testID="join-pending.back-to-events"
+            label="Back to Events"
+            onPress={toEvents}
+          />
         </View>
 
         <ScrollView contentContainerClassName="flex-grow justify-center px-8 py-8">
@@ -150,6 +154,7 @@ export default function PendingApprovalScreen() {
         <View className="w-full max-w-md gap-2 self-center px-4 pb-2 pt-3">
           {notice ? <FormMessage message={notice} /> : null}
           <Button
+            testID="join-pending.cancel-request"
             label={byPlatform('Cancel Request', 'Cancel request')}
             variant="destructive"
             busy={cancel.isPending}

@@ -29,6 +29,7 @@ export function ActiveFilterPill({ label, avatarName, avatar, onClear }: ActiveF
         {label}
       </Text>
       <Pressable
+        testID="album.clear-filter"
         accessibilityRole="button"
         accessibilityLabel={`Clear filter: ${label}`}
         hitSlop={12}

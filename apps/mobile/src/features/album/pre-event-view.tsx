@@ -59,6 +59,7 @@ export function PreEventView({ event, subEvents, now }: PreEventViewProps) {
             const isLast = index === subEvents.length - 1;
             return (
               <Pressable
+                testID={`album.pre-event-${subEvent.id}`}
                 key={subEvent.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${subEvent.name}, ${formatSubEventTimes(

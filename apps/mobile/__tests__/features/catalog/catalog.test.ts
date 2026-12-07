@@ -1,0 +1,266 @@
+import { beforeAll, describe, expect, it, jest } from '@jest/globals';
+import type { PresignedImage } from '@momentlens/shared-types';
+
+import type * as Gate from '@/features/consent/gate';
+import type * as Api from '@/lib/api';
+import type * as Images from '@/lib/images';
+import type * as Pictures from '@/features/catalog/pictures';
+import type * as Session from '@/features/catalog/session';
+import type * as Transport from '@/features/catalog/transport';
+import type * as World from '@/features/catalog/world';
+
+// The screen catalog's negative tests (S-33 card, D-198). They run the real request layer in
+// catalog mode, so every answer goes through the same shared-types schema a real one does.
+
+const mockStorage = new Map<string, string | number>();
+jest.mock('react-native-mmkv', () => ({
+  createMMKV: () => ({
+    getString: (key: string) => mockStorage.get(key),
+    getNumber: (key: string) => mockStorage.get(key),
+    set: (key: string, value: string | number) => mockStorage.set(key, value),
+    remove: (key: string) => mockStorage.delete(key),
+  }),
+}));
+jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove() {} }) }));
+jest.mock('nativewind', () => ({ colorScheme: { set: () => undefined } }));
+// A real session must never be consulted: the catalog answers before api.ts asks for a token.
+const mockGetSession = jest.fn(() => {
+  throw new Error('The catalog asked Supabase for a session.');
+});
+jest.mock('@/lib/supabase', () => ({
+  supabase: { auth: { getSession: mockGetSession, stopAutoRefresh: () => Promise.resolve() } },
+  storedSessionUserId: () => null,
+  removeStoredSession: () => undefined,
+}));
+
+const realFetch = globalThis.fetch;
+const RealDate = Date;
+
+let api: typeof Api;
+let gate: typeof Gate;
+let images: typeof Images;
+let pictures: typeof Pictures;
+let session: typeof Session;
+let transport: typeof Transport;
+let world: typeof World;
+
+beforeAll(() => {
+  jest.isolateModules(() => {
+    api = jest.requireActual('@/lib/api');
+    gate = jest.requireActual('@/features/consent/gate');
+    images = jest.requireActual('@/lib/images');
+    pictures = jest.requireActual('@/features/catalog/pictures');
+    session = jest.requireActual('@/features/catalog/session');
+    transport = jest.requireActual('@/features/catalog/transport');
+    world = jest.requireActual('@/features/catalog/world');
+  });
+});
+
+function enter(state: World.CatalogState, role: World.CatalogRole = 'admin') {
+  session.enterCatalog({
+    state,
+    role,
+    theme: 'light',
+    auth: 'signedIn',
+    consentRequired: false,
+    unavailable: false,
+  });
+}
+
+// Every answer the world gives, through the real api.ts functions and their schemas.
+async function everyAnswer() {
+  const E = world.IDS.event;
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8].map(world.mediaId);
+  const answers: unknown[] = [
+    await api.getHealth(),
+    await api.getMyProfile(),
+    await api.listEvents(),
+    await api.getEvent(E),
+    await api.markEventViewed(E),
+    await api.listSubEvents(E),
+    await api.getAlbumStatus(E),
+    await api.listAlbum(E),
+    await api.getMediaImages(E, { mediaIds: ids, size: 'thumbnail' }),
+    await api.getMediaImages(E, { mediaIds: ids, size: 'full' }),
+    await api.listUploaders(E),
+    await api.listPeople(E),
+    await api.getEventSettings(E),
+    await api.listInvites(world.IDS.me, E),
+    await api.listVenueQrs(world.IDS.me, E),
+    await api.listAttendees(E),
+    await api.listAttendees(E, {
+      role: 'guest',
+      subEventId: world.IDS.nikah,
+      checkIn: 'checked_in',
+    }),
+    await api.listPendingRequests(E),
+    await api.resolveInvite({ token: world.INVITE_TOKENS.guest }),
+    await api.getMediaStatus(E, { mediaIds: ids }),
+    await api.listFlaggedPhotos(E),
+    await api.listReviewBlurRegions(E),
+    await api.listReferences(world.IDS.me, E),
+  ];
+  for (const id of ids) {
+    answers.push(
+      await api.listPhotoFaces(E, id),
+      await api.getMediaDetail(id),
+      await api.listBlurRegions(id),
+    );
+  }
+  return answers;
+}
+
+function presignedImages(value: unknown, found: PresignedImage[] = []): PresignedImage[] {
+  if (Array.isArray(value)) value.forEach((v) => presignedImages(v, found));
+  else if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.url === 'string' && typeof record.cacheKey === 'string')
+      found.push(record as unknown as PresignedImage);
+    else Object.values(record).forEach((v) => presignedImages(v, found));
+  }
+  return found;
+}
+
+const ANSWERING = ['empty', 'loaded', 'dnp-subject', 'dnp-other'] as const;
+
+describe('the screen catalog', () => {
+  it('parses every fixture through its schema, in every state and role', async () => {
+    for (const state of ANSWERING)
+      for (const role of world.CATALOG_ROLES) {
+        enter(state, role);
+        await expect(everyAnswer()).resolves.toBeDefined();
+      }
+    expect(mockGetSession).not.toHaveBeenCalled();
+    // Every request above found its fixture, so none fell through to the 404 the index lists.
+    expect([...transport.unanswered]).toEqual([]);
+  });
+
+  it('leaves a pending invite for Join Confirm and takes back only its own', () => {
+    const real = JSON.stringify({
+      lookup: { code: 'K7MPQ3' },
+      eventName: 'A real event',
+      role: 'guest',
+    });
+    session.leavePendingInvite(true);
+    expect(mockStorage.get('pending-invite')).toContain(world.INVITE_TOKENS.guest);
+    session.leavePendingInvite(false);
+    expect(mockStorage.has('pending-invite')).toBe(false);
+    mockStorage.set('pending-invite', real);
+    session.leavePendingInvite(false);
+    expect(mockStorage.get('pending-invite')).toBe(real);
+    mockStorage.clear();
+  });
+
+  it('throws on a real network call', () => {
+    enter('loaded');
+    expect(globalThis.fetch).not.toBe(realFetch);
+    expect(() => globalThis.fetch('https://api.momentlens.me/events')).toThrow(
+      'makes no network calls',
+    );
+  });
+
+  it('freezes the clock', () => {
+    enter('loaded');
+    expect(Date.now()).toBe(world.FROZEN_NOW);
+    expect(new Date().getTime()).toBe(world.FROZEN_NOW);
+    expect(new Date('2026-01-01T00:00:00.000Z').getTime()).toBe(
+      RealDate.parse('2026-01-01T00:00:00.000Z'),
+    );
+  });
+
+  // Root invariant 3: no fixture URL reaches any host, and the app never uses one.
+  it('keeps every fixture image on catalog.invalid and shows the bundled picture', async () => {
+    for (const state of ANSWERING) {
+      enter(state);
+      const found = presignedImages(await everyAnswer());
+      expect(found.length).toBeGreaterThan(0);
+      for (const image of found) {
+        expect(new URL(image.url).hostname).toBe('catalog.invalid');
+        const source = images.presignedSource(image);
+        expect(source).toBe(pictures.pictureFor(image.url));
+        expect(source).not.toHaveProperty('uri', image.url);
+      }
+    }
+  });
+
+  // Root invariant 2: a picture cached in one state never shows in another.
+  it('gives each photo a distinct cache key in each state', () => {
+    const keys = new Set<string>();
+    let count = 0;
+    for (const state of world.CATALOG_STATES)
+      for (let n = 1; n <= 8; n++)
+        for (const size of ['thumbnail', 'full'] as const) {
+          keys.add(world.mediaImage(n, size, state).cacheKey);
+          count++;
+        }
+    expect(keys.size).toBe(count);
+  });
+
+  it('shows the subject their own variant and everyone else the blurred one', () => {
+    // Photo 4 shows the viewer; photo 5 does not.
+    expect(world.mediaImage(4, 'full', 'dnp-subject')).toMatchObject({ isOwnVariant: true });
+    expect(world.mediaImage(4, 'full', 'dnp-other').url).toContain('photo-4-blurred');
+    expect(world.mediaImage(4, 'full', 'dnp-other')).toMatchObject({ isOwnVariant: false });
+    expect(world.mediaImage(5, 'full', 'dnp-subject')).toMatchObject({ isOwnVariant: false });
+    expect(world.mediaImage(4, 'full', 'loaded').url).not.toContain('blurred');
+  });
+
+  it('answers 500 in the error state, with /health still ok', async () => {
+    enter('error');
+    await expect(api.getEvent(world.IDS.event)).rejects.toMatchObject({ status: 500 });
+    await expect(api.getHealth()).resolves.toMatchObject({ database: 'ok' });
+  });
+
+  it('never answers in the loading state until the caller cancels', async () => {
+    enter('loading');
+    const controller = new AbortController();
+    const pending = api.getEvent(world.IDS.event, controller.signal);
+    let settled = false;
+    void pending.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  // The root Stack opens the app only once the consent gate says accepted. With no profile, as in
+  // the loading and error states, the gate would hold every app screen behind Consent or nothing.
+  it('opens the consent gate without a profile, except for the Consent screen', () => {
+    const noProfile = { data: undefined, failed: true };
+    enter('error');
+    expect(gate.consentGate(world.IDS.me, gate.readKeptConsent(world.IDS.me), noProfile)).toBe(
+      'accepted',
+    );
+    session.enterCatalog({
+      state: 'loaded',
+      role: 'admin',
+      theme: 'light',
+      auth: 'signedIn',
+      consentRequired: true,
+      unavailable: false,
+    });
+    expect(gate.consentGate(world.IDS.me, gate.readKeptConsent(world.IDS.me), noProfile)).toBe(
+      'required',
+    );
+    mockStorage.clear();
+  });
+
+  it('never saves the query cache while it is on', () => {
+    enter('loaded');
+    // The fixture user's kept consent is the one thing the catalog stores on purpose.
+    const before = new Set(mockStorage.keys());
+    jest.isolateModules(() => {
+      const { queryPersister } =
+        jest.requireActual<typeof import('@/lib/query-client')>('@/lib/query-client');
+      void queryPersister.persistClient({
+        timestamp: 1,
+        buster: '',
+        clientState: { queries: [], mutations: [] },
+      });
+    });
+    expect([...mockStorage.keys()].filter((key) => !before.has(key))).toEqual([]);
+  });
+});

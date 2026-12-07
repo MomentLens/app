@@ -337,6 +337,7 @@ function HomeContent({
   }
 
   const filterAction: BarAction = {
+    testID: 'event-home.filter',
     key: 'filter',
     label: 'Filter',
     glyph: GLYPH.filter,
@@ -354,6 +355,7 @@ function HomeContent({
     ? [
         {
           key: 'select',
+          testID: 'event-home.select',
           label: 'Select',
           text: 'Select',
           glyph: GLYPH.select,
@@ -364,10 +366,20 @@ function HomeContent({
       ]
     : [filterAction];
   const selectActions: BarAction[] = IOS
-    ? [{ key: 'done', label: 'Done', text: 'Done', onPress: stopSelecting, disabled: busy }]
+    ? [
+        {
+          key: 'done',
+          testID: 'event-home.done',
+          label: 'Done',
+          text: 'Done',
+          onPress: stopSelecting,
+          disabled: busy,
+        },
+      ]
     : [
         {
           key: 'select-all',
+          testID: 'event-home.select-all',
           label: 'Select all',
           glyph: GLYPH.select,
           onPress: selectAll,
@@ -375,6 +387,7 @@ function HomeContent({
         },
         {
           key: 'save',
+          testID: 'event-home.save',
           label: 'Save',
           glyph: GLYPH.save,
           onPress: () => void saveSelected(),
@@ -384,12 +397,19 @@ function HomeContent({
   const selectLeading: BarAction = IOS
     ? {
         key: 'select-all',
+        testID: 'event-home.select-all',
         label: 'Select All',
         text: 'Select All',
         onPress: selectAll,
         disabled: busy,
       }
-    : { key: 'cancel', label: 'Cancel selection', glyph: GLYPH.close, onPress: stopSelecting };
+    : {
+        key: 'cancel',
+        testID: 'event-home.cancel',
+        label: 'Cancel selection',
+        glyph: GLYPH.close,
+        onPress: stopSelecting,
+      };
   const selectTitle = busy
     ? `Saving ${saving.progress?.done ?? 0} of ${saving.progress?.total ?? count}`
     : IOS

@@ -178,6 +178,7 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
         style={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 }}>
         <View className="h-16 flex-row items-center gap-3 px-4 ios:justify-center">
           <Pressable
+            testID="scan-venue.close"
             accessibilityRole="button"
             accessibilityLabel="Close scanner"
             onPress={close}
@@ -202,7 +203,11 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
             <Text className="font-body text-body text-onPhoto">
               Return to My Media. Ask the organizer to check you in if your sub-event has ended.
             </Text>
-            <Button label="Return to My Media" onPress={close} />
+            <Button
+              testID="scan-venue.return-to-my-media"
+              label="Return to My Media"
+              onPress={close}
+            />
           </View>
         ) : !permission.granted ? (
           <View className="gap-4 px-8 pt-12">
@@ -214,6 +219,7 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
               in.
             </Text>
             <Button
+              testID="scan-venue.camera-permission"
               label={permission.canAskAgain ? 'Allow camera' : 'Open settings'}
               onPress={() => {
                 void (permission.canAskAgain ? requestPermission() : Linking.openSettings()).catch(
@@ -250,6 +256,7 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
             <Text className="font-body text-body text-onPhoto">{problem}</Text>
             <View className="mt-3 self-start">
               <Button
+                testID="scan-venue.result-action"
                 label={recorded ? 'Return to My Media' : 'Try again'}
                 onPress={
                   recorded

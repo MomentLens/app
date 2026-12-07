@@ -72,6 +72,7 @@ export function StatusBanner({
       className="mx-5 mb-4 overflow-hidden rounded-3xl ios:bg-surface android:mx-4 android:bg-surfaceContainer">
       {summary ? (
         <Pressable
+          testID="queue-banner.summary"
           accessibilityRole={collapsible ? 'button' : 'text'}
           accessibilityLabel={summary}
           accessibilityState={collapsible ? { expanded } : undefined}
@@ -104,6 +105,7 @@ export function StatusBanner({
               {row.actions?.map((action) => (
                 <View key={action.label} className="self-start pt-1">
                   <Button
+                    testID={`queue-banner.${row.key}.${action.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     label={action.label}
                     icon={action.icon}
                     variant={action.variant}

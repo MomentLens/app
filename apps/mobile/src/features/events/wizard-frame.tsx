@@ -57,13 +57,18 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
           <View className="h-14 flex-row items-center justify-between px-4">
             {leading.kind === 'close' ? (
               <GlassButton
+                testID={`wizard.${leading.kind}`}
                 label={leading.label}
                 onPress={leading.onPress}
                 disabled={leading.disabled}>
                 <Glyph name={GLYPH.close} size={18} tone="textPrimary" />
               </GlassButton>
             ) : (
-              <BackButton label={leading.label} onPress={leading.onPress} />
+              <BackButton
+                testID={`wizard.${leading.kind}`}
+                label={leading.label}
+                onPress={leading.onPress}
+              />
             )}
             <View accessible accessibilityRole="header" className="items-center">
               <Text className="font-h2 text-body text-textPrimary">{title}</Text>
@@ -76,6 +81,7 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
         ) : (
           <View className="h-16 flex-row items-center gap-1 px-1">
             <BarIconButton
+              testID={`wizard.${leading.kind}`}
               glyph={leading.kind === 'close' ? GLYPH.close : GLYPH.back}
               label={leading.label}
               onPress={leading.onPress}
@@ -109,6 +115,7 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
           <View className="gap-3 px-5 pb-2 pt-3">
             {secondary ? (
               <Button
+                testID="wizard.secondary"
                 label={secondary.label}
                 variant="secondary"
                 busy={secondary.busy}
@@ -117,6 +124,7 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
               />
             ) : null}
             <Button
+              testID="wizard.primary"
               label={primary.label}
               busy={primary.busy}
               disabled={primary.disabled}
@@ -127,6 +135,7 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
           <View className="flex-row items-center justify-between gap-3 bg-surfaceContainer px-4 py-3">
             {secondary ? (
               <Button
+                testID="wizard.secondary"
                 label={secondary.label}
                 variant="quiet"
                 size="small"
@@ -138,6 +147,7 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
               <View />
             )}
             <Button
+              testID="wizard.primary"
               label={primary.label}
               size="small"
               busy={primary.busy}

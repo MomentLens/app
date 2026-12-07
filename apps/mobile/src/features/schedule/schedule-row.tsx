@@ -98,7 +98,14 @@ export function ScheduleRow({
 
   const trailing =
     delayButton && onDelay ? (
-      <Button label="Delay" icon="clock" variant="tonal" size="small" onPress={onDelay} />
+      <Button
+        testID="schedule-row.delay"
+        label="Delay"
+        icon="clock"
+        variant="tonal"
+        size="small"
+        onPress={onDelay}
+      />
     ) : (
       <Status status={status} />
     );
@@ -108,6 +115,7 @@ export function ScheduleRow({
       <Link href={href} asChild>
         <Link.Trigger>
           <Row
+            testID={`schedule.sub-event-${subEvent.id}`}
             trailing={trailing}
             chevron
             accessibilityLabel={label}
@@ -136,6 +144,7 @@ export function ScheduleRow({
         rightThreshold={40}
         renderRightActions={(_progress, _drag, swipeable) => (
           <Pressable
+            testID={`schedule.delay-${subEvent.id}`}
             accessibilityRole="button"
             accessibilityLabel={`Delay ${subEvent.name}`}
             onPress={() => {
@@ -152,17 +161,28 @@ export function ScheduleRow({
     );
   }
 
-  return <AndroidRow label={label} href={href} trailing={trailing} menu={menu} body={body} />;
+  return (
+    <AndroidRow
+      testID={`schedule.sub-event-${subEvent.id}`}
+      label={label}
+      href={href}
+      trailing={trailing}
+      menu={menu}
+      body={body}
+    />
+  );
 }
 
 // Android: a tap opens Detail and a long press opens Material 3's menu anchored to the row.
 function AndroidRow({
+  testID,
   label,
   href,
   trailing,
   menu,
   body,
 }: {
+  testID: string;
   label: string;
   href: Href;
   trailing: React.ReactNode;
@@ -175,6 +195,7 @@ function AndroidRow({
     <View ref={box} collapsable={false}>
       <Link href={href} asChild>
         <Row
+          testID={testID}
           trailing={trailing}
           accessibilityLabel={label}
           accessibilityHint="Opens the sub-event. Long press for more."
@@ -186,7 +207,12 @@ function AndroidRow({
           {body}
         </Row>
       </Link>
-      <AnchoredMenu anchor={anchor} items={menu} onClose={() => setAnchor(null)} />
+      <AnchoredMenu
+        testID="schedule.row-menu"
+        anchor={anchor}
+        items={menu}
+        onClose={() => setAnchor(null)}
+      />
     </View>
   );
 }

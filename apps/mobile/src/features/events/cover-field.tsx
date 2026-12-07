@@ -1,5 +1,5 @@
 import type { PresignedImage } from '@momentlens/shared-types';
-import { Image, type ImageSource } from 'expo-image';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
@@ -10,7 +10,7 @@ import type { DraftCover } from '@/features/events/draft';
 import { FieldError } from '@/features/events/wizard-frame';
 import { useTokenColor } from '@/hooks/use-token-color';
 import { byPlatform } from '@/lib/copy';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, type PresignedSource } from '@/lib/images';
 
 interface CoverFieldProps {
   // A photo picked on this phone and prepared, not yet uploaded.
@@ -40,6 +40,7 @@ function PhotoPill({
 }) {
   return (
     <Pressable
+      testID={`cover-field.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
@@ -69,7 +70,7 @@ export function CoverField({
   // stays; anywhere else it is Remove, and the well is empty again.
   const clearLabel = cover === null ? null : saved ? 'Undo' : 'Remove';
   // The saved cover is cached under the key the API returned, never its URL (root invariant 2).
-  const source: ImageSource | null = cover
+  const source: PresignedSource | null = cover
     ? { uri: cover.uri }
     : saved
       ? presignedSource(saved)
@@ -132,6 +133,7 @@ export function CoverField({
         </View>
       ) : (
         <Pressable
+          testID="cover-field.add"
           accessibilityRole="button"
           accessibilityLabel="Add a cover photo"
           accessibilityHint="Optional. Guests see it on the invite."

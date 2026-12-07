@@ -53,6 +53,7 @@ export function PasteButton({ onPaste, onEmpty, disabled = false }: PasteButtonP
 
   return (
     <Pressable
+      testID="join-code.paste"
       accessibilityRole="button"
       accessibilityLabel="Paste"
       accessibilityState={{ disabled }}

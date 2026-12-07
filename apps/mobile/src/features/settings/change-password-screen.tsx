@@ -82,6 +82,7 @@ export function ChangePasswordScreen() {
 
       <FieldGroup>
         <TextField
+          testID="change-password.current-password"
           label={byPlatform('Current Password', 'Current password')}
           secure
           value={currentPassword}
@@ -107,6 +108,7 @@ export function ChangePasswordScreen() {
             : undefined
         }>
         <TextField
+          testID="change-password.new-password"
           ref={nextField}
           label={byPlatform('New Password', 'New password')}
           secure
@@ -127,6 +129,7 @@ export function ChangePasswordScreen() {
           editable={!saving}
         />
         <TextField
+          testID="change-password.confirm-new-password"
           ref={confirmField}
           label={byPlatform('Confirm New Password', 'Confirm new password')}
           secure

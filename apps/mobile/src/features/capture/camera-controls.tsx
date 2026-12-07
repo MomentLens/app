@@ -69,6 +69,7 @@ export function Shutter({
   const disabled = !ready || busy;
   return (
     <Pressable
+      testID="capture.shutter"
       accessibilityRole="button"
       accessibilityLabel="Take photo"
       disabled={disabled}

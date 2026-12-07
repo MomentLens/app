@@ -182,9 +182,16 @@ export default function ReviewStep() {
         <Section
           header={byPlatform('Basic Info', 'Basic info')}
           headerAction={
-            locked ? undefined : { label: 'Edit', onPress: () => router.dismissTo('/events/new') }
+            locked
+              ? undefined
+              : {
+                  label: 'Edit',
+                  testID: 'events-new-review.edit-event',
+                  onPress: () => router.dismissTo('/events/new'),
+                }
           }>
           <Row
+            testID="events-new-review.event"
             leading={
               <View className="h-11 w-11 overflow-hidden rounded-[10px] bg-surfaceMuted">
                 {draft.cover ? (
@@ -201,8 +208,11 @@ export default function ReviewStep() {
             title={draft.name.trim()}
             subtitle={draft.type ? EVENT_TYPE_LABEL[draft.type] : undefined}
           />
-          {draft.description.trim() ? <Row subtitle={draft.description.trim()} /> : null}
+          {draft.description.trim() ? (
+            <Row testID="events-new-review.description" subtitle={draft.description.trim()} />
+          ) : null}
           <Row
+            testID="events-new-review.approval-mode"
             title={byPlatform('Approval Mode', 'Approval mode')}
             value={draft.approvalRequired ? 'On' : 'Off'}
           />
@@ -210,7 +220,15 @@ export default function ReviewStep() {
 
         <Section
           header={`${byPlatform('Sub-Events', 'Sub-events')} (${subEvents.length})`}
-          headerAction={locked ? undefined : { label: 'Edit', onPress: () => router.back() }}>
+          headerAction={
+            locked
+              ? undefined
+              : {
+                  label: 'Edit',
+                  testID: 'events-new-review.edit-sub-events',
+                  onPress: () => router.back(),
+                }
+          }>
           {subEvents.map((subEvent, i) => (
             <DraftSubEventRow
               key={subEvent.key}
@@ -224,6 +242,7 @@ export default function ReviewStep() {
         {Platform.OS === 'ios' && !coverStep ? (
           <Section>
             <Row
+              testID="events-new-review.discard-event"
               title={byPlatform('Discard Event', 'Discard event')}
               destructive
               center

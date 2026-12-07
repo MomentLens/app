@@ -45,6 +45,7 @@ export function SettingsFrame({ title, save, children }: SettingsFrameProps) {
           hidesSharedBackground: true,
           element: (
             <GlassButton
+              testID="settings-frame.save"
               label={label}
               onPress={() => onPress.current()}
               disabled={disabled || busy}

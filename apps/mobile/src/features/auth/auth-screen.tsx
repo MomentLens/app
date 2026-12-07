@@ -40,7 +40,7 @@ export function AuthScreen({
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           {variant !== 'brand' ? (
             <View className="h-14 flex-row items-center ios:px-4 android:px-1">
-              {onBack ? <BackButton onPress={onBack} /> : null}
+              {onBack ? <BackButton testID="auth.back" onPress={onBack} /> : null}
             </View>
           ) : null}
           <ScrollView

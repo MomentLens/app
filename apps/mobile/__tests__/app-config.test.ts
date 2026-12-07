@@ -7,6 +7,7 @@ type AppConfig = typeof AppConfigModule;
 
 const REAL_ID = 'me.momentlens.app';
 const BENCH_ID = 'me.momentlens.app.bench';
+const TEST_ID = 'me.momentlens.app.test';
 
 function load(): AppConfig {
   let module: AppConfig | undefined;
@@ -76,6 +77,30 @@ describe('the app config', () => {
     expect(() => load().variantConfig(staticConfig(), { EXPO_PUBLIC_BENCH: '1' })).toThrow(
       'APP_VARIANT',
     );
+  });
+
+  // D-198: Maestro and the screen catalog run on their own install, never the real one or the
+  // bench one, so a run can clear its data without touching either.
+  it('never gives the test variant the real or the bench app id', () => {
+    const config = load().variantConfig(staticConfig(), { APP_VARIANT: 'test' });
+
+    for (const id of [config.ios?.bundleIdentifier, config.android?.package]) {
+      expect(id).toBe(TEST_ID);
+      expect(id).not.toBe(REAL_ID);
+      expect(id).not.toBe(BENCH_ID);
+    }
+    expect(config.name).toBe('MomentLens Test');
+    expect(config.scheme).toBe('momentlens-test');
+    expect(config.android?.googleServicesFile).toBeUndefined();
+    expect(config.plugins).toEqual(staticConfig().plugins);
+  });
+
+  // The bench marks belong to the bench release build only (D-196), and the test app is a
+  // development build.
+  it('refuses the test variant with the bench marks', () => {
+    expect(() =>
+      load().variantConfig(staticConfig(), { APP_VARIANT: 'test', EXPO_PUBLIC_BENCH: '1' }),
+    ).toThrow('EXPO_PUBLIC_BENCH');
   });
 
   it('does not change the config it is given', () => {

@@ -19,6 +19,7 @@ export function DraftSubEventRow({ subEvent, number, onPress }: DraftSubEventRow
   const times = `${formatTime(subEvent.startsAt)} – ${formatTime(subEvent.endsAt)}`;
   return (
     <Row
+      testID={`draft-sub-event.${subEvent.name}`}
       chevron={onPress !== undefined}
       onPress={onPress}
       accessibilityLabel={`${subEvent.name}, ${day}, ${times}, ${subEvent.venue.name}`}

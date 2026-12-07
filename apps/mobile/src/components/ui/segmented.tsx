@@ -11,9 +11,11 @@ export function Segmented<T extends string | number>({
   value,
   onChange,
   accessibilityLabel,
+  testID,
 }: SegmentedProps<T>) {
   return (
     <TintedHost
+      testID={testID}
       matchContents={{ vertical: true }}
       style={{ width: '100%' }}
       accessibilityLabel={accessibilityLabel}

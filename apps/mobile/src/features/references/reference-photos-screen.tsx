@@ -83,6 +83,7 @@ function Tile({
   const reason = reference.rejectReason ? ` ${REJECT_MESSAGE[reference.rejectReason]}` : '';
   return (
     <Pressable
+      testID={`reference-photos.photo-${reference.id}`}
       accessibilityRole="button"
       accessibilityLabel={`Reference photo, ${label}.${reason}`}
       accessibilityHint="Opens Delete"
@@ -117,6 +118,7 @@ function AddTile({ size, busy, onPress }: { size: number; busy: boolean; onPress
   const ripple = useTokenColor('textPrimary', 0.08);
   return (
     <Pressable
+      testID="reference-photos.add"
       accessibilityRole="button"
       accessibilityLabel="Add a reference photo"
       accessibilityState={{ busy, disabled: busy }}
@@ -258,6 +260,7 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
             hidesSharedBackground: true,
             element: (
               <GlassButton
+                testID="reference-photos.add-a-reference-photo"
                 label="Add a reference photo"
                 onPress={() => onAdd.current()}
                 disabled={!canAdd}>
@@ -275,11 +278,17 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
       {IOS ? null : (
         <View style={{ paddingTop: insets.top }}>
           <View className="h-16 flex-row items-center gap-1 pl-1 pr-1">
-            <BarIconButton glyph={GLYPH.back} label="Back" onPress={() => router.back()} />
+            <BarIconButton
+              testID="reference-photos.back"
+              glyph={GLYPH.back}
+              label="Back"
+              onPress={() => router.back()}
+            />
             <Text accessibilityRole="header" className="flex-1 font-h2 text-h2 text-textPrimary">
               {TITLE}
             </Text>
             <BarIconButton
+              testID="reference-photos.add-a-reference-photo-2"
               glyph={GLYPH.add}
               label="Add a reference photo"
               onPress={startAdd}
@@ -312,6 +321,7 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
           <View style={{ marginHorizontal: MARGIN }} className="gap-3">
             <FormMessage message={problemFor(query.error, 'read')} />
             <Button
+              testID="reference-photos.try-again"
               label={byPlatform('Try Again', 'Try again')}
               variant="quiet"
               busy={query.isFetching}
@@ -345,12 +355,14 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
               <Section
                 footer={`Up to ${MAX_REFERENCES_PER_EVENT} in this event. Each needs exactly one face.`}>
                 <Row
+                  testID="reference-photos.ready"
                   leading={<Icon name="check" size={22} className="text-success" />}
                   title={`${summary.ready} ${byPlatform('Ready', 'ready')}`}
                   value={`${summary.counted} of ${MAX_REFERENCES_PER_EVENT}`}
                 />
                 {summary.checking > 0 ? (
                   <Row
+                    testID="reference-photos.checking"
                     leading={<ActivityIndicator className="text-textSecondary" />}
                     title={`${summary.checking} ${byPlatform('Checking', 'checking')}`}
                     subtitle="This takes a few seconds."
@@ -358,6 +370,7 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
                 ) : null}
                 {summary.notUsed.map(({ reason, count }) => (
                   <Row
+                    testID={`reference-photos.not-used-${reason}`}
                     key={reason}
                     leading={<Icon name="circle-alert" size={22} className="text-danger" />}
                     title={`${count} ${byPlatform('Not Used', 'not used')}`}

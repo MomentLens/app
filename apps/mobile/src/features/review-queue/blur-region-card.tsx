@@ -72,6 +72,7 @@ export const BlurRegionCard = memo(function BlurRegionCard({
   return (
     <View className="mx-4 overflow-hidden ios:rounded-[26px] android:rounded-[20px] bg-surface">
       <Pressable
+        testID="blur-region-card.preview"
         accessibilityRole="imagebutton"
         accessibilityLabel={`Photo with an area ${drawn.toLowerCase()}`}
         accessibilityHint="Opens the photo full size."
@@ -108,6 +109,7 @@ export const BlurRegionCard = memo(function BlurRegionCard({
       ) : (
         <View className="flex-row items-center justify-end gap-2 px-4 pb-4 pt-3">
           <Button
+            testID="blur-region-card.remove-blur"
             label="Remove blur"
             variant="destructive"
             size="small"
@@ -115,6 +117,7 @@ export const BlurRegionCard = memo(function BlurRegionCard({
             onPress={() => onRemove(item)}
           />
           <Button
+            testID="blur-region-card.keep"
             label="Keep"
             variant="tonal"
             size="small"
@@ -201,6 +204,7 @@ function CardButton({
 }) {
   return (
     <Pressable
+      testID={`blur-region-card.${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
@@ -248,11 +252,12 @@ function RegionPreview({
         <StatusBar style="light" />
         <View className="h-16 flex-row items-center px-4 android:pl-1">
           {IOS ? (
-            <GlassButton label="Close" onPress={onClose}>
+            <GlassButton testID="blur-region-card.close" label="Close" onPress={onClose}>
               <Glyph name={GLYPH.close} size={20} tone="onPhoto" />
             </GlassButton>
           ) : (
             <Pressable
+              testID="blur-region-card.close-preview"
               accessibilityRole="button"
               accessibilityLabel="Close"
               onPress={onClose}

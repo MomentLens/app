@@ -8,6 +8,9 @@ export interface BarAction {
   key: string;
   // What a screen reader says, and the button's text when it has no glyph.
   label: string;
+  // `<screen>.<control>` (D-198). Android's bar draws it. iOS draws the bar natively, and a
+  // native bar item takes no testID, so Maestro taps it there by its label.
+  testID: string;
   glyph?: GlyphName;
   // A word iOS shows on the glass instead of the glyph, such as "Join". Android keeps the glyph.
   text?: string;
@@ -19,7 +22,7 @@ export interface LargeTitleScreenProps {
   title: string;
   // A line under the large title, such as an event's dates and the caller's role.
   subtitle?: string;
-  back?: { label: string; onPress: () => void };
+  back?: { label: string; testID: string; onPress: () => void };
   // Drawn at the bar's leading end in place of the back button, such as Home's Select All while
   // it is selecting photos to save (S-28, D-184).
   leading?: BarAction;
