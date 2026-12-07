@@ -34,6 +34,8 @@ function bootedDevice() {
 }
 
 // Streams the simulator's log and resolves with the first first-usable mark at or after `after`.
+// React Native writes console.log to os_log at the info level, and `log stream` hides info
+// messages unless --level asks for them, so without it no mark ever arrives.
 function firstUsable(udid, after, timeoutMs) {
   return new Promise((resolve, reject) => {
     const child = spawn('xcrun', [
@@ -42,6 +44,8 @@ function firstUsable(udid, after, timeoutMs) {
       udid,
       'log',
       'stream',
+      '--level',
+      'info',
       '--style',
       'compact',
       '--predicate',
