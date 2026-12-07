@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "kind": "app-ios-sim",
+  "commit": "54370c30ea8e5fdb1cab03c827d3cff12d59b70d",
+  "dirty": true,
+  "dirty_files": [
+    "bench/app-ios-sim.mjs"
+  ],
+  "started_at": "2026-12-07T15:27:12.414Z",
+  "finished_at": "2026-12-07T15:28:18.987Z",
+  "device": {
+    "name": "iPhone 17 simulator",
+    "os": "iOS-26-5",
+    "indicative": true
+  },
+  "conditions": {
+    "runs": 10,
+    "app_id": "me.momentlens.app.bench"
+  },
+  "tools": {
+    "node": "v24.21.0",
+    "xcode": "Xcode 26.6 Build version 17F113"
+  },
+  "metrics": {
+    "cold_start_ms": {
+      "value": 4530,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 10,
+      "p50": 4530,
+      "p90": 4787,
+      "p95": 5674,
+      "min": 4429,
+      "max": 5674
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}

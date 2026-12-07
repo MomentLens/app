@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "kind": "ci",
+  "commit": "54370c30ea8e5fdb1cab03c827d3cff12d59b70d",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2026-12-07T16:02:59.775Z",
+  "finished_at": "2026-12-07T16:03:50.245Z",
+  "device": {
+    "name": "ci",
+    "platform": "darwin-arm64",
+    "cpu": "Apple M1"
+  },
+  "conditions": {},
+  "tools": {
+    "node": "v24.21.0",
+    "pnpm": "11.26.0"
+  },
+  "metrics": {
+    "js_bundle_android_bytes": {
+      "value": 9534810,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "bundle_assets_android_bytes": {
+      "value": 1062176,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "api_micro_health_p50_ms": {
+      "value": 1.554,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_health_p95_ms": {
+      "value": 3.167,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_health_rps": {
+      "value": 8493,
+      "stat": "single",
+      "unit": "requests/s",
+      "better": "higher",
+      "samples": 2000
+    },
+    "api_micro_album_page_p50_ms": {
+      "value": 3.757,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_album_page_p95_ms": {
+      "value": 5.698,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_album_page_rps": {
+      "value": 4136,
+      "stat": "single",
+      "unit": "requests/s",
+      "better": "higher",
+      "samples": 2000
+    },
+    "api_micro_images_p50_ms": {
+      "value": 100.983,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 500
+    },
+    "api_micro_images_p95_ms": {
+      "value": 136.452,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 500
+    },
+    "api_micro_images_rps": {
+      "value": 150,
+      "stat": "single",
+      "unit": "requests/s",
+      "better": "higher",
+      "samples": 500
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}
