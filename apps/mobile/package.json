@@ -68,6 +68,7 @@
     "zustand": "5.0.15"
   },
   "devDependencies": {
+    "@babel/plugin-transform-react-jsx": "7.29.7",
     "@jest/globals": "29.7.0",
     "@react-native/jest-preset": "0.86.3",
     "@sentry/cli": "2.58.4",
