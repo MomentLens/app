@@ -1,0 +1,85 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+
+# Sign in as the platform's e2e Guest, dismissing Pixel autofill if it covers the form.
+- extendedWaitUntil:
+    visible:
+      id: 'login.email'
+    timeout: 20000
+- tapOn:
+    id: 'login.email'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'login.password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: 'Not now|No thanks|Never'
+    optional: true
+- tapOn:
+    id: 'login.log-in'
+
+# Join the fresh E2E Smoke event with its 6-character Guest code.
+- extendedWaitUntil:
+    visible:
+      id: 'events.join-with-code'
+    timeout: 20000
+- tapOn:
+    id: 'events.join-with-code'
+- extendedWaitUntil:
+    visible:
+      id: 'join-code.input'
+    timeout: 15000
+- tapOn:
+    id: 'join-code.input'
+- inputText: ${INVITE_CODE}
+- extendedWaitUntil:
+    visible:
+      id: 'join-confirm.join-event'
+    timeout: 15000
+- tapOn:
+    id: 'join-confirm.join-event'
+
+# Confirm Event Home opens.
+- extendedWaitUntil:
+    visible: 'Home'
+    timeout: 20000
+
+# On Android, take a photo and wait up to 60 s for the worker to publish its tile (invariant 1).
+# The iOS simulator has no camera and skips capture (D-189, D-198).
+- runFlow:
+    when:
+      true: ${SKIP_CAPTURE != "true"}
+    commands:
+      - tapOn: 'My Media'
+      - extendedWaitUntil:
+          visible:
+            id: 'my-media.camera'
+          timeout: 15000
+      - tapOn:
+          id: 'my-media.camera'
+      - tapOn:
+          id: 'capture.camera-permission'
+          optional: true
+      - tapOn:
+          text: 'While using the app|Only this time|Allow'
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: 'capture.shutter'
+          timeout: 15000
+      - tapOn:
+          id: 'capture.shutter'
+      - extendedWaitUntil:
+          visible:
+            id: 'capture.close'
+          timeout: 10000
+      - tapOn:
+          id: 'capture.close'
+      - tapOn: 'Home'
+      - extendedWaitUntil:
+          visible:
+            id: "album\\.photo-.*"
+          timeout: 60000

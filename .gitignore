@@ -55,3 +55,7 @@ worker/**/__pycache__/
 loadtest/.seed/
 loadtest/results/*
 !loadtest/results/.gitkeep
+
+# Screen catalog captures and E2E test-account credentials stay local (D-198)
+.capture/
+e2e/.state/

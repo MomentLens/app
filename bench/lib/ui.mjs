@@ -9,8 +9,9 @@ const decode = (s) =>
     return String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
   });
 
-// Every <node> in a dump, with its label and bounds. `uiautomator dump` writes one attribute set
-// per node: text, content-desc (the accessibility label), enabled, selected, bounds="[x1,y1][x2,y2]".
+// Every <node> in a dump, with its label, testID (`resource-id`), clickable state and bounds.
+// `uiautomator dump` writes one attribute set per node: text, content-desc (the accessibility
+// label), resource-id, clickable, enabled, selected, bounds="[x1,y1][x2,y2]".
 export function parseUiDump(xml) {
   const nodes = [];
   for (const [, body] of xml.matchAll(/<node\b([^>]*?)\/?>/g)) {
@@ -22,8 +23,10 @@ export function parseUiDump(xml) {
     const [x1, y1, x2, y2] = b.slice(1).map(Number);
     if (x2 <= x1 || y2 <= y1) continue;
     nodes.push({
+      id: attrs['resource-id'] ?? '',
       text: attrs.text ?? '',
       desc: attrs['content-desc'] ?? '',
+      clickable: attrs.clickable === 'true',
       enabled: attrs.enabled === 'true',
       selected: attrs.selected === 'true',
       bounds: [x1, y1, x2, y2],
@@ -37,6 +40,19 @@ export function parseUiDump(xml) {
 export function findNode(nodes, label) {
   const hit = (s) => (label instanceof RegExp ? label.test(s) : s === label);
   return nodes.find((n) => hit(n.text) || hit(n.desc));
+}
+
+// The first node whose resource-id (React Native's `testID` on Android) matches `testId` exactly
+// or by RegExp. Native views may prefix `<package>:id/`, so an exact string also matches that
+// suffix.
+export function findByTestId(nodes, testId) {
+  return nodes.find((n) => {
+    if (!n.id) return false;
+    if (testId instanceof RegExp) return testId.test(n.id);
+    if (n.id === testId) return true;
+    const slash = n.id.indexOf(':id/');
+    return slash !== -1 && n.id.slice(slash + 4) === testId;
+  });
 }
 
 export function center({ bounds: [x1, y1, x2, y2] }) {

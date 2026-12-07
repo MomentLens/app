@@ -4,9 +4,9 @@
 //   node scripts/verify.mjs all --base origin/feat/s-12-schema --slice S-12
 //   node scripts/verify.mjs --plan rls worker-sql --base origin/main
 //
-// Targets: docs, format, worker, rls, worker-sql, bench, any workspace package by folder name (api,
-// mobile, shared-types), packages for all of those, or all. bench runs bench/'s tests and its CI
-// metrics: the JS bundle's size, which fails over 10% growth, and API microbenchmarks (D-196). Each check prints one row: passed, failed, skipped with its
+// Targets: docs, format, worker, rls, worker-sql, bench, e2e, any workspace package by folder name
+// (api, mobile, shared-types), packages for all of those, or all. bench runs bench/'s tests and
+// its CI metrics: the JS bundle's size, which fails over 10% growth, and API microbenchmarks (D-196). Each check prints one row: passed, failed, skipped with its
 // reason, or unavailable with what is missing. Full output goes to .slices/<slice>/, or
 // .slices/verify/ without --slice, and CI prints it too.
 //
@@ -176,6 +176,7 @@ add('bench', 'bench ci', 'node', ['bench/ci.mjs'], {
   need: () => (has('pnpm') ? null : 'pnpm'),
   slow: true,
 });
+add('e2e', 'e2e tests', 'node', ['--test', 'e2e/*.test.mjs']);
 add('format', 'format', 'pnpm', ['format:check'], { need: () => (has('pnpm') ? null : 'pnpm') });
 for (const p of packages)
   for (const s of SCRIPTS[p.folder] ?? ['lint', 'typecheck', 'test'])
