@@ -2,18 +2,20 @@
 //
 // `momentlens-test://catalog/<screen>?state=<state>&theme=<light|dark>&role=<role>` turns the
 // catalog on with that state and replaces itself with the screen. `momentlens-test://catalog`
-// lists every entry, and taps open each in its first state.
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
+// lists every entry, and taps open each in its loaded state.
+import { router, useLocalSearchParams, useNavigationContainerRef } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Row, Section } from '@/components/ui/grouped';
-import { CATALOG_ENTRIES, findEntry, type CatalogEntry } from '@/features/catalog/entries';
-import { eventQueryKey } from '@/features/event-shell/use-event';
-import { attendeeQueryOptions } from '@/features/manage/use-attendees';
-import { getEvent } from '@/lib/api';
-import { queryClient } from '@/lib/query-client';
+import { CATALOG_ENTRIES, type CatalogEntry } from '@/features/catalog/entries';
+import {
+  defaultCatalogState,
+  keepOnlyCatalog,
+  resolveCatalogParams,
+  type CatalogNavigation,
+} from '@/features/catalog/navigation';
 import { enterCatalog, leavePendingInvite, startCatalogDraft } from '@/features/catalog/session';
 import { unanswered } from '@/features/catalog/transport';
 import {
@@ -23,18 +25,19 @@ import {
   type CatalogRole,
   type CatalogState,
 } from '@/features/catalog/world';
-
-function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T | null {
-  if (value === undefined) return fallback;
-  return allowed.includes(value as T) ? (value as T) : null;
-}
+import { eventQueryKey } from '@/features/event-shell/use-event';
+import { attendeeQueryOptions } from '@/features/manage/use-attendees';
+import { getEvent } from '@/lib/api';
+import { queryClient } from '@/lib/query-client';
 
 async function open(
+  navigation: CatalogNavigation,
   entry: CatalogEntry,
   state: CatalogState,
   role: CatalogRole,
   theme: 'light' | 'dark',
 ) {
+  keepOnlyCatalog(navigation);
   enterCatalog({
     state,
     role,
@@ -47,7 +50,7 @@ async function open(
   if (entry.draft) startCatalogDraft(entry.draft);
   // The attendee sheet opens from Attendees, inside the event, so both are in the cache by then.
   // The route passes the list's default filters, `search: ''`, so this fills the key it reads.
-  if (entry.preload === 'attendees')
+  if (entry.preload === 'attendees') {
     await Promise.all([
       queryClient.prefetchQuery({
         queryKey: eventQueryKey(IDS.event),
@@ -55,33 +58,8 @@ async function open(
       }),
       queryClient.prefetchInfiniteQuery(attendeeQueryOptions(IDS.event, { search: '' })),
     ]);
-  // The root Stack's guards read the stores just set, and open the screen's group only once they
-  // render again. A replace sent before that lands on a closed group and goes nowhere.
-  requestAnimationFrame(() => router.replace(entry.href as never));
-}
-
-type Resolved =
-  | { entry: CatalogEntry; state: CatalogState; role: CatalogRole; theme: 'light' | 'dark' }
-  | { problem: string };
-
-function resolve(params: {
-  screen?: string;
-  state?: string;
-  theme?: string;
-  role?: string;
-}): Resolved | null {
-  if (params.screen === undefined) return null;
-  const entry = findEntry(params.screen);
-  if (!entry) return { problem: `No catalog entry is named ${params.screen}.` };
-  const roles = entry.roles ?? (['admin'] as const);
-  const state = pick(params.state, entry.states, entry.states[0]);
-  const role = pick(params.role, roles, 'admin');
-  const theme = pick(params.theme, ['light', 'dark'] as const, 'light');
-  if (!state || !role || !theme)
-    return {
-      problem: `${entry.screen} takes state ${entry.states.join(', ')}, role ${roles.join(', ')} and theme light or dark.`,
-    };
-  return { entry, state, role, theme };
+  }
+  return entry.href;
 }
 
 export function CatalogScreen() {
@@ -91,12 +69,34 @@ export function CatalogScreen() {
     theme?: string;
     role?: string;
   }>();
-  const resolved = resolve(params);
+  const navigation = useNavigationContainerRef();
+  const resolved = resolveCatalogParams(params);
   const target = resolved !== null && 'entry' in resolved ? resolved : null;
   const problem = resolved !== null && 'problem' in resolved ? resolved.problem : null;
 
+  // The root Stack's guards read the stores open() sets, and open the screen's group only once they
+  // render again. A replace sent before that lands on a closed group and goes nowhere. An effect
+  // runs after the commit that carries those stores, so the replace waits on that render rather
+  // than on a guess of how many frames it takes. Wrapping `{ href, seq }` ensures opening the same
+  // href with a different state, role, or theme still triggers replace, and `requestSeq` drops
+  // superseded async preloads (such as attendee).
+  const [pending, setPending] = useState<{ href: string; seq: number } | null>(null);
+  const requestSeq = useRef(0);
   useEffect(() => {
-    if (target) void open(target.entry, target.state, target.role, target.theme);
+    if (pending) router.replace(pending.href as never);
+  }, [pending]);
+  const go = (...args: Parameters<typeof open>) => {
+    const seq = ++requestSeq.current;
+    void open(...args).then((href) => {
+      if (requestSeq.current === seq) setPending({ href, seq });
+    });
+  };
+
+  useEffect(() => {
+    if (target) go(navigation, target.entry, target.state, target.role, target.theme);
+    return () => {
+      requestSeq.current += 1;
+    };
     // The link's parameters decide the target; a new object each render is the same target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.screen, params.state, params.theme, params.role]);
@@ -132,7 +132,7 @@ export function CatalogScreen() {
             title={entry.screen}
             subtitle={entry.states.join(' · ')}
             chevron
-            onPress={() => void open(entry, entry.states[0], 'admin', 'light')}
+            onPress={() => go(navigation, entry, defaultCatalogState(entry), 'admin', 'light')}
           />
         ))}
       </Section>

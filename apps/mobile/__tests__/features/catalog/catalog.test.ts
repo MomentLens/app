@@ -4,6 +4,8 @@ import type { PresignedImage } from '@momentlens/shared-types';
 import type * as Gate from '@/features/consent/gate';
 import type * as Api from '@/lib/api';
 import type * as Images from '@/lib/images';
+import type * as Entries from '@/features/catalog/entries';
+import type * as Navigation from '@/features/catalog/navigation';
 import type * as Pictures from '@/features/catalog/pictures';
 import type * as Session from '@/features/catalog/session';
 import type * as Transport from '@/features/catalog/transport';
@@ -39,6 +41,8 @@ const RealDate = Date;
 let api: typeof Api;
 let gate: typeof Gate;
 let images: typeof Images;
+let entries: typeof Entries;
+let navigation: typeof Navigation;
 let pictures: typeof Pictures;
 let session: typeof Session;
 let transport: typeof Transport;
@@ -49,6 +53,8 @@ beforeAll(() => {
     api = jest.requireActual('@/lib/api');
     gate = jest.requireActual('@/features/consent/gate');
     images = jest.requireActual('@/lib/images');
+    entries = jest.requireActual('@/features/catalog/entries');
+    navigation = jest.requireActual('@/features/catalog/navigation');
     pictures = jest.requireActual('@/features/catalog/pictures');
     session = jest.requireActual('@/features/catalog/session');
     transport = jest.requireActual('@/features/catalog/transport');
@@ -262,5 +268,84 @@ describe('the screen catalog', () => {
       });
     });
     expect([...mockStorage.keys()].filter((key) => !before.has(key))).toEqual([]);
+  });
+
+  it('defaults catalog taps and bare links to loaded while honoring explicit states', () => {
+    for (const entry of entries.CATALOG_ENTRIES) {
+      expect(navigation.defaultCatalogState(entry)).toBe('loaded');
+    }
+    expect(navigation.resolveCatalogParams({ screen: 'event-home' })).toMatchObject({
+      state: 'loaded',
+      role: 'admin',
+      theme: 'light',
+    });
+    expect(
+      navigation.resolveCatalogParams({ screen: 'event-home', state: 'loading' }),
+    ).toMatchObject({
+      state: 'loading',
+    });
+  });
+
+  it('prunes earlier routes from the nested Stack before opening a catalog screen', () => {
+    for (const catalogName of ['catalog/[screen]', 'catalog/index']) {
+      const dispatch = jest.fn();
+      const focused = { name: catalogName, key: 'catalog-key' };
+      const rootState = {
+        key: 'container-key',
+        index: 0,
+        routes: [
+          {
+            name: '__root',
+            state: {
+              key: 'root-stack-key',
+              index: 2,
+              routes: [{ name: '(app)' }, { name: '(app)' }, focused],
+            },
+          },
+        ],
+      };
+      navigation.keepOnlyCatalog({
+        isReady: () => true,
+        getRootState: () => rootState,
+        dispatch,
+      });
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch).toHaveBeenCalledWith({
+        type: 'RESET',
+        target: 'root-stack-key',
+        payload: { index: 0, routes: [focused] },
+      });
+    }
+  });
+
+  it('leaves the Stack untouched when navigation is not ready or only catalog is mounted', () => {
+    const notReadyDispatch = jest.fn();
+    navigation.keepOnlyCatalog({
+      isReady: () => false,
+      getRootState: () => undefined,
+      dispatch: notReadyDispatch,
+    });
+    expect(notReadyDispatch).not.toHaveBeenCalled();
+
+    const singleRouteDispatch = jest.fn();
+    navigation.keepOnlyCatalog({
+      isReady: () => true,
+      getRootState: () => ({
+        key: 'container-key',
+        index: 0,
+        routes: [
+          {
+            name: '__root',
+            state: {
+              key: 'root-stack-key',
+              index: 0,
+              routes: [{ name: 'catalog/[screen]' }],
+            },
+          },
+        ],
+      }),
+      dispatch: singleRouteDispatch,
+    });
+    expect(singleRouteDispatch).not.toHaveBeenCalled();
   });
 });
