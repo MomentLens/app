@@ -92,7 +92,18 @@ describe('the app config', () => {
     expect(config.name).toBe('MomentLens Test');
     expect(config.scheme).toBe('momentlens-test');
     expect(config.android?.googleServicesFile).toBeUndefined();
-    expect(config.plugins).toEqual(staticConfig().plugins);
+    expect(config.plugins).toEqual([
+      ...(staticConfig().plugins ?? []),
+      [
+        'expo-dev-client',
+        {
+          skipOnboarding: true,
+          showMenuAtLaunch: false,
+          toolsButton: false,
+          defaultLaunchURL: 'http://localhost:8081',
+        },
+      ],
+    ]);
   });
 
   // The bench marks belong to the bench release build only (D-196), and the test app is a
@@ -106,6 +117,7 @@ describe('the app config', () => {
   it('does not change the config it is given', () => {
     const input = staticConfig();
     load().variantConfig(input, { APP_VARIANT: 'bench', EXPO_PUBLIC_BENCH: '1' });
+    load().variantConfig(input, { APP_VARIANT: 'test' });
 
     expect(input).toEqual(staticConfig());
   });

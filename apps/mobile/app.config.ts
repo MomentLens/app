@@ -16,6 +16,16 @@ const VARIANTS = {
   test: { id: 'me.momentlens.app.test', name: 'MomentLens Test', scheme: 'momentlens-test' },
 } as const;
 
+const TEST_DEV_CLIENT_PLUGIN: [string, Record<string, unknown>] = [
+  'expo-dev-client',
+  {
+    skipOnboarding: true,
+    showMenuAtLaunch: false,
+    toolsButton: false,
+    defaultLaunchURL: 'http://localhost:8081',
+  },
+];
+
 type Env = Record<string, string | undefined>;
 
 export function variantConfig(config: ExpoConfig, env: Env): ExpoConfig {
@@ -51,6 +61,8 @@ export function variantConfig(config: ExpoConfig, env: Env): ExpoConfig {
     name,
     // momentlens:// invite and reset links keep opening only the real install.
     scheme,
+    plugins:
+      variant === 'test' ? [...(config.plugins ?? []), TEST_DEV_CLIENT_PLUGIN] : config.plugins,
     ios: { ...config.ios, bundleIdentifier: id },
     android: { ...android, package: id },
   };
