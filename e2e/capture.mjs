@@ -532,7 +532,7 @@ function createAndroidDriver({ serial, settleMs }) {
   }
 
   return {
-    async capture(item) {
+    async capture(item, { signal } = {}) {
       // `adb shell` concatenates arguments for /system/bin/sh, so quote the URL to protect `&`.
       adb(
         'shell',
@@ -545,7 +545,7 @@ function createAndroidDriver({ serial, settleMs }) {
         `'${item.url.replace(/'/g, "'\\''")}'`,
         TEST_PACKAGE,
       );
-      await sleep(settleMs);
+      await sleep(settleMs, signal);
       const png = execText('adb', [...adbArgs, 'exec-out', 'screencap', '-p'], null);
       const xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
       return { png, targets: auditAndroidTargets(xml, dpi) };
