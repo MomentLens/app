@@ -8,8 +8,10 @@ import {
   auditAndroidTargets,
   auditIosTargets,
   expandTargets,
+  extractMcpHierarchy,
   loadCatalogEntries,
   runCapture,
+  waitForStableIosHierarchy,
 } from './capture.mjs';
 
 const tempRoots = [];
@@ -166,4 +168,196 @@ test('loadCatalogEntries parses all routes from apps/mobile/src/features/catalog
     'error',
     'dnp-subject',
   ]);
+});
+
+test('iOS tap-target audit handles Maestro MCP compact hierarchy and ignores zero-size nodes', () => {
+  const compactHierarchy = {
+    ui_schema: { platform: 'ios' },
+    elements: [
+      {
+        b: '[0,0][402,874]',
+        a11y: 'MomentLens Test',
+        c: [
+          {
+            b: '[16,600][386,650]',
+            rid: 'login.log-in',
+            a11y: 'Log in',
+            clickable: true,
+          },
+          {
+            b: '[14,64][55,105]',
+            rid: 'event-header.back-to-events',
+            a11y: 'Back to Events',
+          },
+          {
+            b: '[0,0][0,0]',
+            rid: 'hidden.zero-size',
+          },
+          {
+            b: '[16,120][200,150]',
+            txt: 'Plain label',
+          },
+        ],
+      },
+    ],
+  };
+
+  const results = auditIosTargets(compactHierarchy);
+  assert.equal(results.length, 2);
+  assert.equal(results[0].id, 'login.log-in');
+  assert.equal(results[0].flagged, false);
+  assert.equal(results[1].id, 'event-header.back-to-events');
+  assert.equal(results[1].widthPt, 41);
+  assert.equal(results[1].heightPt, 41);
+  assert.equal(results[1].flagged, true);
+});
+
+test('extractMcpHierarchy parses single-item, first-call multi-item, and error responses', () => {
+  const single = extractMcpHierarchy({
+    result: {
+      content: [
+        { type: 'text', text: JSON.stringify({ ui_schema: {}, elements: [{ b: '[0,0][1,1]' }] }) },
+      ],
+    },
+  });
+  assert.equal(single.elements.length, 1);
+
+  const firstCall = extractMcpHierarchy({
+    result: {
+      content: [
+        { type: 'text', text: 'Important: Maestro Viewer is available at http://127.0.0.1:9999/.' },
+        {
+          type: 'text',
+          text: JSON.stringify({ ui_schema: {}, elements: [{ b: '[0,0][402,874]' }] }),
+        },
+      ],
+    },
+  });
+  assert.equal(firstCall.elements[0].b, '[0,0][402,874]');
+
+  assert.throws(
+    () =>
+      extractMcpHierarchy({
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: 'device offline' }],
+        },
+      }),
+    /device offline/,
+  );
+});
+
+test('waitForStableIosHierarchy resolves early on two matching non-blank frames and ignores status bar', async () => {
+  const makeFrame = (clockText, contentY, contentRid = 'events.list') => ({
+    elements: [
+      {
+        b: '[0,0][402,874]',
+        a11y: 'MomentLens Test',
+        c: [
+          { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: clockText }] },
+          contentRid
+            ? { b: `[16,${contentY}][386,${contentY + 60}]`, rid: contentRid, a11y: 'Event' }
+            : { b: '[0,0][402,874]' },
+        ],
+      },
+    ],
+  });
+
+  // 1. Blank frame (with Expo dev-menu gearshape.fill) -> moving frame -> two identical content frames (with status bar clock tick).
+  const frames = [
+    {
+      elements: [
+        {
+          b: '[0,0][402,874]',
+          a11y: 'MomentLens Test',
+          c: [
+            { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: '4:49 PM' }] },
+            { b: '[348,96][374,122]', rid: 'gearshape.fill', a11y: 'gearshape.fill' },
+          ],
+        },
+      ],
+    },
+    {
+      elements: [
+        {
+          b: '[0,0][402,874]',
+          a11y: 'MomentLens Test',
+          c: [
+            { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: '4:49 PM' }] },
+            { b: '[348,96][374,122]', rid: 'gearshape.fill', a11y: 'gearshape.fill' },
+          ],
+        },
+      ],
+    },
+    makeFrame('4:49 PM', 120, 'events.list'),
+    makeFrame('4:49 PM', 150, 'events.list'),
+    makeFrame('4:50 PM', 150, 'events.list'),
+  ];
+  let calls = 0;
+  const settled = await waitForStableIosHierarchy({
+    inspect: async () => frames[Math.min(calls++, frames.length - 1)],
+    settleMs: 500,
+    floorMs: 5,
+    pollIntervalMs: 5,
+  });
+  assert.equal(calls, 5);
+  assert.equal(settled.elements[0].c[1].b, '[16,150][386,210]');
+
+  // 2. Continuously changing frames fall back cleanly at the settleMs deadline without throwing.
+  let changingCalls = 0;
+  const fallback = await waitForStableIosHierarchy({
+    inspect: async () => {
+      changingCalls += 1;
+      return makeFrame('4:50 PM', 100 + changingCalls * 10, 'events.list');
+    },
+    settleMs: 35,
+    floorMs: 5,
+    pollIntervalMs: 5,
+  });
+  assert.ok(changingCalls >= 2);
+  assert.ok(Array.isArray(fallback.elements));
+});
+
+test('runCapture always invokes driver.close() on success and failure', async () => {
+  const entries = [{ screen: 'login', route: '(auth)/login', href: '/login', states: ['loaded'] }];
+  const items = expandTargets(entries, { themes: ['light'] });
+
+  let closedOnSuccess = 0;
+  const outSuccess = makeTempOutDir();
+  await runCapture({
+    platform: 'ios',
+    outDir: outSuccess,
+    runName: 'ok-run',
+    items,
+    driver: {
+      async capture() {
+        return { png: Buffer.from('fake-png'), targets: [] };
+      },
+      async close() {
+        closedOnSuccess += 1;
+      },
+    },
+  });
+  assert.equal(closedOnSuccess, 1);
+
+  let closedOnFail = 0;
+  const outFail = makeTempOutDir();
+  await assert.rejects(
+    runCapture({
+      platform: 'ios',
+      outDir: outFail,
+      runName: 'fail-run',
+      items,
+      driver: {
+        async capture() {
+          throw new Error('boom');
+        },
+        async close() {
+          closedOnFail += 1;
+        },
+      },
+    }),
+    /boom/,
+  );
+  assert.equal(closedOnFail, 1);
 });

@@ -3,31 +3,39 @@ appId: ${APP_ID}
 - launchApp:
     clearState: true
 
-# Sign in as the platform's e2e Guest, dismissing Pixel autofill if it covers the form.
+# Sign in as the platform's e2e Guest.
 - extendedWaitUntil:
     visible:
       id: 'login.email'
-    timeout: 20000
+    timeout: 30000
 - tapOn:
     id: 'login.email'
 - inputText: ${EMAIL}
 - tapOn:
     id: 'login.password'
 - inputText: ${PASSWORD}
-- hideKeyboard
-- tapOn:
-    text: 'Not now|No thanks|Never'
-    optional: true
+# On Android, dismiss the IME and any Pixel autofill prompt before tapping Log in.
+# On iOS, KeyboardAvoidingView keeps login.log-in above the keyboard, and hideKeyboard taps Go.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - tapOn:
+          text: 'Not now|No thanks|Never'
+          optional: true
 - tapOn:
     id: 'login.log-in'
+- tapOn:
+    text: 'Not Now|Not now|No thanks|Never'
+    optional: true
 
 # Join the fresh E2E Smoke event with its 6-character Guest code.
+# iOS native bar items take no testID (D-125, large-title-screen.types.ts), so match by label.
 - extendedWaitUntil:
-    visible:
-      id: 'events.join-with-code'
+    visible: 'Join with code'
     timeout: 20000
-- tapOn:
-    id: 'events.join-with-code'
+- tapOn: 'Join with code'
 - extendedWaitUntil:
     visible:
       id: 'join-code.input'
