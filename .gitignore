@@ -62,3 +62,6 @@ e2e/.state/
 
 # Handoff files a resumed session has claimed (D-200)
 .handoffs/
+
+# Dependency docs saved by scripts/stackdocs.mjs (D-199)
+.stackdocs/

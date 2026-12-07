@@ -35,9 +35,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
+      # scripts/doc.mjs check fails when the two differ (D-199).
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version: 26.13.1
 
       # Installs the pnpm version pinned in package.json's packageManager field.
       - uses: pnpm/action-setup@v6
@@ -64,9 +66,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
+      # scripts/doc.mjs check fails when the two differ (D-199).
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version: 26.13.1
 
       - uses: actions/setup-python@v7
         with:
@@ -94,9 +98,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
+      # scripts/doc.mjs check fails when the two differ (D-199).
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version: 26.13.1
 
       - uses: pnpm/action-setup@v6
         with:
@@ -127,9 +133,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
+      # scripts/doc.mjs check fails when the two differ (D-199).
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version: 26.13.1
 
       - id: plan
         # workflow_dispatch runs both suites whatever changed.

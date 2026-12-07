@@ -1,9 +1,16 @@
 {
   "name": "momentlens",
   "private": true,
-  "packageManager": "pnpm@11.26.0",
+  "packageManager": "pnpm@12.23.0",
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
+  },
   "engines": {
-    "node": ">=24.21.0 <25"
+    "node": ">=26.13.1 <27"
   },
   "scripts": {
     "prepare": "husky",
@@ -23,12 +30,13 @@
     "@eslint/js": "9.39.5",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.1.8",
-    "globals": "16.5.0",
+    "globals": "17.14.0",
     "husky": "9.1.7",
-    "lint-staged": "17.5.1",
-    "prettier": "3.9.6",
-    "supabase": "2.117.0",
+    "lint-staged": "17.6.2",
+    "prettier": "3.10.1",
+    "supabase": "3.2.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.70.0"
+    "typescript-eslint": "8.73.0",
+    "typescript-native": "npm:typescript@7.0.2"
   }
 }

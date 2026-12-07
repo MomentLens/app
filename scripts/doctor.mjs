@@ -11,11 +11,12 @@ const read = (f) => readFileSync(join(root, f), 'utf8').trim();
 const pkg = JSON.parse(read('package.json'));
 
 const WANT = {
-  node: read('.nvmrc').replace(/^v/, ''),
+  // pnpm 12 downloads this Node and runs every package script with it (D-199).
+  node: pkg.devEngines.runtime.version,
   pnpm: pkg.packageManager.split('@')[1],
   python: read('worker/.python-version'),
   java: '17',
-  xcode: { min: [26, 4], belowMajor: 27 },
+  xcode: { min: [27, 0], belowMajor: 28 },
 };
 
 // shell: true so Windows resolves pnpm.cmd and eas.cmd.
@@ -36,10 +37,22 @@ const report = (ok, name, got, want, hint = '') => {
 const warn = (name, msg) => console.log(`WARN  ${name.padEnd(12)} ${msg}`);
 
 const nodeGot = process.version.slice(1);
-report(nodeGot === WANT.node, 'node', nodeGot, WANT.node, 'fnm install && fnm use  (reads .nvmrc)');
+report(
+  nodeGot === WANT.node,
+  'node',
+  nodeGot,
+  WANT.node,
+  'Run this as pnpm check:machine, which uses the Node pnpm pins; pnpm install downloads it',
+);
 
 const pnpmGot = run('pnpm -v')?.split('\n').pop();
-report(pnpmGot === WANT.pnpm, 'pnpm', pnpmGot, WANT.pnpm, `npm install -g pnpm@${WANT.pnpm}`);
+report(
+  pnpmGot === WANT.pnpm,
+  'pnpm',
+  pnpmGot,
+  WANT.pnpm,
+  `Install pnpm ${WANT.pnpm.split('.')[0]} as Handbook §8 or §9 says; it switches to ${WANT.pnpm} itself`,
+);
 
 const uvPython = run(`uv python find ${WANT.python}`);
 const pyGot = uvPython ? firstVersion(run(`"${uvPython.split('\n')[0]}" --version`))?.[0] : null;
@@ -73,7 +86,7 @@ if (process.platform === 'darwin') {
     Boolean(x) &&
     maj < WANT.xcode.belowMajor &&
     (maj > WANT.xcode.min[0] || (maj === WANT.xcode.min[0] && min >= WANT.xcode.min[1]));
-  report(ok, 'xcode', x?.[0], '26.4 to 26.x', 'xcodes install 26.6 --select');
+  report(ok, 'xcode', x?.[0], '27.x', 'xcodes install 27.2 --select');
 }
 
 if (process.platform === 'win32') {
@@ -160,7 +173,7 @@ report(
   'worker venv',
   venvGot,
   `${WANT.python}.x`,
-  'cd worker && uv venv --python 3.12 && uv pip install --no-deps -r requirements-dev.txt',
+  `cd worker && uv venv --python ${WANT.python} && uv pip install --no-deps -r requirements-dev.txt`,
 );
 
 if (run('gh auth status') === null)
@@ -249,9 +262,9 @@ if (!sshHost || sshHost === 'momentlens')
     'no "momentlens" host in ~/.ssh/config, needed to deploy the dev server (Handbook §13.4)',
   );
 
-// Migrations reach the self-hosted database with db push --db-url through an SSH tunnel (D-163).
-// A checkout still linked to a hosted project pushes there when --db-url is left off, and the
-// server never gets the migration.
+// Migrations reach the self-hosted database with db push --remote=<url> through an SSH tunnel
+// (D-163). A checkout still linked to a hosted project can push there when the URL is left off,
+// and the server never gets the migration.
 let linked = null;
 try {
   linked = JSON.parse(read('supabase/.temp/linked-project.json')).name;
@@ -261,7 +274,7 @@ try {
 if (linked)
   warn(
     'supabase',
-    `linked to ${linked}, so db push without --db-url would go there and miss the server. Run pnpm exec supabase unlink (Handbook §13.4)`,
+    `linked to ${linked}, so db push without --remote=<url> could go there and miss the server. Run pnpm exec supabase unlink (Handbook §13.4)`,
   );
 
 // WSL2 reaches the Windows drive through a slow network filesystem that breaks file watching.

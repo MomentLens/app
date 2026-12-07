@@ -99,7 +99,8 @@ Pinned between planned upgrades. An upgrade is its own slice in `docs/WorkSlices
 - **API**: Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
 - **Worker**: Python 3.12, FastAPI (`/health` only; it is a pgmq consumer, not a web server), InsightFace via ONNX Runtime, OpenCV
 - **Services**: Supabase (Postgres, Auth, Realtime, pgmq), Cloudflare R2
-- **Tooling**: pnpm workspaces, ESLint + Prettier, Ruff, Jest (`jest-expo` preset in mobile only), pytest, Maestro
+- **Tooling**: pnpm 12 workspaces, which download and run Node 26 from `devEngines.runtime` (no `.nvmrc`), ESLint 9 + Prettier, TypeScript 7 for `typecheck` only and TypeScript 6 for ESLint, Jest and Expo, Supabase CLI 3, Ruff, Jest (`jest-expo` preset in mobile only), pytest, Maestro (D-199)
+- **Every pin and its docs for that version**: `docs/StackDocs.md`. An upgrade changes its row in the same commit, or `pnpm docs:check` fails
 
 ---
 
@@ -149,7 +150,7 @@ On Windows these run in PowerShell 7, and the venv's programs are in `worker\.ve
 
 ## Model traps in this stack
 
-Training data is older than this stack. Before using an API from an Expo package, FlashList, NativeWind or Reanimated, read its page in the docs for the pinned version. If you cannot reach the docs, say so; never write that API from memory. `apps/mobile/AGENTS.md` lists the mobile stack's traps.
+Training data is older than this stack. Before using an API from an Expo package, FlashList, NativeWind or Reanimated, read its page in the docs for the pinned version: its row in `docs/StackDocs.md`, or `node scripts/stackdocs.mjs <name>` to save that page into `.stackdocs/`. If you cannot reach the docs, say so; never write that API from memory. `apps/mobile/AGENTS.md` lists the mobile stack's traps.
 
 **Never invent a similarity threshold.** The spec carries no threshold numbers. Use `docs/ARCHITECTURE.md` §6, or say the measurement has not been done yet. Its current values are provisional and unmeasured (D-182): never quote them as calibrated.
 
