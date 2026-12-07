@@ -6,7 +6,7 @@
 //   doc why D-57 --refs             the same, with its amendment lines instead of its body
 //   doc grep variant_version        which sections mention a term
 //   doc toc idea|hb|dlog|arch|slices
-//   doc check                       the gate: dangling citations, fences, duplicate ids
+//   doc check                       the gate: dangling citations, fences, duplicate ids, stack pins
 //
 // Retrieval never throws and never exits non-zero. A miss prints a diagnostic, because the
 // first time this crashes an agent falls back to grep and stays there. Only `check` exits 1.
@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, FILES, tokens, AMENDED } from './docindex.mjs';
+import { stackErrors } from './stackdocs.mjs';
 
 // Anchored to this file, not the shell's directory, so `node ../../scripts/doc.mjs D-57`
 // works from anywhere in the repo.
@@ -581,6 +582,9 @@ verbs.check = () => {
           msg: drift.msg,
         });
     }
+  // Every direct dependency has a row in docs/StackDocs.md at its pinned major, and CI runs the
+  // Node devEngines.runtime pins (D-199).
+  e.push(...stackErrors(root));
   if (e.length) {
     console.log(`docs:check FAILED, ${e.length} error(s)`);
     for (const x of e) console.log(`  ${x.code}  ${x.file}:${x.line}  ${x.msg}`);

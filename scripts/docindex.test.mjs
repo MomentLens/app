@@ -36,7 +36,8 @@ const BASE = {
 const corpus = (files = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'docindex-'));
   mkdirSync(join(dir, 'scripts'));
-  for (const f of ['doc.mjs', 'docindex.mjs']) copyFileSync(join(here, f), join(dir, 'scripts', f));
+  for (const f of ['doc.mjs', 'docindex.mjs', 'stackdocs.mjs'])
+    copyFileSync(join(here, f), join(dir, 'scripts', f));
   for (const [p, text] of Object.entries({ ...BASE, ...files })) {
     mkdirSync(dirname(join(dir, p)), { recursive: true });
     writeFileSync(join(dir, p), text);

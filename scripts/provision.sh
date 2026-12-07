@@ -83,12 +83,12 @@ fi
 # shellcheck source=/dev/null
 . /etc/os-release
 if [ "${ID:-}" != "ubuntu" ] || [ "${VERSION_ID:-}" != "24.04" ]; then
-  die "This script needs Ubuntu 24.04 LTS, the release that ships Python 3.12. This server runs ${PRETTY_NAME:-an unknown OS}."
+  die "This script needs Ubuntu 24.04 LTS. This server runs ${PRETTY_NAME:-an unknown OS}."
 fi
 
 case "$(uname -m)" in
-  x86_64) NODE_ARCH="x64" ;;
-  aarch64) NODE_ARCH="arm64" ;;
+  x86_64) NODE_ARCH="x64" UV_ARCH="x86_64" ;;
+  aarch64) NODE_ARCH="arm64" UV_ARCH="aarch64" ;;
   *) die "Unsupported CPU architecture: $(uname -m)" ;;
 esac
 
@@ -111,7 +111,7 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
 apt-get update
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
-packages=(ca-certificates curl git xz-utils build-essential nginx python3.12 python3.12-venv certbot python3-certbot-nginx)
+packages=(ca-certificates curl git xz-utils build-essential nginx python3 certbot python3-certbot-nginx)
 if [ "$ORACLE_IMAGE" -eq 1 ]; then
   echo 'iptables-persistent iptables-persistent/autosave_v4 boolean true' | debconf-set-selections
   echo 'iptables-persistent iptables-persistent/autosave_v6 boolean true' | debconf-set-selections
@@ -159,16 +159,18 @@ fi
 
 # --- Pinned toolchain ----------------------------------------------------------------
 
-NODE_VERSION="$(tr -d '[:space:]' <"$APP_DIR/.nvmrc")"
-NODE_VERSION="${NODE_VERSION#v}"
+# Node is pinned in package.json's devEngines.runtime, which pnpm 12 reads on a developer's
+# machine (D-199). The systemd units run /usr/local/bin/node directly, so the server installs
+# the same version here. Ubuntu's own python3 reads the JSON, because Node is not installed yet.
+NODE_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["devEngines"]["runtime"]["version"])' "$APP_DIR/package.json")"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": *"pnpm@\([0-9][0-9.]*\)".*/\1/p' "$APP_DIR/package.json")"
 PYTHON_VERSION="$(tr -d '[:space:]' <"$APP_DIR/worker/.python-version")"
-[ -n "$NODE_VERSION" ] || die ".nvmrc is empty"
+# uv installs whichever Python worker/.python-version names, so a new Python pin needs no change
+# here. Pin uv to a release at least two weeks old, as D-199 does for every tool.
+UV_VERSION="0.13.9"
+[ -n "$NODE_VERSION" ] || die "package.json has no Node version in devEngines.runtime"
 [ -n "$PNPM_VERSION" ] || die "package.json has no pnpm version in packageManager"
-case "$PYTHON_VERSION" in
-  3.12 | 3.12.*) ;;
-  *) die "worker/.python-version says $PYTHON_VERSION, but this script installs Ubuntu 24.04's Python 3.12. Update the script with the pin." ;;
-esac
+[ -n "$PYTHON_VERSION" ] || die "worker/.python-version is empty"
 
 log "Installing Node $NODE_VERSION"
 if [ "$(/usr/local/bin/node --version 2>/dev/null || true)" != "v$NODE_VERSION" ]; then
@@ -194,6 +196,28 @@ if [ "$(/usr/local/bin/pnpm --version 2>/dev/null || true)" != "$PNPM_VERSION" ]
 fi
 note "pnpm $(/usr/local/bin/pnpm --version)"
 
+log "Installing uv $UV_VERSION and Python $PYTHON_VERSION"
+if [ "$(/usr/local/bin/uv --version 2>/dev/null | awk '{print $2}' || true)" != "$UV_VERSION" ]; then
+  uv_tarball="uv-$UV_ARCH-unknown-linux-gnu.tar.gz"
+  uv_url="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$uv_tarball"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL --retry 3 -o "$tmp/$uv_tarball" "$uv_url"
+  curl -fsSL --retry 3 -o "$tmp/$uv_tarball.sha256" "$uv_url.sha256"
+  (cd "$tmp" && sha256sum --check --strict "$uv_tarball.sha256") || die "Checksum mismatch for $uv_tarball"
+  tar -xzf "$tmp/$uv_tarball" -C "$tmp"
+  install -m 0755 "$tmp/uv-$UV_ARCH-unknown-linux-gnu/uv" "$tmp/uv-$UV_ARCH-unknown-linux-gnu/uvx" /usr/local/bin/
+  rm -rf "$tmp"
+  trap - EXIT
+fi
+note "$(/usr/local/bin/uv --version)"
+# Outside the service user's home, so root installs it and the service user only reads it.
+export UV_PYTHON_INSTALL_DIR=/opt/uv-python
+install -d -m 755 "$UV_PYTHON_INSTALL_DIR"
+/usr/local/bin/uv python install "$PYTHON_VERSION"
+PYTHON_BIN="$(/usr/local/bin/uv python find --no-project "$PYTHON_VERSION")"
+note "python $("$PYTHON_BIN" --version)"
+
 # --- App -----------------------------------------------------------------------------
 
 log "Preparing $ENV_FILE"
@@ -208,12 +232,18 @@ API_PORT="$(sed -n 's/^PORT=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$ENV_FILE" | tai
 API_PORT="${API_PORT:-3000}" # apps/api falls back to 3000 when PORT is empty
 
 log "Preparing the worker's Python environment"
-if [ ! -x "$APP_DIR/worker/.venv/bin/python" ]; then
-  as_app python3.12 -m venv "$APP_DIR/worker/.venv"
+# A venv made by another Python, such as the 3.12 one before D-199, is made again.
+venv_py="$APP_DIR/worker/.venv/bin/python"
+if [ -x "$venv_py" ] && ! "$venv_py" --version 2>/dev/null | grep -q "^Python $PYTHON_VERSION\."; then
+  note "worker/.venv runs $("$venv_py" --version 2>&1), not $PYTHON_VERSION. Making it again."
+  rm -rf "$APP_DIR/worker/.venv"
+fi
+if [ ! -x "$venv_py" ]; then
+  as_app /usr/local/bin/uv venv --python "$PYTHON_BIN" "$APP_DIR/worker/.venv"
 fi
 WORKER_READY=0
 if [ -f "$APP_DIR/worker/requirements.txt" ]; then
-  as_app "$APP_DIR/worker/.venv/bin/pip" install --no-deps --requirement "$APP_DIR/worker/requirements.txt"
+  as_app /usr/local/bin/uv pip install --python "$venv_py" --no-deps --requirement "$APP_DIR/worker/requirements.txt"
   [ -f "$APP_DIR/worker/app/main.py" ] && WORKER_READY=1
   # buffalo_l into $APP_HOME/.insightface/models, checked against worker/models.sha256. The
   # worker never downloads it and exits at start without it (D-169).

@@ -3,10 +3,12 @@ pnpm exec lint-staged
 # The docs gate reads the staged snapshot, not the working tree. Run on the working tree it
 # passed a commit that left out a doc it depended on, which then failed in CI.
 # The Codex agent copies ride along, because the gate compares each with its Claude Code twin.
-if git diff --cached --name-only | grep -qE '\.md$|^scripts/doc(index)?\.mjs$|^\.codex/agents/'; then
+# StackDocs.md's rule reads every pin, so a change to one runs the gate too (D-199).
+if git diff --cached --name-only | grep -qE '\.md$|^scripts/(doc|docindex|stackdocs)\.mjs$|^\.codex/agents/|package\.json$|^pnpm-workspace\.yaml$|^worker/requirements|^worker/\.python-version$|^\.github/workflows/ci\.yml$'; then
   snap=.slices/precommit
   rm -rf "$snap"
-  git ls-files -z -- docs scripts/doc.mjs scripts/docindex.mjs '*.md' '.codex/agents/*.toml' | git checkout-index -z --stdin --prefix="$snap/"
+  git ls-files -z -- docs scripts/doc.mjs scripts/docindex.mjs scripts/stackdocs.mjs '*.md' '.codex/agents/*.toml' \
+    ':(glob)**/package.json' pnpm-workspace.yaml 'worker/requirements*.txt' worker/.python-version .github/workflows/ci.yml | git checkout-index -z --stdin --prefix="$snap/"
   node "$snap/scripts/doc.mjs" check || { rm -rf "$snap"; exit 1; }
   rm -rf "$snap"
 fi

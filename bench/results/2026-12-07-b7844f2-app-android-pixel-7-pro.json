@@ -1,0 +1,142 @@
+{
+  "format": 1,
+  "kind": "app-android",
+  "commit": "b7844f2dbef72259d883395445b35b7a1807f42a",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2026-12-07T18:50:00.130Z",
+  "finished_at": "2026-12-07T18:53:28.857Z",
+  "device": {
+    "name": "Pixel 7 Pro",
+    "model": "Pixel 7 Pro",
+    "os": "Android 17 (API 37)",
+    "fingerprint": "google/cheetah/cheetah:17/CP4A.261205.008.B2/16937301:user/release-keys",
+    "art_compile": "verify, cmdline"
+  },
+  "conditions": {
+    "runs": 10,
+    "app_id": "me.momentlens.app.bench",
+    "album_event": "Bench album 1",
+    "capture_event": "Bench capture 1",
+    "network": "WIFI"
+  },
+  "tools": {
+    "node": "v24.21.0",
+    "trace_processor": "v58.3",
+    "adb": "Android Debug Bridge version 1.0.41"
+  },
+  "metrics": {
+    "cold_start_ms": {
+      "value": 1821,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 10,
+      "p50": 1821,
+      "p90": 1850,
+      "p95": 1850,
+      "min": 1811,
+      "max": 1850
+    },
+    "apk_bytes": {
+      "value": 67506352,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "memory_pss_kb": {
+      "value": 420522,
+      "stat": "single",
+      "unit": "KB",
+      "better": "lower",
+      "samples": 1
+    },
+    "touch_ack_p90_ms": {
+      "value": 24.82967,
+      "stat": "p90",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 40,
+      "p50": 16.061442,
+      "p90": 24.82967,
+      "p95": 25.890544,
+      "min": 6.603679,
+      "max": 32.32841
+    },
+    "touch_to_destination_p90_ms": {
+      "value": 182.074869,
+      "stat": "p90",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 40,
+      "p50": 132.437012,
+      "p90": 182.074869,
+      "p95": 202.211019,
+      "min": 79.387248,
+      "max": 243.230103
+    },
+    "dropped_frames_launch_to_events": {
+      "value": 18,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1536,
+      "self_jank": 18
+    },
+    "dropped_frames_events_to_home": {
+      "value": 98,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1128,
+      "self_jank": 22
+    },
+    "dropped_frames_tile_to_viewer": {
+      "value": 16,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 593,
+      "self_jank": 9
+    },
+    "dropped_frames_home_to_my_media": {
+      "value": 19,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1452,
+      "self_jank": 2
+    },
+    "dropped_frames_my_media_to_capture": {
+      "value": 151,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1713,
+      "self_jank": 29
+    },
+    "shutter_to_album_one_ms": {
+      "value": 7864,
+      "stat": "single",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 1
+    },
+    "shutter_to_album_burst5_ms": {
+      "value": 16622,
+      "stat": "single",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 1
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}

@@ -37,9 +37,9 @@ One framing before anything else. Everything here assumes v11's scope. If buildi
 | Process management | `systemd` (API and worker) + `docker compose` (Supabase Lite) + `nginx` + `certbot` | Docker runs the Supabase vendor stack; app processes run under systemd. See §13. |
 | CI | GitHub Actions | Free, you already have GitHub. |
 | E2E testing | Maestro | Local runs are free; cloud runs are metered. |
-| Package manager | `pnpm` | Fast, disk-efficient, first-class workspaces for the monorepo. |
+| Package manager | `pnpm` 12 | Fast, disk-efficient, first-class workspaces for the monorepo. It also downloads the Node version in `package.json`'s `devEngines.runtime` and runs every package script with it, so nobody installs Node by hand (D-199). |
 
-**Pin your versions and do not chase upgrades.** The project is pinned to Expo SDK 57 and RN 0.86 (root `AGENTS.md`). Expo ships a major SDK roughly every four months, so at least two more land before June 2027. Do not upgrade unless something is actually broken; an SDK bump in month eight costs a week and buys nothing you need. The one planned exception is S-34, which upgrades the SDK once at the start of Phase 7, as its own slice, and pins it again until the freeze (D-188).
+**Pin your versions and do not chase upgrades.** The project is pinned to Expo SDK 57 and RN 0.86 (root `AGENTS.md`). Expo ships a major SDK roughly every four months, so at least two more land before June 2027. Do not upgrade unless something is actually broken; an SDK bump in month eight costs a week and buys nothing you need. The one planned exception is S-34, which upgrades the whole stack once at the start of Phase 7 and pins it again until the freeze (D-188, D-199). `docs/StackDocs.md` lists every pin with the docs for that version, and `pnpm docs:check` fails when a pin and its row disagree.
 
 ---
 
@@ -315,8 +315,8 @@ There is no role branch left to unit-test here. The pre-flight checks are worth 
 ## 8. Development environment — macOS (Ukasha, M1)
 
 1. **Homebrew**, if not already installed.
-2. **Node via a version manager**, not a system install. `fnm install && fnm use` reads the pinned version from `.nvmrc`.
-3. **pnpm**: the exact version pinned in `package.json` under `packageManager`. `corepack enable` picks it up, or run `npm install -g pnpm@<that version>`.
+2. **Node comes from pnpm.** Install no Node yourself. `pnpm install` downloads the version in `package.json`'s `devEngines.runtime` into the clone, and every `pnpm` script and `pnpm exec` runs it (D-199). A `node` you type yourself runs whatever Node your `PATH` finds, so run `pnpm check:machine` through pnpm, which checks the pinned one.
+3. **pnpm**: `curl -fsSL https://get.pnpm.io/install.sh | sh -`, then open a new terminal. pnpm 12 is a native program and needs no Node to run. Inside the clone it switches itself to the exact version in `package.json`'s `packageManager`, so a machine with an older pnpm needs no reinstall either.
 4. **Skip Watchman.** Expo SDK 56 replaced it with a Node file watcher for Metro, and `apps/api` turns it off for Jest. A broken Homebrew install only prints dyld errors, so `brew uninstall watchman` rather than repairing it.
 5. **Xcode** from the App Store, for the iOS Simulator and local iOS builds. Unavoidably macOS-only.
 6. **Xcode Command Line Tools**: `xcode-select --install`.
@@ -326,7 +326,7 @@ There is no role branch left to unit-test here. The pre-flight checks are worth 
 10. **EAS CLI**: `npm install -g eas-cli`, then `eas login`.
 11. **VS Code** with ESLint, Prettier, Tailwind CSS IntelliSense, Python, and Expo Tools.
 12. **Claude Code 2.1.277 or later**, the first version that reads `AGENTS.md` (D-116). `claude --version` shows it and `claude update` updates it. The desktop app updates its own copy. Then the one-time access steps in §13.4: the Supabase link and the `momentlens` SSH alias.
-13. **Check the machine** with `pnpm check:machine` (not `pnpm doctor`, which is pnpm's own command). It compares Node, pnpm, Python, Java, the Android SDK, Xcode and Claude Code against the repo pins, and checks for a stray `CLAUDE.md`, the git hook, the worker's venv, the Supabase link, the SSH alias and both env files: `apps/mobile/.env` must set `EXPO_PUBLIC_API_URL` on every machine, while the root `.env` keys matter only if you run the API or worker locally. `.env.example` says which key goes in which file. Get the `.env` values from a teammate over a private channel or from the Supabase and R2 dashboards; never paste them into a commit, an issue or an agent chat that is shared.
+13. **Check the machine** with `pnpm check:machine` (not `pnpm doctor`, which is pnpm's own command). It compares Node, pnpm, Python, Java, the Android SDK, Xcode 27 and Claude Code against the repo pins, and checks for a stray `CLAUDE.md`, the git hook, the worker's venv, the Supabase link, the SSH alias and both env files: `apps/mobile/.env` must set `EXPO_PUBLIC_API_URL` on every machine, while the root `.env` keys matter only if you run the API or worker locally. `.env.example` says which key goes in which file. Get the `.env` values from a teammate over a private channel or from the Supabase and R2 dashboards; never paste them into a commit, an issue or an agent chat that is shared.
 
 **One thing that changed.** Your M1 is ARM64 and the server is x86-64 (D-78), so local and production no longer share an architecture. InsightFace 2.0 installs as pure Python and its dependencies ship wheels for both, which keeps that gap small. If a wheel behaves differently on the server, debug it there, not on your Mac. The M1 is still the fastest machine the team has measured for face processing, which is one reason the worker is yours.
 
@@ -340,7 +340,7 @@ Native Windows is the default since D-162, and WSL2 is optional. Every step belo
 
 1. **PowerShell 7, Git for Windows and the GitHub CLI**: `winget install Microsoft.PowerShell Git.Git GitHub.cli`. Root `AGENTS.md`'s commands chain steps with `&&`, which PowerShell 7 runs and Windows PowerShell 5.1 refuses. Git for Windows also installs Git Bash, which runs the pre-commit hook and which Claude Code needs on Windows. Run `git config --global core.autocrlf false`, because `.gitattributes` already checks files out with LF and `pnpm check:machine` fails on `true`. Then `gh auth login` and `gh auth refresh -s read:org`, so `/slice` can read the slice's issue and the code owners team.
 2. **Clone into a short path outside OneDrive**, such as `C:\dev\MomentLens`. OneDrive locks files in `node_modules` and `worker\.venv` while it uploads them, which breaks `pnpm install`, and the native Android build fails when a path under the clone passes Windows' 260-character limit.
-3. **Node and pnpm**: `winget install Schniz.fnm`, add `fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression` to the PowerShell profile (`$PROFILE`), open a new window, then from the clone run `fnm install`, `fnm use`, `corepack enable` and `pnpm install`.
+3. **pnpm, which brings Node**: `Invoke-WebRequest https://get.pnpm.io/install.ps1 -UseBasicParsing | Invoke-Expression`, open a new window, then run `pnpm install` from the clone. pnpm switches itself to the version in `package.json`'s `packageManager` and downloads the Node in `devEngines.runtime`, which every `pnpm` script runs (D-199). Install no Node yourself, and fnm is no longer needed. If Windows Defender blocks the pnpm program, pnpm's own docs recommend `npm install -g pnpm` from any Node instead.
 4. **Python and the worker's venv**: `winget install astral-sh.uv`, `uv python install 3.12`, then from `worker\` run `uv venv --python 3.12` and `uv pip install --no-deps -r requirements-dev.txt`. The venv keeps its programs in `worker\.venv\Scripts\`, where macOS and Linux use `.venv/bin/`. Run Ruff and pytest with `node scripts/verify.mjs worker`, which finds the venv on every platform, and the worker itself with `.venv\Scripts\python -m app.main` from `worker\`.
 5. **JDK 17 and the Android SDK, without Android Studio.** `winget install Microsoft.OpenJDK.17`, then set `JAVA_HOME` to the folder it installed. Download the "Command line tools only" zip from developer.android.com/studio and unzip it so `sdkmanager.bat` sits in `%LOCALAPPDATA%\Android\Sdk\cmdline-tools\latest\bin`. Set `ANDROID_HOME` to `%LOCALAPPDATA%\Android\Sdk` and add `%ANDROID_HOME%\platform-tools` and `%ANDROID_HOME%\cmdline-tools\latest\bin` to `PATH`. Then run `sdkmanager --licenses` and `sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"`. Those are the versions React Native 0.86 pins in `node_modules/react-native/gradle/libs.versions.toml` on 2026-10-30; after an upgrade, read the new ones from that file. Install no system image, because nobody here runs an emulator.
 6. **The phone**: turn on Developer options and USB debugging, connect it over USB and accept the prompt on the phone. `adb devices` then lists it. If it lists nothing, install the phone maker's USB driver; for a Pixel that is `sdkmanager "extras;google;usb_driver"`.
@@ -351,7 +351,7 @@ Native Windows is the default since D-162, and WSL2 is optional. Every step belo
 Skip these: Android Studio, an emulator, VS Code (any editor works, or none, when the agent edits), and the EAS CLI until someone needs a cloud build (`npm install -g eas-cli`, then `eas login`).
 
 - **CI runs on Ubuntu only.** A PR that changes `worker/` gets `node scripts/verify.mjs worker` run on B's or C's Windows machine before it merges, and its Tests section says who ran it and the result (D-162).
-- **WSL2 still works** for anyone who prefers it. Use Ubuntu 24.04, clone into `~/` rather than `/mnt/c`, where file watching and installs are slow (`pnpm check:machine` warns when it sees `/mnt/`), and install Node, pnpm, uv and Python inside WSL2, with fnm from `curl -fsSL https://fnm.vercel.app/install | bash` and uv from `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+- **WSL2 still works** for anyone who prefers it. Use Ubuntu 24.04, clone into `~/` rather than `/mnt/c`, where file watching and installs are slow (`pnpm check:machine` warns when it sees `/mnt/`), and install pnpm, uv and Python inside WSL2, with pnpm from `curl -fsSL https://get.pnpm.io/install.sh | sh -` and uv from `curl -LsSf https://astral.sh/uv/install.sh | sh`. pnpm brings Node, as on Windows.
 - **Android runs on a physical phone over USB**, in the development build. Builds are arm64-v8a only (`apps/mobile/AGENTS.md`), and the Android emulator on an x86 Windows machine runs x86_64 images, so it cannot install them. A phone is also what §10 recommends for the camera and GPS. Never Expo Go: since P0-9 the app needs native modules Expo Go does not ship, among them MMKV, the invite-link URL scheme and background upload. B and C run it on their own 64-bit Android phones, the arm64-v8a devices the build targets. **Open, to settle later:** whether the build is compiled on the Windows machine or by EAS in the cloud.
 - **The iOS Simulator does not exist on Windows.** Apple ships it only with Xcode. This is not workaround-able. Practically:
   - You can write and test 100% of the Android side locally, on a physical phone.
@@ -519,7 +519,7 @@ Leave out `--email` to skip TLS until DNS points at the server; the script print
 
 **Three choices in the script worth knowing.**
 - **The install is filtered to `api...`**, the API and the workspace packages it depends on, so the server never installs Expo or React Native. `apps/mobile` is built by EAS, not here. Add a workspace package the API depends on and the filter picks it up on its own.
-- **Node comes from the official release tarball** at the exact version in `.nvmrc`, checked against the published SHA-256 sums and installed under `/usr/local`. Never install it with fnm on the server. fnm puts binaries under the login user's home, which the service account cannot reach, and systemd fails with `status=203/EXEC`.
+- **Node comes from the official release tarball** at the exact version in `package.json`'s `devEngines.runtime`, checked against the published SHA-256 sums and installed under `/usr/local`. Never install it with fnm on the server. fnm puts binaries under the login user's home, which the service account cannot reach, and systemd fails with `status=203/EXEC`.
 - **The `momentlens` user's home is `/var/lib/momentlens`, and the checkout is `/srv/momentlens`.** Keeping them apart stops pnpm's store and pip's cache from landing inside the git working tree.
 
 #### 13.3.3 The two systemd units
@@ -572,7 +572,7 @@ A command an agent expects to take longer than 10 minutes on the developer's mac
 
 **Once per machine.**
 
-1. **Supabase.** Ask Ukasha for the dev database's `postgres` password over a private channel. Postgres listens on the server's loopback only, so a migration reaches it through an SSH tunnel over the alias in step 2 (D-163). If a checkout was linked to a hosted project with `supabase link`, run `pnpm exec supabase unlink` in it, because a linked checkout's `db push` goes to the hosted project and never reaches the server. `pnpm check:machine` warns while a checkout is linked.
+1. **Supabase.** Ask Ukasha for the dev database's `postgres` password over a private channel. Postgres listens on the server's loopback only, so a migration reaches it through an SSH tunnel over the alias in step 2 (D-163). If a checkout was linked to a hosted project with `supabase link`, run `pnpm exec supabase unlink` in it, because a linked checkout's `db push --remote` with no address goes to the hosted project and never reaches the server. `pnpm check:machine` warns while a checkout is linked.
 2. **SSH.** Make a key if you have none, `ssh-keygen -t ed25519`, and send Ukasha the public half, `cat ~/.ssh/id_ed25519.pub`. He adds it with `echo '<key>' | ssh momentlens 'cat >> ~/.ssh/authorized_keys'` and tells you the server's login user. Then add this to `~/.ssh/config`:
 
    ```text
@@ -601,11 +601,11 @@ ssh -N -L 15432:127.0.0.1:5432 momentlens
 Then, in the first terminal, with the password percent-encoded if it holds anything but letters and digits:
 
 ```bash
-pnpm exec supabase migration list --db-url "postgresql://postgres:<password>@127.0.0.1:15432/postgres?sslmode=disable"   # the Local and Remote columns show what is about to go up
-pnpm exec supabase db push --db-url "postgresql://postgres:<password>@127.0.0.1:15432/postgres?sslmode=disable"
+pnpm exec supabase migration list --remote="postgresql://postgres:<password>@127.0.0.1:15432/postgres?sslmode=disable"   # the Local and Remote columns show what is about to go up
+pnpm exec supabase db push --remote="postgresql://postgres:<password>@127.0.0.1:15432/postgres?sslmode=disable"
 ```
 
-`?sslmode=disable` is there because the server's Postgres offers no TLS, and the tunnel already encrypts the connection; without it the CLI refuses to connect. `db push` sends every migration in your checkout that the dev project lacks, so push from the slice's own branch. If `migration list` shows a Remote migration with no Local file, someone pushed from a branch you do not have; the CLI refuses to push until you have it, so `git fetch` and ask the team which branch it came from. The password sits in your shell history after this, so keep that history on your own machine. Nobody pushes to the stable database before Phase 7 (D-76).
+Supabase CLI 3 runs both commands against a local stack unless `--remote` names the database; its old `--db-url` flag still works until CLI 4 (D-199). The CLI also reads the root `.env`, and stops with "failed to parse environment file" when a line there is neither `KEY=value` nor a `#` comment. `?sslmode=disable` is there because the server's Postgres offers no TLS, and the tunnel already encrypts the connection; without it the CLI refuses to connect. `db push` sends every migration in your checkout that the dev project lacks, so push from the slice's own branch. If `migration list` shows a Remote migration with no Local file, someone pushed from a branch you do not have; the CLI refuses to push until you have it, so `git fetch` and ask the team which branch it came from. The password sits in your shell history after this, so keep that history on your own machine. Nobody pushes to the stable database before Phase 7 (D-76).
 
 **Deploying the dev server.** After a stack that touched `apps/api/`, `worker/` or `supabase/migrations/` merges, whoever merged it deploys `main`:
 
