@@ -128,8 +128,10 @@ export function CodeBoxes({ code, onChangeText, onSubmit, invalid }: CodeBoxesPr
         caretHidden
         selectionColor="transparent"
         // Android draws a transparent text color in the default color instead, so there the
-        // field hides by opacity. It still takes focus, typing and a paste.
-        className="absolute inset-0 text-transparent android:opacity-0"
+        // field hides by near-zero opacity (opacity: 0 hides it from UIAutomator/Maestro, while
+        // 0.01 keeps it invisible and discoverable by join-code.input).
+        style={Platform.OS === 'android' ? { opacity: 0.01 } : undefined}
+        className="absolute inset-0 text-transparent"
       />
     </View>
   );

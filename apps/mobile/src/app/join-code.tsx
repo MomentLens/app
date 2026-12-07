@@ -1,7 +1,7 @@
 import { SHORTCODE_LENGTH, type InviteLookup } from '@momentlens/shared-types';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { AuthScreen } from '@/features/auth/auth-screen';
@@ -60,9 +60,11 @@ export default function JoinCodeScreen() {
     setNotice(null);
     try {
       const answer = await queryClient.fetchQuery(inviteQuery(userId, lookup));
+      Keyboard.dismiss();
       follow(lookup, answer);
     } catch (error) {
       if (isDeadInvite(error) && 'token' in lookup) {
+        Keyboard.dismiss();
         router.replace('/join-error');
         return;
       }
