@@ -3,9 +3,7 @@
   "kind": "app-ios-sim",
   "commit": "54370c30ea8e5fdb1cab03c827d3cff12d59b70d",
   "dirty": true,
-  "dirty_files": [
-    "bench/app-ios-sim.mjs"
-  ],
+  "dirty_files": ["bench/app-ios-sim.mjs"],
   "started_at": "2026-12-07T15:27:12.414Z",
   "finished_at": "2026-12-07T15:28:18.987Z",
   "device": {
