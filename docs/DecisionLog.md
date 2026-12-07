@@ -2062,6 +2062,7 @@ Changed since. These lines override the entry below:
 **Cost.** Two sessions use Ukasha's usage limit at once, and he reviews two streams of PRs. The spec and the stack now change during the build, so every read-back checks that the sections its slice cites are current.
 **Reopen if.** The department moves a deadline by more than two weeks, or Phase 10 runs past the start of April.
 **Amended (see D-196).** The five transitions, the fixed load, the bench album and touch to destination at p90 are defined there. The iOS simulator never gates, and v1 is the commit on `main` that S-32's PR becomes.
+**Amended (see D-199).** S-34 upgrades the whole stack in one slice, not one slice per upgrade.
 
 ### D-189: Every manual check leaves a row, and iOS is checked on the simulator
 **Decision.** Amends D-61. Ukasha decided this on 2026-12-04.
@@ -2182,6 +2183,7 @@ Changed since. These lines override the entry below:
 **Rejected.** Steal time as the throttling signal, which never shows on this VM. Updating the Mac to macOS 27 before the baseline: Apple supports Xcode 26.6 on macOS 26 only, so it forces Xcode 27 and the iOS 27 SDK, which changes the app's native code before v1 and leaves S-34 no run from before its upgrade. Failing CI on microbenchmark times, which vary between GitHub's runners. Waiting for the Redmi before building.
 **Cost.** The Phase 7 gate waits for the Redmi. Each server run spends VM credits and dev uptime, and a restart takes the dev server down for a few minutes. An API slowdown shows in CI as a report, not a failed check. iOS has no gating number until S-34.
 **Reopen if.** A start after deallocation stops granting initial credits, or GitHub's runners prove steady enough to gate on microbenchmark times.
+**Amended (see D-199).** The Mac moved to macOS 27.2.1 and Xcode 27.2 on 2026-12-07. S-34 compares iOS with the v1 result, and `scripts/doctor.mjs` pins Xcode 27 from S-34 on.
 
 ### D-197: Who owns a slice for D-195, what CI's database runs, and what the hook asks before
 **Decision.** Amends D-195. Ukasha decided this on 2026-12-06, at S-32a's read-back.
@@ -2221,6 +2223,21 @@ Changed since. These lines override the entry below:
 **Rejected.** Dropping `/code-review` from every code owner's PR, which removes the second check from the surfaces D-68 names. A fixed wait of 2 to 3 minutes after the VM starts, which waits too long when it is up sooner. Keeping the VM up through a build in case a test needs it. Polling a long build from the session, where each check re-reads the whole conversation. Moving the teaching paragraph out of the slice altogether, which the viva still needs.
 **Cost.** A code owner's PR that names no human-read surface reaches `main` with CI and the negative tests as its only checks, and a PR description that leaves out a surface skips a review it needed. Each VM restart costs a yes and about 3 minutes. A handoff ends the session, and the next one starts by re-reading `HANDOFF.md` and the card. The chat no longer carries the full read-back, so a developer who wants it opens the file.
 **Reopen if.** A bug that `/code-review` would have caught reaches `main` through a code owner's PR that named no surface. Builds move off the developer's machine, or the VM gets an idle shutdown of its own.
+### D-199: S-34 upgrades the whole stack, and agents read each dependency's docs at its pinned version
+**Decision.** Amends D-188 and D-196. Ukasha decided this on 2026-12-07, at S-34's read-back.
+- S-34 upgrades every tool and library in the repo to the newest version that has been out for two weeks, where the new version builds faster, runs faster, lasts longer in support, or is one a later slice needs. A version with none of these stays. It ships as one PR with a commit each for docs, repo, mobile, api and worker (D-195).
+- The versions it moves to, as found on 2026-12-07: Expo SDK 58 with React Native 0.88 and every library SDK 58 pins, Node 26 LTS, pnpm 12, Python 3.14, postgres.js 4, OpenCV 5 and the newer minor and patch releases. OpenCV 5 stays only if `worker/bench/benchmark.py` shows no slowdown against 4.14.
+- pnpm 12 pins Node through `devEngines.runtime` in the root `package.json` and installs that Node on every machine, so no developer installs Node by hand and `.nvmrc` goes.
+- TypeScript 7, the native compiler, runs the typecheck under the package name `typescript-native`. ESLint, Jest and Expo keep TypeScript 6, because typescript-eslint accepts nothing above 6.0 on 2026-12-07. TypeScript 7 stays only if it typechecks faster.
+- The app moves to React Native's strict TypeScript API in this slice, rather than setting the `react-native-legacy-deep-imports` opt-out that React Native removes after 0.89.
+- Worker library upgrades land before S-26 calibrates, because the calibration records the OpenCV and onnxruntime versions it ran on (D-169).
+- The metric set's "before" run for Android and CI is current `main` on the Pixel 7 Pro. For iOS it is the v1 result, because the Mac moved to Xcode 27.2 on 2026-12-07 and an SDK 57 build on the iOS 27 SDK lacks the scene life cycle iOS 27 requires.
+- `docs/StackDocs.md` lists every direct dependency with its pinned version, the docs for that version, its migration guide and its `llms.txt` where one exists. `scripts/stackdocs.mjs` downloads those pages to `.stackdocs/`, which git ignores, so an agent that meets an error reads the docs for the version in use. `pnpm docs:check` fails when a dependency has no row or the row's major version differs from the pin.
+- NativeWind 5 with Tailwind 4, the self-hosted Supabase images with Postgres 18, and Expo SDK 59 wait: the first two had only release candidates or no measured gain on 2026-12-07, and the Postgres move is a data migration on the VM.
+**Why.** Ukasha asked for every dependency to move where a newer version helps, planned or not, before the program builds on the stack for six months. Doing it in one slice gives one before-and-after measurement, and doing it before S-26 keeps the calibration valid.
+**Rejected.** One slice per upgrade, as D-188 first said, which repeats the native rebuild on three machines for each one. TypeScript 7 for every tool, which breaks typed linting. Staying on Node 24, which still has support until 2028 but leaves pnpm's runtime pin unused.
+**Cost.** One large PR across five stages. B and C reinstall pnpm, and the VM runs `scripts/provision.sh` again. Two TypeScript compilers can disagree on a type. Every later upgrade updates its row in `docs/StackDocs.md`. S-26 waits for the worker stage.
+**Reopen if.** TypeScript 7 or OpenCV 5 measures slower, or an upgraded library breaks a flow the smoke run and the tests cannot reach.
 
 ## Open items that are not decisions yet
 
