@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 // Prepares a fresh event and runs the Maestro smoke flow (e2e/smoke.yaml) against the dev
 // server, checking the platform's e2e Guest in via the API (D-157, D-198) and deleting the event
-// afterwards. Any leftover E2E Smoke events from a killed run are cleaned up before starting.
+// afterwards. Leftover E2E Smoke events for the same platform are cleaned up before starting,
+// so Android and iOS runs can execute concurrently without interfering with each other.
 //
 //   SUPABASE_PUBLISHABLE_KEY=... node e2e/setup.mjs --platform android
 //   SUPABASE_PUBLISHABLE_KEY=... node e2e/setup.mjs --platform ios
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 
 import { createApi } from '../bench/lib/api.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOUR = 3600 * 1000;
@@ -24,18 +27,86 @@ const PRIVACY_POLICY_VERSION = 1;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function isSmokeEventName(name) {
-  return typeof name === 'string' && name.startsWith(SMOKE_PREFIX);
+function assertPlatform(platform) {
+  if (platform !== 'android' && platform !== 'ios') {
+    throw new Error(`--platform must be android or ios (got ${platform})`);
+  }
 }
 
-export function findLeftoverSmokeEvents(events) {
-  return (events ?? []).filter((e) => !e.deletedAt && isSmokeEventName(e.name));
+export function smokePrefixFor(platform) {
+  assertPlatform(platform);
+  return `${SMOKE_PREFIX}${platform} `;
+}
+
+export function isSmokeEventName(name, platform) {
+  if (typeof name !== 'string') return false;
+  if (!name.startsWith(SMOKE_PREFIX)) return false;
+  if (platform === undefined) return true;
+  // Names from before the per-platform prefix ("E2E Smoke 2026-...") belong to no live run of
+  // either platform, so either platform's cleanup deletes them.
+  return name.startsWith(smokePrefixFor(platform)) || /^\d/.test(name.slice(SMOKE_PREFIX.length));
+}
+
+export function findLeftoverSmokeEvents(events, platform) {
+  return (events ?? []).filter((e) => !e.deletedAt && isSmokeEventName(e.name, platform));
 }
 
 export function guestEmailFor(platform) {
-  if (platform === 'android') return 'e2e-guest-android@momentlens.me';
-  if (platform === 'ios') return 'e2e-guest-ios@momentlens.me';
-  throw new Error(`--platform must be android or ios (got ${platform})`);
+  assertPlatform(platform);
+  return platform === 'android' ? 'e2e-guest-android@momentlens.me' : 'e2e-guest-ios@momentlens.me';
+}
+
+export function parseAdbDevices(stdout) {
+  const serials = [];
+  for (const raw of String(stdout ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('List of devices') || line.startsWith('*')) continue;
+    const [serial, state] = line.split(/\s+/);
+    if (serial && state === 'device') serials.push(serial);
+  }
+  return serials;
+}
+
+export function parseBootedIosSimulators(jsonText) {
+  const parsed = JSON.parse(String(jsonText ?? '{}'));
+  const udids = [];
+  for (const runtimeDevices of Object.values(parsed.devices ?? {})) {
+    if (!Array.isArray(runtimeDevices)) continue;
+    for (const dev of runtimeDevices) {
+      if (dev?.state === 'Booted' && typeof dev.udid === 'string') {
+        udids.push(dev.udid);
+      }
+    }
+  }
+  return udids;
+}
+
+async function resolveDevice(platform, explicitDevice) {
+  if (explicitDevice) return explicitDevice;
+  if (platform === 'android') {
+    const { stdout } = await execFileAsync('adb', ['devices']);
+    const devices = parseAdbDevices(stdout);
+    if (devices.length === 0) {
+      throw new Error('No connected Android device found; connect one or pass --device <serial>.');
+    }
+    if (devices.length > 1) {
+      throw new Error(
+        `Multiple Android devices connected (${devices.join(', ')}); pass --device <serial>.`,
+      );
+    }
+    return devices[0];
+  }
+  const { stdout } = await execFileAsync('xcrun', ['simctl', 'list', 'devices', 'booted', '-j']);
+  const devices = parseBootedIosSimulators(stdout);
+  if (devices.length === 0) {
+    throw new Error('No booted iOS simulator found; boot one or pass --device <udid>.');
+  }
+  if (devices.length > 1) {
+    throw new Error(
+      `Multiple booted iOS simulators found (${devices.join(', ')}); pass --device <udid>.`,
+    );
+  }
+  return devices[0];
 }
 
 export function smokeEventPayload(name, now = Date.now()) {
@@ -73,28 +144,49 @@ export async function checkServerReady(baseUrl, fetchImpl = fetch) {
   }
 }
 
-function statePath(baseUrl) {
-  return join(HERE, '.state', `${new URL(baseUrl).host.replace(':', '_')}.json`);
+function hostKey(baseUrl) {
+  return new URL(baseUrl).host.replace(':', '_');
 }
 
-async function loadState(file) {
+function statePath(baseUrl) {
+  return join(HERE, '.state', `${hostKey(baseUrl)}.json`);
+}
+
+function platformStatePath(baseUrl, platform) {
+  return join(HERE, '.state', `${hostKey(baseUrl)}-${platform}.json`);
+}
+
+// Creates the shared password file exclusively ('wx') so concurrent runs agree on one password.
+async function loadOrCreateSharedState(file) {
   try {
     return JSON.parse(await readFile(file, 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return { password: randomBytes(18).toString('base64url') };
+  }
+  await mkdir(dirname(file), { recursive: true });
+  const initial = { password: randomBytes(18).toString('base64url') };
+  try {
+    await writeFile(file, `${JSON.stringify(initial, null, 2)}\n`, {
+      flag: 'wx',
+      mode: 0o600,
+    });
+    return initial;
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    return JSON.parse(await readFile(file, 'utf8'));
   }
 }
 
-async function saveState(file, state) {
+async function saveStateAtomic(file, state) {
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-  await rename(`${file}.tmp`, file);
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  await rename(tmp, file);
 }
 
-async function deleteSmokeEvents(api, token) {
+async function deleteSmokeEvents(api, token, platform) {
   const list = api.expect(await api.call('GET', '/events', { token }), [200], 'GET /events');
-  const leftovers = findLeftoverSmokeEvents(list.events);
+  const leftovers = findLeftoverSmokeEvents(list.events, platform);
   for (const ev of leftovers) {
     api.expect(
       await api.call('POST', `/events/${ev.id}/delete`, { token }),
@@ -159,8 +251,12 @@ async function main() {
   await checkServerReady(baseUrl);
   const api = createApi({ baseUrl, publishableKey });
 
-  const file = statePath(baseUrl);
-  const state = await loadState(file);
+  const device = args['cleanup-only']
+    ? args.device
+    : await resolveDevice(args.platform, args.device);
+
+  const sharedFile = statePath(baseUrl);
+  const state = await loadOrCreateSharedState(sharedFile);
   const guestEmail = guestEmailFor(args.platform);
 
   const admin = await api.account(ADMIN_EMAIL, state.password, 'E2E Admin');
@@ -178,17 +274,15 @@ async function main() {
     'Accept consent for e2e Guest',
   );
 
-  state.admin = { email: ADMIN_EMAIL, userId: admin.userId };
-  state.guests = {
-    ...(state.guests ?? {}),
-    [args.platform]: { email: guestEmail, userId: guest.userId },
-  };
-  await saveState(file, state);
+  await saveStateAtomic(platformStatePath(baseUrl, args.platform), {
+    admin: { email: ADMIN_EMAIL, userId: admin.userId },
+    guest: { email: guestEmail, userId: guest.userId },
+  });
 
-  await deleteSmokeEvents(api, admin.token);
+  await deleteSmokeEvents(api, admin.token, args.platform);
   if (args['cleanup-only']) return;
 
-  const eventName = `${SMOKE_PREFIX}${new Date().toISOString().slice(0, 19)}`;
+  const eventName = `${smokePrefixFor(args.platform)}${new Date().toISOString().slice(0, 19)}`;
   const created = api.expect(
     await api.call('POST', '/events', {
       token: admin.token,
@@ -262,7 +356,7 @@ async function main() {
 
     try {
       await runMaestro({
-        device: args.device,
+        device,
         env: {
           APP_ID,
           EMAIL: guestEmail,
