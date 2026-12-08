@@ -43,7 +43,7 @@ A slice is not done when the screen renders. It is done when all of these are tr
 **Ready to merge**, cleanup:
 
 - [ ] **Human read.** Read by a human before merging if the slice touches a human-read surface (D-68)
-- [ ] **Review.** Every PR in the stack approved by a code owner, or for a code owner's own slice, `/code-review` run on each, with a comment naming the reviewed head and base (Handbook §12, D-117, D-149)
+- [ ] **Review.** Every PR in the stack approved by a code owner, or for a code owner's own slice, `/code-review` run on each PR that touches a human-read surface, with a comment naming the reviewed head and base; `n/a` for a code owner's slice that touches none (Handbook §12, D-117, D-149, D-200)
 
 ## Ownership
 

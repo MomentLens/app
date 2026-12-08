@@ -53,6 +53,8 @@ Produce these seven, in this order:
 6. **What this touches that fails silently.** The numbered invariants in root `AGENTS.md` and the human-read surfaces, by number, and the negative test that covers each one.
 7. **What I need you to decide.** Every question above that only the team can answer, each with the option you recommend and what it costs.
 
+Write steps 1 to 7 to `.slices/<id>/readback.md`, not to chat. The reply follows SKILL.md's reply shape, in 250 words at most: Needs you holds the three questions from step 7 that change the build most, and Done gives a count for steps 4 to 6 (gaps, doc findings, invariants touched) with the file's link (D-200).
+
 Then **stop**. The user either says go or fixes the docs for this slice and the ones it depends on first. Record each answer in the ledger as it comes, word for word for a decision question.
 
 **When the user has answered**, write two sections of the issue body, one edit at a time as SKILL.md says, following the template there:
