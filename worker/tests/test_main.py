@@ -50,11 +50,27 @@ def test_sentry_starts_from_the_workers_dsn_with_nothing_automatic(inits):
         {
             "dsn": "https://worker@sentry.example/2",
             "environment": "local",
-            "send_default_pii": False,
+            "data_collection": {"user_info": False},
             "default_integrations": False,
             "auto_enabling_integrations": False,
         }
     ]
+
+
+def test_the_installed_sentry_sdk_accepts_every_option_the_worker_passes():
+    # The test above replaces sentry_sdk.init, so it cannot see an option the installed SDK
+    # dropped. sentry-sdk 3 removed send_default_pii, and init raised TypeError at startup.
+    settings = config.Settings(
+        **SETTINGS, worker_sentry_dsn="https://worker@sentry.example/2", sentry_environment="local"
+    )
+    try:
+        main.init_sentry(settings)
+        options = sentry_sdk.get_client().options
+        assert options["data_collection"]["user_info"] is False
+        assert options["default_integrations"] is False
+    finally:
+        sentry_sdk.get_client().close()
+        sentry_sdk.init()
 
 
 def test_a_setup_hook_that_raises_stops_the_start(monkeypatch, caplog):

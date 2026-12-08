@@ -14,7 +14,7 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 |---|---|---|---|---|
 | node | 26.13.1 | https://nodejs.org/docs/v26.13.1/api/ | - | - |
 | pnpm | 12.23.0 | https://pnpm.io/motivation | - | - |
-| python | 3.12 | https://docs.python.org/3.12/ | - | - |
+| python | 3.14 | https://docs.python.org/3.14/ | https://docs.python.org/3.14/whatsnew/3.14.html | - |
 
 ## Root
 
@@ -136,19 +136,19 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 
 | Dependency | Pin | Docs | Migration guide | llms.txt |
 |---|---|---|---|---|
-| fastapi | ==0.141.1 | https://fastapi.tiangolo.com/ | - | - |
-| uvicorn | ==0.53.0 | https://uvicorn.dev/ | - | - |
-| psycopg | ==3.3.6 | https://psycopg.org/psycopg3/docs/ | - | - |
-| psycopg-binary | ==3.3.6 | https://psycopg.org/psycopg3/docs/ | - | - |
-| boto3 | ==1.43.107 | https://docs.aws.amazon.com/boto3/latest/ | - | - |
-| opencv-python-headless | ==4.14.0.94 | https://github.com/opencv/opencv-python | - | - |
-| numpy | ==2.5.3 | https://numpy.org/doc/ | - | - |
-| pydantic | ==2.13.5 | https://docs.pydantic.dev | - | - |
-| sentry-sdk | ==2.71.0 | https://docs.sentry.io/platforms/python/ | - | - |
+| fastapi | ==0.165.0 | https://fastapi.tiangolo.com/ | - | - |
+| uvicorn | ==0.54.0 | https://uvicorn.dev/ | - | - |
+| psycopg | ==3.3.9 | https://psycopg.org/psycopg3/docs/ | - | - |
+| psycopg-binary | ==3.3.9 | https://psycopg.org/psycopg3/docs/ | - | - |
+| boto3 | ==1.44.12 | https://docs.aws.amazon.com/boto3/latest/ | - | - |
+| opencv-python-headless | ==5.1.0.95 | https://github.com/opencv/opencv-python | https://github.com/opencv/opencv/wiki/OpenCV-5 | - |
+| numpy | ==2.5.5 | https://numpy.org/doc/ | - | - |
+| pydantic | ==2.14.4 | https://docs.pydantic.dev | - | https://docs.pydantic.dev/llms.txt |
+| sentry-sdk | ==3.0.1 | https://docs.sentry.io/platforms/python/ | https://docs.sentry.io/platforms/python/migration/2.x-to-3.x/ | - |
 | insightface | ==2.1 | https://github.com/deepinsight/insightface | - | - |
 | onnxruntime | ==1.32.0 | https://onnxruntime.ai | - | - |
-| ruff | ==0.16.10 | https://docs.astral.sh/ruff/ | - | - |
-| pytest | ==9.1.1 | https://docs.pytest.org/en/latest/ | - | - |
+| ruff | ==0.17.6 | https://docs.astral.sh/ruff/ | - | https://docs.astral.sh/ruff/llms.txt |
+| pytest | ==9.2.0 | https://docs.pytest.org/en/latest/ | - | - |
 | iniconfig | ==2.3.1 | https://github.com/pytest-dev/iniconfig | - | - |
 | pluggy | ==1.7.0 | https://pluggy.readthedocs.io/ | - | - |
 | pygments | ==2.21.0 | https://pygments.org/docs | - | - |

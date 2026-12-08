@@ -83,7 +83,8 @@ def init_sentry(settings: config.Settings) -> None:
     sentry_sdk.init(
         dsn=settings.worker_sentry_dsn,
         environment=settings.sentry_environment,
-        send_default_pii=False,
+        # sentry-sdk 3 replaced send_default_pii with data_collection.
+        data_collection={"user_info": False},
         # No automatic capture of logs, uncaught errors or threads. app/loop.py reports each
         # archive itself.
         default_integrations=False,
