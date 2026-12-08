@@ -285,6 +285,9 @@ async function knownMedia(api, state) {
 // being saved finds the button disabled and does nothing, so each shot is taken within 250 ms of
 // the camera being ready for it.
 async function shoot(log, at, known, shots) {
+  // A second on Home first, as the timed rounds wait between steps. On SDK 58 the screen-home mark
+  // can arrive before the native tab bar takes taps, and a tap that early is dropped (S-34).
+  await sleep(1000);
   await go(log, at.myMedia, 'my-media');
   await go(log, await locate(OPEN_CAMERA, 'The camera button on My Media'), 'capture');
   const shutter = center(
