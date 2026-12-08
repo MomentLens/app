@@ -1,29 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
 import { createElement, type ReactElement } from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
-import type { CameraViewProps } from 'expo-camera';
-import type { ViewfinderProps } from '@/features/capture/viewfinder';
 import { ViewfinderScreen } from '@/features/capture/viewfinder-screen';
 import { discardCameraPhoto } from '@/features/capture/runtime';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
-interface TestTree {
-  root: {
-    findByType(type: 'Viewfinder'): { props: ViewfinderProps };
-    findByType(type: 'Camera'): { props: CameraViewProps };
-    findAll(match: (node: { props: Record<string, unknown> }) => boolean): {
-      props: Record<string, unknown>;
-    }[];
-  };
-  unmount(): void;
-}
-const renderer = jest.requireActual<{
-  act(action: () => Promise<void>): Promise<void>;
-  create(
-    element: ReactElement,
-    options: { createNodeMock(element: { type: unknown }): unknown },
-  ): TestTree;
-}>(createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'));
 const mockTake = jest.fn(async () => ({ uri: 'file:///photo.jpg', width: 4000, height: 3000 }));
 const mockSizes = jest.fn(async () => ['4000x3000']);
 const mockPermission = jest.fn(async () => true);
@@ -33,10 +14,22 @@ const mockSchedule = {
   subEvents: [{ id: 'sub', startsAt: '2026-10-10T00:00:00Z', endsAt: '2026-10-11T00:00:00Z' }],
 };
 
-jest.mock('expo-camera', () => ({
-  CameraView: 'Camera',
-  useCameraPermissions: () => [{ granted: true }, jest.fn()],
-}));
+const mockMounts = { count: 0 };
+// The camera renders as a host 'Camera' element, and its ref gets the two native methods the
+// screen calls, once per mount, as the native view would.
+jest.mock('expo-camera', () => {
+  const react = jest.requireActual<typeof import('react')>('react');
+  return {
+    CameraView: ({ ref, ...props }: { ref?: import('react').Ref<unknown> }) => {
+      react.useImperativeHandle(ref, () => {
+        mockMounts.count++;
+        return { getAvailablePictureSizesAsync: mockSizes, takePictureAsync: mockTake };
+      }, []);
+      return react.createElement('Camera', props);
+    },
+    useCameraPermissions: () => [{ granted: true }, jest.fn()],
+  };
+});
 jest.mock('expo-device', () => ({ isDevice: true }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ dismissTo: mockDismiss }),
@@ -117,9 +110,8 @@ jest.mock('@/features/capture/runtime', () => ({
     }),
 }));
 
-let tree: ReturnType<typeof renderer.create>;
+let tree: TestTree;
 let changeState: (state: AppStateStatus) => void;
-let mounts: number;
 const viewfinder = () => tree.root.findByType('Viewfinder');
 const camera = () => tree.root.findByType('Camera');
 const problem = () =>
@@ -132,13 +124,7 @@ async function flush(action: () => void = () => {}) {
 }
 async function open() {
   await flush(() => {
-    tree = renderer.create(createElement(ViewfinderScreen, { eventId: 'event' }), {
-      createNodeMock: (element: { type: unknown }) => {
-        if (element.type !== 'Camera') return null;
-        mounts++;
-        return { getAvailablePictureSizesAsync: mockSizes, takePictureAsync: mockTake };
-      },
-    });
+    tree = renderer.create(createElement(ViewfinderScreen, { eventId: 'event' }));
   });
   await flush(() => camera().props.onCameraReady!());
   await flush(() => camera().props.onCameraReady!());
@@ -150,7 +136,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Platform.OS = 'android';
   AppState.currentState = 'active';
-  mounts = 0;
+  mockMounts.count = 0;
   mockTake.mockClear();
   mockSizes.mockClear();
   jest.mocked(discardCameraPhoto).mockClear();
@@ -169,14 +155,14 @@ afterEach(async () => {
 describe('native viewfinder lifecycle', () => {
   it('keeps one native view while choosing the output and switching lenses', async () => {
     await open();
-    expect(mounts).toBe(1);
+    expect(mockMounts.count).toBe(1);
     mockSizes.mockResolvedValueOnce(['3000x2000']);
     await flush(() => viewfinder().props.onFlip());
     expect(viewfinder().props.ready).toBe(false);
     expect(camera().props.facing).toBe('front');
     await flush(() => camera().props.onCameraReady!());
     await flush(() => camera().props.onCameraReady!());
-    expect(mounts).toBe(1);
+    expect(mockMounts.count).toBe(1);
     expect(camera().props.pictureSize).toBe('3000x2000');
     expect(mockSizes).toHaveBeenCalledTimes(2);
     expect(viewfinder().props.ready).toBe(true);

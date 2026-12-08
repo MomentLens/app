@@ -55,7 +55,12 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
 
   // Any way off this screen that is not a join, back button, swipe or Not now, is the dismissal
   // that drops the invite (D-115). Killing the app is not, so the invite is still here next launch.
-  useEffect(() => navigation.addListener('beforeRemove', () => clearPendingInvite()), [navigation]);
+  // expo-router 58 emits `removed` after the route goes and no longer has `beforeRemove`. Effect
+  // cleanup runs before `removed`, so the unsubscribe waits a microtask or the event never arrives.
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('removed', () => clearPendingInvite());
+    return () => queueMicrotask(unsubscribe);
+  }, [navigation]);
 
   // Logging in may show that this account is already in the event, waiting on it, or blocked.
   const settled = preview.data ? joinDestination(preview.data.membership) !== 'confirm' : false;

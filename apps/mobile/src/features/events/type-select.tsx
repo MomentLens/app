@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 
 import { AnchoredMenu, type MenuAnchor } from '@/components/ui/anchored-menu';
 import { GLYPH } from '@/components/ui/glyph';
@@ -10,7 +10,7 @@ import { useTokenColor } from '@/hooks/use-token-color';
 // Step 1's Event Type on Android (D-110): Material 3's exposed dropdown, an outlined field that
 // opens a menu of the three types under it (D-124).
 export function TypeSelect({ testID, value, onChange, error }: TypeSelectProps) {
-  const box = useRef<View>(null);
+  const box = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const ripple = useTokenColor('textPrimary', 0.12);
   const open = anchor !== null;

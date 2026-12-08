@@ -15,7 +15,9 @@ const WANT = {
   node: pkg.devEngines.runtime.version,
   pnpm: pkg.packageManager.split('@')[1],
   python: read('worker/.python-version'),
-  java: '17',
+  // The only JDK on every machine. patches/@react-native__gradle-plugin@0.88.1.patch stops RN's
+  // Gradle plugin asking for a JDK 17 toolchain, which Gradle would otherwise download.
+  java: '25',
   xcode: { min: [27, 0], belowMajor: 28 },
 };
 
@@ -70,7 +72,7 @@ report(
   'java',
   javaGot?.[0],
   `${WANT.java}.x`,
-  'Install JDK 17 and point JAVA_HOME at it',
+  `Install JDK ${WANT.java} and point JAVA_HOME at it`,
 );
 
 const sdk = process.env.ANDROID_HOME;

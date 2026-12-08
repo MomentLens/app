@@ -1,7 +1,7 @@
 import type { SubEvent, SubEventStatus } from '@momentlens/shared-types';
 import { Link, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View, type ViewInstance } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 import { AnchoredMenu, type MenuAnchor, type MenuItem } from '@/components/ui/anchored-menu';
@@ -189,7 +189,7 @@ function AndroidRow({
   menu: readonly MenuItem[];
   body: React.ReactNode;
 }) {
-  const box = useRef<View>(null);
+  const box = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   return (
     <View ref={box} collapsable={false}>

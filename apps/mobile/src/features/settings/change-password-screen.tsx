@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Alert, Platform, type TextInput, View } from 'react-native';
+import { Alert, Platform, View, type TextInputInstance } from 'react-native';
 
 import { FieldGroup } from '@/components/ui/field-group';
 import { FormMessage } from '@/components/ui/form-message';
@@ -26,8 +26,8 @@ export function ChangePasswordScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const nextField = useRef<TextInput>(null);
-  const confirmField = useRef<TextInput>(null);
+  const nextField = useRef<TextInputInstance>(null);
+  const confirmField = useRef<TextInputInstance>(null);
 
   const validation = validatePasswordChange(currentPassword, newPassword, confirmPassword);
   const canSubmit =

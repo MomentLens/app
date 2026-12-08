@@ -20,7 +20,7 @@ const items = (count: number) =>
 function fake(rows: QueueItem[]) {
   const update = jest.fn(async () => true);
   const remove = jest.fn(async () => true);
-  const listForEvent = jest.fn(async () => rows);
+  const listForEvent = jest.fn(async (_accountId: string, _eventId: string) => rows);
   const reconcileMedia = jest.fn<QueueStore['reconcileMedia']>(async () => undefined);
   const finishMove = jest.fn(async () => true);
   return {

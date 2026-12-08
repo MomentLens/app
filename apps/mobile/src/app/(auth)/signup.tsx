@@ -1,7 +1,7 @@
 import { FullName } from '@momentlens/shared-types';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text, type TextInputInstance } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/form-message';
@@ -28,8 +28,8 @@ import { supabase } from '@/lib/supabase';
 // before the account exists (spec §2.3.1).
 export default function SignupScreen() {
   const router = useRouter();
-  const emailRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

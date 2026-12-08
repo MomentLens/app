@@ -1,29 +1,14 @@
 import { expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
-import { createElement, type ReactElement } from 'react';
+import { createElement } from 'react';
 
 import { PhotoTile } from '@/features/album/photo-tile';
+import { renderer, type TestNode, type TestTree } from '../../../test-support/renderer';
 
 jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('@/components/ui/glyph', () => ({ GLYPH: { check: {} }, Glyph: () => null }));
 
-interface Instance {
-  props: Record<string, unknown>;
-}
-interface Renderer {
-  act(action: () => Promise<void> | void): Promise<void>;
-  create(element: ReactElement): {
-    root: { findAll(test: (node: Instance) => boolean): Instance[] };
-    update(element: ReactElement): void;
-    unmount(): void;
-  };
-}
-const renderer = jest.requireActual<Renderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
-
 // NativeWind wraps Pressable for className, so the tile's press target is found by its own prop.
-function pressable(tree: { root: { findAll(test: (node: Instance) => boolean): Instance[] } }) {
+function pressable(tree: { root: { findAll(test: (node: TestNode) => boolean): TestNode[] } }) {
   const [node] = tree.root.findAll((candidate) => candidate.props.delayLongPress !== undefined);
   if (!node) throw new Error('no pressable');
   return node.props;
@@ -50,7 +35,7 @@ it('keeps a long-press handler while selecting, and a held press there toggles t
       selected: selecting,
     });
 
-  let tree!: ReturnType<Renderer['create']>;
+  let tree!: TestTree;
   await renderer.act(() => {
     tree = renderer.create(tile(false));
   });

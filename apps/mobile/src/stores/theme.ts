@@ -20,7 +20,7 @@ interface ThemeState {
 }
 
 // The device's Appearance preference (spec §4.19, D-140). Stored in MMKV `device-preferences` and
-// applied through NativeWind's `colorScheme.set` (which drives Appearance.setColorScheme on RN 0.86
+// applied through NativeWind's `colorScheme.set` (which drives Appearance.setColorScheme on RN 0.88
 // so both Tailwind tokens and native platform chrome follow).
 export const useThemeStore = create<ThemeState>()((set) => ({
   theme: parseThemePreference(preferences.getString(THEME_KEY)),

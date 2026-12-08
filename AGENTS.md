@@ -95,7 +95,7 @@ Not a comprehension exercise. These four fail silently when they are wrong, so a
 
 Pinned between planned upgrades. An upgrade is its own slice in `docs/WorkSlices.md` (D-188). Never upgrade to fix a problem; fix the problem. **Never add a dependency without naming it in the plan and getting a yes**, native or not, in any package: a native one costs every machine a rebuild, and any one is a version three people now share.
 
-- **Mobile**: Expo SDK 57, RN 0.86, TypeScript, Expo Router, Zustand, TanStack Query, NativeWind v4, FlashList v2, Reanimated v4, `expo-sqlite`
+- **Mobile**: Expo SDK 58, RN 0.88, TypeScript, Expo Router, Zustand, TanStack Query, NativeWind v4, FlashList v2, Reanimated v4, `expo-sqlite`
 - **API**: Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
 - **Worker**: Python 3.12, FastAPI (`/health` only; it is a pgmq consumer, not a web server), InsightFace via ONNX Runtime, OpenCV
 - **Services**: Supabase (Postgres, Auth, Realtime, pgmq), Cloudflare R2

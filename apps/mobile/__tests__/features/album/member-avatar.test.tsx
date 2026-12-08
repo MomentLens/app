@@ -1,24 +1,9 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
-import { createElement, type ReactElement } from 'react';
+import { createElement } from 'react';
 
 import { MemberAvatar } from '@/features/album/member-avatar';
 import { AttendeeInitials } from '@/features/manage/attendee-sheet';
-
-interface TestTree {
-  root: {
-    findAllByType(type: string): { props: Record<string, unknown> }[];
-    findAll(match: (node: { props: Record<string, unknown> }) => boolean): {
-      props: Record<string, unknown>;
-    }[];
-  };
-  unmount(): void;
-}
-
-const renderer = jest.requireActual<{
-  act(action: () => void): void;
-  create(element: ReactElement): TestTree;
-}>(createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'));
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 jest.mock('expo-router', () => ({ useRouter: () => ({}) }));

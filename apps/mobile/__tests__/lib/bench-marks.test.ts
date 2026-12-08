@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
 import type * as ReactModule from 'react';
 
 import type * as BenchMarksModule from '@/lib/bench-marks';
@@ -15,10 +14,6 @@ let log: jest.SpiedFunction<typeof console.log>;
 let mockFocused = true;
 
 jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
-
-const RENDERER = createRequire(require.resolve('jest-expo/package.json')).resolve(
-  'react-test-renderer',
-);
 
 interface Renderer {
   act(action: () => void): void;
@@ -41,7 +36,7 @@ function loadWithRenderer(): Loaded {
     loaded = {
       bench: jest.requireActual<BenchScreenMarkFile>('@/lib/bench-screen-mark'),
       react: jest.requireActual<typeof ReactModule>('react'),
-      renderer: jest.requireActual<Renderer>(RENDERER),
+      renderer: jest.requireActual<{ renderer: Renderer }>('../../test-support/renderer').renderer,
     };
   });
   return loaded!;

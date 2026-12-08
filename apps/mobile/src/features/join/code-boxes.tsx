@@ -5,8 +5,8 @@ import {
   Text,
   TextInput,
   View,
-  type NativeSyntheticEvent,
-  type TextInputSelectionChangeEventData,
+  type TextInputSelectionChangeEvent,
+  type TextInputInstance,
 } from 'react-native';
 import Animated, { useReducedMotion, type CSSAnimationKeyframes } from 'react-native-reanimated';
 
@@ -60,7 +60,7 @@ function Caret() {
 // held with the selection prop, which fast typing can outrun: a stale selection from JavaScript
 // moves the native caret back mid-burst and scrambles the order of what was typed.
 export function CodeBoxes({ code, onChangeText, onSubmit, invalid }: CodeBoxesProps) {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [focused, setFocused] = useState(false);
   const active = focused ? Math.min(code.length, SHORTCODE_LENGTH - 1) : -1;
 
@@ -72,7 +72,7 @@ export function CodeBoxes({ code, onChangeText, onSubmit, invalid }: CodeBoxesPr
     onChangeText(added !== null && added.length >= SHORTCODE_LENGTH ? added : text);
   }
 
-  function keepCaretAtEnd(event: NativeSyntheticEvent<TextInputSelectionChangeEventData>) {
+  function keepCaretAtEnd(event: TextInputSelectionChangeEvent) {
     const { start, end } = event.nativeEvent.selection;
     if (start < code.length || end < code.length) {
       inputRef.current?.setSelection(code.length, code.length);

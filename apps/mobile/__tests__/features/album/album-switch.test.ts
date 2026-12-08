@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient } from '@tanstack/react-query';
-import { createRequire } from 'node:module';
-import { createElement, useEffect, type ReactElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { Alert } from 'react-native';
 
 import { useAlbumSwitch } from '@/features/album/use-album-switch';
 import { ApiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 const mockClient = new QueryClient({
   defaultOptions: { queries: { retry: false, gcTime: Infinity } },
@@ -44,15 +44,8 @@ jest.mock('@/features/event-shell/use-event', () => ({
   retryUnlessRefused: () => false,
   useEvent: (id: string) => ({ data: mockClient.getQueryData(['event', id]) }),
 }));
-interface Renderer {
-  create(element: ReactElement): { unmount(): void };
-  act(run: () => void | Promise<void>): Promise<void>;
-}
-const renderer = jest.requireActual<Renderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
 let album: ReturnType<typeof useAlbumSwitch>;
-let tree: ReturnType<Renderer['create']>;
+let tree: TestTree;
 function Probe() {
   const value = useAlbumSwitch('event');
   useEffect(() => {

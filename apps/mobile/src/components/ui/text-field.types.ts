@@ -1,5 +1,5 @@
 import type { Ref } from 'react';
-import type { TextInput, TextInputProps } from 'react-native';
+import type { TextInputInstance, TextInputProps } from 'react-native';
 
 export type TextFieldProps = Omit<
   TextInputProps,
@@ -18,5 +18,5 @@ export type TextFieldProps = Omit<
   helper?: string | null;
   // What the field sits on, so Android's floating label cuts the outline in the right color.
   on?: 'background' | 'surface';
-  ref?: Ref<TextInput>;
+  ref?: Ref<TextInputInstance>;
 };

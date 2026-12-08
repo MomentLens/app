@@ -57,7 +57,7 @@ const get = jest.mocked(listPendingRequests);
 const approve = jest.mocked(approveRequests);
 const reject = jest.mocked(rejectRequests);
 const block = jest.mocked(blockRequest);
-const confirm = jest.fn<() => Promise<boolean>>();
+const confirm = jest.fn<Parameters<typeof saveJoinRequestAction>[3]>();
 const key = joinRequestsQueryKey(EVENT);
 const page = (
   requests: PendingRequest[] = [TARGET],

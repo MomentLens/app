@@ -1,4 +1,4 @@
-import { useNavigation, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
@@ -89,7 +89,6 @@ function askArchive(eventName: string): Promise<boolean> {
 // the Schedule (D-88).
 export function SettingsScreen({ eventId }: { eventId: string }) {
   const router = useRouter();
-  const navigation = useNavigation();
   const event = useEvent(eventId).data?.event;
   const query = useEventSettings(eventId);
   const settings = query.data;
@@ -104,6 +103,8 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
   const savingNow = useRef(false);
   const actingNow = useRef(false);
   const [closing, setClosing] = useState<'back' | 'home' | null>(null);
+  // Set by Discard, so the blocked way out can go ahead.
+  const [discarded, setDiscarded] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -117,17 +118,29 @@ export function SettingsScreen({ eventId }: { eventId: string }) {
   // leaves while a write is running, so the write's own way back never pops the hub instead. Once
   // Save finishes the screen closes itself; once Delete finishes it opens Home in the deleted
   // state.
-  usePreventRemove(closing === null && (busy || dirty || preparingCover), ({ data }) => {
-    if (busy) return;
-    Alert.alert(
-      byPlatform('Discard Changes?', 'Discard changes?'),
-      'What you changed here has not been saved.',
-      [
-        { text: byPlatform('Keep Editing', 'Keep editing'), style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(data.action) },
-      ],
-    );
-  });
+  // expo-router 58 refuses an action dispatched while prevention is on: Discard turns it off and
+  // repeats the blocked action.
+  usePreventRemove(
+    !discarded && closing === null && (busy || dirty || preparingCover),
+    ({ repeat }) => {
+      if (busy) return;
+      Alert.alert(
+        byPlatform('Discard Changes?', 'Discard changes?'),
+        'What you changed here has not been saved.',
+        [
+          { text: byPlatform('Keep Editing', 'Keep editing'), style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              setDiscarded(true);
+              repeat();
+            },
+          },
+        ],
+      );
+    },
+  );
   useEffect(() => {
     if (closing === 'back') router.back();
     else if (closing === 'home') router.replace(tabHref(eventId, 'home'));

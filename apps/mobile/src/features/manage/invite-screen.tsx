@@ -10,6 +10,7 @@ import {
   ScrollView,
   Text,
   View,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -61,7 +62,7 @@ interface InviteCardProps {
 
 // Layout follows the supplied Invite frames. Sizes and colours use the app's platform tokens.
 function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCardProps) {
-  const more = useRef<View>(null);
+  const more = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const label = byPlatform(
     `${inviteRoleName(invite.role)} Link`,

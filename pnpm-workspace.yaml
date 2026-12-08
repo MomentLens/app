@@ -16,4 +16,5 @@ engineStrict: true
 # all three machines (D-162).
 shellEmulator: true
 patchedDependencies:
-  expo-file-system@57.0.7: patches/expo-file-system@57.0.7.patch
+  '@react-native/gradle-plugin@0.88.1': patches/@react-native__gradle-plugin@0.88.1.patch
+  expo-file-system@58.0.14: patches/expo-file-system@58.0.14.patch

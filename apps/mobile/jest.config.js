@@ -1,6 +1,6 @@
 // Jest for apps/mobile, on Expo's preset (https://docs.expo.dev/develop/unit-testing/).
 //
-// jest-expo 57 is built on Jest 29, so this package pins Jest 29 even though apps/api runs 30.
+// jest-expo 58 runs on Jest 30, as apps/api does.
 // Tests import describe, expect and jest from @jest/globals, the way apps/api does, rather than
 // relying on global types.
 

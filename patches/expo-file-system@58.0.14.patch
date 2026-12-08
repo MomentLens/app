@@ -1,8 +1,8 @@
 diff --git a/android/src/main/java/expo/modules/filesystem/FileSystemUploadTask.kt b/android/src/main/java/expo/modules/filesystem/FileSystemUploadTask.kt
-index 90e9a68228ad2fa4327134374b772055b05c9ffa..41c69f2d724986f88f8858e6e0ef43e9a54d11c8 100644
+index 9225f49904389ad602d8f4aea421f66ea96bf298..c6322df92aaed53a69ffe59220bd86a6c7168853 100644
 --- a/android/src/main/java/expo/modules/filesystem/FileSystemUploadTask.kt
 +++ b/android/src/main/java/expo/modules/filesystem/FileSystemUploadTask.kt
-@@ -69,7 +69,9 @@ class UploadTaskResult : Record {
+@@ -70,7 +70,9 @@ class UploadTaskResult : Record {
   */
  class FileSystemUploadTask : SharedObject() {
    companion object {

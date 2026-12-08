@@ -3,26 +3,19 @@ import { StyleSheet, colorScheme, vars } from 'nativewind';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { createElement, Suspense, useEffect, type ReactElement } from 'react';
+import { createElement, Suspense, useEffect } from 'react';
 import { View } from 'react-native';
 import 'react-native-css-interop/dist/runtime/components';
 import { cssVariableObservable } from 'react-native-css-interop/dist/runtime/native/appearance-observables';
 import { VariableContext } from 'react-native-css-interop/dist/runtime/native/styles';
 
 import { useTokenColor } from '@/hooks/use-token-color';
+import { renderer, type TestTree } from '../../test-support/renderer';
 
 // Metro sets this before loading the NativeWind preset. Jest does not run Metro.
 const nativewindOs = process.env.NATIVEWIND_OS;
 process.env.NATIVEWIND_OS = 'android';
 
-interface Tree {
-  update(element: ReactElement): void;
-  unmount(): void;
-}
-const renderer = jest.requireActual<{
-  act(action: () => Promise<void>): Promise<void>;
-  create(element: ReactElement): Tree;
-}>(createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'));
 const { cssToReactNativeRuntime } = jest.requireActual<
   typeof import('react-native-css-interop/css-to-rn')
 >('react-native-css-interop/css-to-rn');
@@ -36,7 +29,7 @@ const config = jest.requireActual('../../tailwind.config');
 const { cssToReactNativeRuntimeOptions } = jest.requireActual<
   typeof import('nativewind/dist/metro/common')
 >('nativewind/dist/metro/common');
-let tree: Tree | undefined;
+let tree: TestTree | undefined;
 
 async function compileStyles(platform = 'android') {
   process.env.NATIVEWIND_OS = platform;

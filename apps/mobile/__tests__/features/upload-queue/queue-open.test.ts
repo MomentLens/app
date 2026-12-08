@@ -30,7 +30,7 @@ function adapt(): QueueDatabase {
 
 const mockExclude = jest.fn<() => Promise<void>>();
 const mockOpenDatabase = jest.fn(async (_name: string) => adapt());
-const mockPreflight = jest.fn(async () => ({
+const mockPreflight = jest.fn(async (..._args: unknown[]) => ({
   mediaId: MEDIA,
   photoUploadUrl: 'https://r2.example.test/photo?sig=1',
   thumbnailUploadUrl: 'https://r2.example.test/thumb?sig=1',

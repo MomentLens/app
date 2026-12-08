@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 // Timing marks for the benchmark build (S-32, D-196). The harness in bench/ reads them from the log:
-// logcat's ReactNativeJS tag on Android, the simulator's log on iOS. React Native 0.86 writes
+// logcat's ReactNativeJS tag on Android, the simulator's log on iOS. React Native 0.88 writes
 // console.log to both in a release build. Each mark is one line:
 //
 //   MLBENCH {"mark":"tile-shown","t":1765000000000,"id":"<media id>"}

@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, jest } from '@jest/globals';
 import type { ResolveInviteResponse } from '@momentlens/shared-types';
-import { createRequire } from 'node:module';
-import { createElement, useEffect, type ReactElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { useFollowInvite } from '@/features/join/follow-invite';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 let mockGate = 'required';
 const mockSave = jest.fn();
@@ -20,13 +20,6 @@ jest.mock('@/lib/query-client', () => ({ queryClient: { invalidateQueries: jest.
 jest.mock('@/stores/auth', () => ({
   useAuthStore: { getState: () => ({ status: 'signedIn', userId: 'A' }) },
 }));
-interface Renderer {
-  create(element: ReactElement): { unmount(): void };
-  act(run: () => Promise<void>): Promise<void>;
-}
-const renderer = jest.requireActual<Renderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
 let follow: ReturnType<typeof useFollowInvite>;
 function Probe() {
   const value = useFollowInvite();
@@ -45,7 +38,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 async function openInvite() {
-  let tree!: ReturnType<Renderer['create']>;
+  let tree!: TestTree;
   await renderer.act(async () => {
     tree = renderer.create(createElement(Probe));
   });

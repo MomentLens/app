@@ -16,6 +16,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -77,7 +78,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
     checkIn: selectedSubEvent ? checkIn : undefined,
   };
   const query = useAttendees(eventId, filters, schedule.data !== undefined);
-  const selector = useRef<View>(null);
+  const selector = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const subEvents = schedule.data?.subEvents ?? [];
 
