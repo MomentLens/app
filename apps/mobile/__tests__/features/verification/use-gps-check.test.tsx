@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { GetEventResponse, GpsReading, SubEvent } from '@momentlens/shared-types';
-import { createRequire } from 'node:module';
-import { createElement, useEffect, type ReactElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { LocationObject } from 'expo-location';
 
 import { useGpsCheck, useLocationCheck } from '@/features/verification/use-gps-check';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 const EVENT = '00000000-0000-4000-8000-000000000001';
 const SUB = '00000000-0000-4000-8000-000000000003';
@@ -77,15 +77,7 @@ jest.mock('@/features/upload-queue/queue', () => ({
   release: (...args: unknown[]) => mockRelease(...args),
 }));
 
-interface Tree {
-  update(element: ReactElement): void;
-  unmount(): void;
-}
-const renderer = jest.requireActual<{
-  act(action: () => Promise<void>): Promise<void>;
-  create(element: ReactElement): Tree;
-}>(createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'));
-let tree: Tree | undefined;
+let tree: TestTree | undefined;
 let changeState: (state: AppStateStatus) => void;
 const fix = (lat = 32): LocationObject => ({
   coords: {

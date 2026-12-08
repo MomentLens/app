@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
-import { createElement, type ReactElement } from 'react';
+import { createElement } from 'react';
 import { VenueQrImage } from '@/features/venue-qr/venue-qr-screen';
 import { VenueQrSection } from '@/features/venue-qr/venue-qr-section';
 import {
@@ -10,6 +9,7 @@ import {
   ROTATION_MESSAGE,
 } from '@/features/venue-qr/venue-qr';
 import type { ManagedVenueQr } from '@momentlens/shared-types';
+import { renderer } from '../../../test-support/renderer';
 
 let mockProps: {
   value: string;
@@ -48,10 +48,6 @@ jest.mock('@/components/ui/bar-icon-button', () => ({}));
 jest.mock('@/components/ui/button', () => ({ Button: () => null }));
 jest.mock('@/components/ui/form-message', () => ({ FormMessage: () => null }));
 jest.mock('@/components/ui/glyph', () => ({}));
-const renderer = jest.requireActual<{
-  act(action: () => void): void;
-  create(element: ReactElement): { unmount(): void };
-}>(createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'));
 const mockQr: ManagedVenueQr = {
   venueId: '11111111-1111-4111-8111-111111111111',
   venueName: 'Hall',

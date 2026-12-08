@@ -8,6 +8,7 @@ import {
   Pressable,
   Text,
   View,
+  type ViewInstance,
 } from 'react-native';
 
 import { AnchoredMenu, type MenuAnchor } from '@/components/ui/anchored-menu';
@@ -79,8 +80,8 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [storageLabel, setStorageLabel] = useState<string | undefined>(undefined);
 
-  const cameraAnchorRef = useRef<View>(null);
-  const themeAnchorRef = useRef<View>(null);
+  const cameraAnchorRef = useRef<ViewInstance>(null);
+  const themeAnchorRef = useRef<ViewInstance>(null);
   const [menuKind, setMenuKind] = useState<'camera' | 'theme' | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
 

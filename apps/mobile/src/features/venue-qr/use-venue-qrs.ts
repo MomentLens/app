@@ -156,7 +156,8 @@ export async function exportVenueQr(
     requireAccount(owner, started);
     file = new File(Paths.cache, `venue-check-in-${randomUUID()}.png`);
     file.create();
-    file.write(png, { encoding: 'base64' });
+    // expo-file-system 58 made write async; sharing before it lands sends an empty poster.
+    await file.write(png, { encoding: 'base64' });
     await Sharing.shareAsync(file.uri, {
       mimeType: 'image/png',
       UTI: 'public.png',

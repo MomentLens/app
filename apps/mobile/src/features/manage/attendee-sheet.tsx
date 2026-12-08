@@ -12,6 +12,7 @@ import {
   ScrollView,
   Text,
   View,
+  type ViewInstance,
 } from 'react-native';
 
 import { AnchoredMenu, type MenuAnchor } from '@/components/ui/anchored-menu';
@@ -102,7 +103,7 @@ export function AttendeeSheet({
   const mounted = useRef(true);
   const [problem, setProblem] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
-  const roleField = useRef<View>(null);
+  const roleField = useRef<ViewInstance>(null);
   const eventRole = event.data?.event.role;
   const ready = online && !busy && attendeeActionsReady(eventId, filters);
 

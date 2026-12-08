@@ -1,9 +1,9 @@
 import { expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
 import { createElement, type ReactElement } from 'react';
 import { Text } from 'react-native';
 import { AlbumGrid } from '@/features/album/album-grid';
 import type { AlbumListItem } from '@/features/album/types';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 let mockProps: Record<string, unknown>;
 jest.mock('@shopify/flash-list', () => ({
@@ -23,13 +23,6 @@ jest.mock('@/features/album/photo-tile', () => ({
     return null;
   },
 }));
-interface Renderer {
-  act(action: () => Promise<void>): Promise<void>;
-  create(element: ReactElement): { unmount(): void };
-}
-const renderer = jest.requireActual<Renderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
 it('forwards native scroll and refresh props and places the top content in a full-span data row', async () => {
   const scroll = {
     contentInsetAdjustmentBehavior: 'automatic' as const,
@@ -54,7 +47,7 @@ it('forwards native scroll and refresh props and places the top content in a ful
     onTogglePhoto: jest.fn(),
     onLongPressPhoto: jest.fn(),
   };
-  let tree: ReturnType<Renderer['create']>;
+  let tree: TestTree;
   await renderer.act(async () => {
     tree = renderer.create(createElement(AlbumGrid, props));
   });
@@ -103,12 +96,12 @@ it('opens the single photo view on a tap, and starts a selection on a long press
     onTogglePhoto,
     onLongPressPhoto,
   };
-  let tree: ReturnType<Renderer['create']>;
+  let tree: TestTree;
   await renderer.act(async () => {
     tree = renderer.create(createElement(AlbumGrid, props));
   });
   const renderItem = mockProps.renderItem as (info: { item: unknown }) => ReactElement;
-  let row: ReturnType<Renderer['create']>;
+  let row: TestTree;
   await renderer.act(async () => {
     row = renderer.create(renderItem({ item: props.items[0] }));
   });

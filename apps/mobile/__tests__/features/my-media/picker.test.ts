@@ -5,7 +5,9 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: () => mockPick(
 describe('Add Media picker', () => {
   it('requests full-quality images only without editing, capped at 50', async () => {
     jest.resetModules();
-    const mockLaunch = jest.fn(() => Promise.resolve({ canceled: true, assets: null }));
+    const mockLaunch = jest.fn((_options: unknown) =>
+      Promise.resolve({ canceled: true, assets: null }),
+    );
     jest.doMock('expo-image-picker', () => ({ launchImageLibraryAsync: mockLaunch }));
     let pick!: typeof import('@/features/my-media/picker').pickMedia;
     jest.isolateModules(() => {

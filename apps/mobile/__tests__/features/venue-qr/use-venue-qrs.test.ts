@@ -21,11 +21,17 @@ jest.mock('@/lib/api', () => ({
   listVenueQrs: jest.fn(),
   regenerateVenueQr: jest.fn(),
 }));
+// expo-file-system 58's File.write is async, so the mock's write finishes on a later turn and
+// records when it did.
+const mockSteps: string[] = [];
 jest.mock('expo-file-system', () => ({
   File: class {
     uri = 'file:///qr.png';
     create() {}
-    write() {}
+    async write() {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      mockSteps.push('written');
+    }
     delete() {}
   },
   Paths: { cache: 'file:///cache' },
@@ -33,7 +39,10 @@ jest.mock('expo-file-system', () => ({
 const mockShare = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: async () => true,
-  shareAsync: () => mockShare(),
+  shareAsync: () => {
+    mockSteps.push('shared');
+    return mockShare();
+  },
 }));
 const EVENT = '11111111-1111-4111-8111-111111111111';
 const VENUE = '22222222-2222-4222-8222-222222222222';
@@ -90,10 +99,16 @@ describe('managed venue credentials', () => {
   it('prints only a fresh online credential', async () => {
     seed();
     mockList.mockResolvedValue({ venueQrs: [replacement] });
-    const render = jest.fn(async () => 'cG5n');
+    const render = jest.fn(async (_qr: ManagedVenueQr) => 'cG5n');
     expect((await exportVenueQr(EVENT, VENUE, OWNER, render)).ok).toBe(true);
     expect(render).toHaveBeenCalledWith(replacement);
     expect(mockShare).toHaveBeenCalledTimes(1);
+  });
+  it('opens the share sheet only once the poster file is written', async () => {
+    mockSteps.length = 0;
+    seed();
+    expect((await exportVenueQr(EVENT, VENUE, OWNER, async () => 'cG5n')).ok).toBe(true);
+    expect(mockSteps).toEqual(['written', 'shared']);
   });
   it('does not export a late result under another account', async () => {
     const pending = deferred<ListVenueQrsResponse>();

@@ -1,21 +1,14 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
-import { createRequire } from 'node:module';
-import { createElement, useEffect, type ReactElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { useThumbnailMap } from '@/features/album/use-album-images';
 import { getMediaImages } from '@/lib/api';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 jest.mock('@/lib/api', () => ({ getMediaImages: jest.fn() }));
-interface Renderer {
-  act(action: () => Promise<void>): Promise<void>;
-  create(element: ReactElement): { update(element: ReactElement): void; unmount(): void };
-}
-const renderer = jest.requireActual<Renderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
 const read = jest.mocked(getMediaImages);
 let client: QueryClient;
-let tree: ReturnType<Renderer['create']> | undefined;
+let tree: TestTree | undefined;
 let current: ReturnType<typeof useThumbnailMap>;
 type Photo = { id: string; variantVersion: number };
 function Probe({ photos }: { photos: Photo[] }) {

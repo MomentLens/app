@@ -1,7 +1,14 @@
 import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { useRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import type { MenuAnchor, MenuItem } from '@/components/ui/anchored-menu';
 import { Glyph } from '@/components/ui/glyph';
 import { Icon } from '@/components/ui/icon';
@@ -21,7 +28,7 @@ export function PhotoTile({
   actions: readonly MenuItem[];
   onMenu: (anchor: MenuAnchor) => void;
 }) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const status = tileStatus(item);
   const href = {
     pathname: '/my-media/[eventId]/[itemId]',

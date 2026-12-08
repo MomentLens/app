@@ -17,7 +17,10 @@ export function DurationPicker({ minutes, onChange }: DurationPickerProps) {
         variant="input"
         is24Hour
         initialDate={start}
-        onDateSelected={(date) => onChange(date.getHours() * 60 + date.getMinutes())}
+        // @expo/ui 58 sends null while the typed time is incomplete; the last whole time stands.
+        onDateSelected={(date) => {
+          if (date) onChange(date.getHours() * 60 + date.getMinutes());
+        }}
       />
     </TintedHost>
   );

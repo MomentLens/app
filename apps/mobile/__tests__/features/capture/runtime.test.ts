@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
-import { createElement, useEffect, type ReactElement } from 'react';
+import { createElement, useEffect } from 'react';
 
 import type { ShotContext } from '@/features/capture/context';
 import {
@@ -12,6 +11,7 @@ import {
 import { discardCameraPhoto, retryCapture, useCaptureDrafts } from '@/features/capture/runtime';
 import { QueueStore, type QueueDatabase, type QueueFiles } from '@/features/upload-queue/store';
 import { useAuthStore } from '@/stores/auth';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 const EVENT = '0b6f1c2a-3d4e-4f5a-8b9c-0d1e2f3a4b5c';
 const SUB = '7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f';
@@ -123,14 +123,6 @@ async function draftInState(): Promise<CaptureDraft> {
 const galleryState = () =>
   database.prepare('SELECT galleryState FROM capture_journal WHERE id = ?').get('capture-1');
 
-// react-test-renderer ships with jest-expo, not as a direct dependency (see viewfinder-screen.test).
-interface TestRenderer {
-  act(action: () => Promise<void>): Promise<void>;
-  create(element: ReactElement): { update(element: ReactElement): void; unmount(): void };
-}
-const renderer = jest.requireActual<TestRenderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
 // Records what the hook returns on each render.
 function DraftProbe({ owner, seen }: { owner: string; seen: CaptureDraft[][] }) {
   const { drafts } = useCaptureDrafts(owner, EVENT);
@@ -180,7 +172,7 @@ describe('the drafts My Media reads', () => {
   it('returns the same array when a render changes nothing in the drafts or their scope', async () => {
     await draftInState();
     const seen: CaptureDraft[][] = [];
-    let tree: ReturnType<TestRenderer['create']> | undefined;
+    let tree: TestTree | undefined;
     await renderer.act(async () => {
       tree = renderer.create(createElement(DraftProbe, { owner: 'A', seen }));
       await settle(() => (seen.at(-1)?.length ?? 0) === 1);
@@ -208,7 +200,7 @@ it('retries an initial database failure and subscribes after drafts reload', asy
     }, [snapshot]);
     return null;
   }
-  let tree: ReturnType<TestRenderer['create']>;
+  let tree: TestTree;
   await renderer.act(async () => {
     tree = renderer.create(createElement(RetryProbe));
   });

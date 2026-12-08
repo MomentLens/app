@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
-import { createElement, type ReactElement } from 'react';
+import { createElement } from 'react';
 import { AppState } from 'react-native';
 import type { SubEvent } from '@momentlens/shared-types';
 import { ScanVenueScreen } from '@/features/verification/scan-venue-screen';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 const EVENT = '11111111-1111-4111-8111-111111111111';
 const VENUE = '22222222-2222-4222-8222-222222222222';
@@ -81,15 +81,7 @@ jest.mock('@/stores/auth', () => ({
   ),
 }));
 
-interface Tree {
-  toJSON(): unknown;
-  unmount(): void;
-}
-const renderer = jest.requireActual<{
-  act(action: () => Promise<void>): Promise<void>;
-  create(element: ReactElement): Tree;
-}>(createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'));
-let tree: Tree | undefined;
+let tree: TestTree | undefined;
 const payload = JSON.stringify({
   kind: 'venue_check_in',
   version: 1,

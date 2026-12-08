@@ -17,6 +17,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewInstance,
 } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -71,7 +72,7 @@ function RequestRow({
   onAct: (action: JoinRequestAction) => void;
   onSelect: () => void;
 }) {
-  const row = useRef<View>(null);
+  const row = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const border = useTokenColor('border');
   const ripple = useTokenColor('textPrimary', 0.12);

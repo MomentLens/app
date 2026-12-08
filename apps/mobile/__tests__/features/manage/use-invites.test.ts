@@ -153,7 +153,9 @@ describe('Copy and Share', () => {
   );
 
   it('sends the complete role, fresh event name, link and code to the native share sheet', async () => {
-    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+    const share = jest
+      .spyOn(Share, 'share')
+      .mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
     await sendInvite(EVENT_ID, 'photographer', 'share', OWNER);
     const message = share.mock.calls[0]?.[0].message;
     expect(message).toContain('Photographer');

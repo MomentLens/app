@@ -9,6 +9,7 @@ import {
   Text,
   View,
   type LayoutChangeEvent,
+  type ScrollViewInstance,
 } from 'react-native';
 
 const IOS = Platform.OS === 'ios';
@@ -36,7 +37,7 @@ export function SubEventChips({
   onSelect,
   onOpenMore,
 }: SubEventChipsProps) {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const chipPositions = useRef<Record<string, number>>({});
 
   const scrollToChip = useCallback((id: string | null) => {

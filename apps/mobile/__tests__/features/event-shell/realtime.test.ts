@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
-import { createRequire } from 'node:module';
-import { createElement, type ReactElement } from 'react';
+import { createElement } from 'react';
 import { useMediaRealtime } from '@/features/event-shell/use-media-realtime';
+import { renderer, type TestTree } from '../../../test-support/renderer';
 
 let mockStatus: (status: string) => void;
 let mockUser = 'A';
@@ -47,14 +47,7 @@ jest.mock('@/lib/supabase', () => ({
 jest.mock('@/stores/auth', () => ({
   useAuthStore: Object.assign(() => mockUser, { getState: () => ({ userId: mockUser }) }),
 }));
-interface Renderer {
-  create(element: ReactElement): { unmount(): void };
-  act(run: () => Promise<void>): Promise<void>;
-}
-const renderer = jest.requireActual<Renderer>(
-  createRequire(require.resolve('jest-expo/package.json')).resolve('react-test-renderer'),
-);
-let tree: ReturnType<Renderer['create']>;
+let tree: TestTree;
 function Probe() {
   useMediaRealtime('event');
   return null;

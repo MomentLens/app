@@ -13,6 +13,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { startSessionSync } from '@/features/auth/session';
+import { rootRoute } from '@/features/auth/root-route';
 import { useConsentGate } from '@/features/consent/use-consent-gate';
 import { LaunchIris } from '@/features/launch/launch-iris';
 import { initializeQueue, startUploads } from '@/features/upload-queue/queue';
@@ -134,22 +135,24 @@ function RootStack() {
   const unavailable = useServiceStore((state) => state.unavailable);
   const consent = useConsentGate(signedIn ? userId : null);
   const reachable = signedIn && !unavailable;
+  // Where a failing guard goes: the screen open in this state (features/auth/root-route.ts).
+  const open = rootRoute({ status, unavailable, consent });
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={reachable && consent === 'accepted'}>
+      <Stack.Protected guard={reachable && consent === 'accepted'} redirectTo={open}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
-      <Stack.Protected guard={reachable && consent !== 'accepted'}>
+      <Stack.Protected guard={reachable && consent !== 'accepted'} redirectTo={open}>
         <Stack.Screen name="consent" />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && unavailable}>
+      <Stack.Protected guard={signedIn && unavailable} redirectTo={open}>
         <Stack.Screen name="unavailable" />
       </Stack.Protected>
-      <Stack.Protected guard={status === 'sessionEnded'}>
+      <Stack.Protected guard={status === 'sessionEnded'} redirectTo={open}>
         <Stack.Screen name="session-ended" />
       </Stack.Protected>
-      <Stack.Protected guard={status === 'signedOut'}>
+      <Stack.Protected guard={status === 'signedOut'} redirectTo={open}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
       <Stack.Screen name="reset-password" />
