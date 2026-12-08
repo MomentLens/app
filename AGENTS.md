@@ -97,7 +97,7 @@ Pinned between planned upgrades. An upgrade is its own slice in `docs/WorkSlices
 
 - **Mobile**: Expo SDK 58, RN 0.88, TypeScript, Expo Router, Zustand, TanStack Query, NativeWind v4, FlashList v2, Reanimated v4, `expo-sqlite`
 - **API**: Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
-- **Worker**: Python 3.12, FastAPI (`/health` only; it is a pgmq consumer, not a web server), InsightFace via ONNX Runtime, OpenCV
+- **Worker**: Python 3.14, FastAPI (`/health` only; it is a pgmq consumer, not a web server), InsightFace via ONNX Runtime, OpenCV
 - **Services**: Supabase (Postgres, Auth, Realtime, pgmq), Cloudflare R2
 - **Tooling**: pnpm 12 workspaces, which download and run Node 26 from `devEngines.runtime` (no `.nvmrc`), ESLint 9 + Prettier, TypeScript 7 for `typecheck` only and TypeScript 6 for ESLint, Jest and Expo, Supabase CLI 3, Ruff, Jest (`jest-expo` preset in mobile only), pytest, Maestro (D-199)
 - **Every pin and its docs for that version**: `docs/StackDocs.md`. An upgrade changes its row in the same commit, or `pnpm docs:check` fails
@@ -137,7 +137,7 @@ node scripts/verify.mjs api mobile # what CI runs, for those packages; also docs
 pnpm docs:check                   # the docs gate, also run by the pre-commit hook and CI
 pnpm --filter api test:rls        # RLS negative tests against the dev project
 node scripts/localdb.mjs up       # the throwaway Postgres CI runs rls and worker-sql on; needs Docker; down stops it
-cd worker && uv venv --python 3.12 && uv pip install --no-deps -r requirements-dev.txt   # once, and after either requirements file changes
+cd worker && uv venv --python 3.14 && uv pip install --no-deps -r requirements-dev.txt   # once, and after either requirements file changes
 node scripts/verify.mjs worker     # Ruff and pytest through worker/.venv, on every platform
 cd worker && .venv/bin/python -m app.main   # waits while the dev server's worker holds the queue (hb §13.4)
 ```
