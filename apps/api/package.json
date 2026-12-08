@@ -8,8 +8,8 @@
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
-    "test": "jest",
-    "test:rls": "REQUIRE_SUPABASE=1 node --env-file-if-exists=../../.env node_modules/jest/bin/jest.js tests/integration/rls.test.ts tests/integration/r2-bucket.test.ts --maxConcurrency=16"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:rls": "REQUIRE_SUPABASE=1 node --experimental-vm-modules --env-file-if-exists=../../.env node_modules/jest/bin/jest.js tests/integration/rls.test.ts tests/integration/r2-bucket.test.ts --maxConcurrency=16"
   },
   "lint-staged": {
     "*.{ts,js,mjs,cjs}": [
@@ -19,26 +19,26 @@
     "*.json": "prettier --write"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1138.0",
-    "@aws-sdk/s3-request-presigner": "3.1138.0",
+    "@aws-sdk/client-s3": "3.1177.0",
+    "@aws-sdk/s3-request-presigner": "3.1177.0",
     "@momentlens/shared-types": "workspace:*",
-    "@sentry/node": "10.74.0",
-    "@supabase/supabase-js": "2.116.0",
-    "express": "5.2.1",
+    "@sentry/node": "11.17.0",
+    "@supabase/supabase-js": "2.119.2",
+    "express": "5.3.0",
     "helmet": "8.3.0",
-    "pino": "10.3.1",
-    "postgres": "3.4.9",
-    "zod": "4.6.5"
+    "pino": "10.4.0",
+    "postgres": "4.1.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@jest/globals": "30.5.1",
-    "@swc/core": "1.16.2",
+    "@jest/globals": "30.5.2",
+    "@swc/core": "1.16.22",
     "@swc/jest": "0.2.39",
     "@types/express": "5.0.6",
-    "@types/node": "24.13.4",
+    "@types/node": "26.6.7",
     "esbuild": "0.28.2",
-    "jest": "30.5.1",
-    "tsx": "4.23.13",
+    "jest": "30.5.2",
+    "tsx": "4.23.15",
     "typescript": "6.0.3"
   }
 }

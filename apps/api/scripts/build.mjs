@@ -30,7 +30,7 @@ await build({
   outdir: 'dist',
   bundle: true,
   platform: 'node',
-  target: 'node24',
+  target: 'node26',
   format: 'esm',
   plugins: [externalizeRegistryPackages],
   logLevel: 'info',

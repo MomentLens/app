@@ -106,31 +106,31 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 
 | Dependency | Pin | Docs | Migration guide | llms.txt |
 |---|---|---|---|---|
-| @aws-sdk/client-s3 | 3.1138.0 | https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-client-s3/ | - | - |
-| @aws-sdk/s3-request-presigner | 3.1138.0 | https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-s3-request-presigner/ | - | - |
-| @jest/globals | 30.5.1 | https://jestjs.io/docs/30.0/getting-started | - | - |
-| @sentry/node | 10.74.0 | https://docs.sentry.io/platforms/javascript/guides/node/ | - | - |
-| @supabase/supabase-js | 2.116.0 | https://supabase.com/docs/reference/javascript/introduction | - | https://supabase.com/llms.txt |
-| @swc/core | 1.16.2 | https://swc.rs | - | - |
+| @aws-sdk/client-s3 | 3.1177.0 | https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-client-s3/ | - | - |
+| @aws-sdk/s3-request-presigner | 3.1177.0 | https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-s3-request-presigner/ | - | - |
+| @jest/globals | 30.5.2 | https://jestjs.io/docs/30.0/getting-started | - | - |
+| @sentry/node | 11.17.0 | https://docs.sentry.io/platforms/javascript/guides/node/ | https://docs.sentry.io/platforms/javascript/guides/node/migration/v10-to-v11/ | - |
+| @supabase/supabase-js | 2.119.2 | https://supabase.com/docs/reference/javascript/introduction | - | https://supabase.com/llms.txt |
+| @swc/core | 1.16.22 | https://swc.rs | - | - |
 | @swc/jest | 0.2.39 | https://github.com/swc-project/pkgs/tree/main/packages/jest | - | - |
 | @types/express | 5.0.6 | https://expressjs.com/en/5x/api.html | - | - |
-| @types/node | 24.13.4 | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node | - | - |
+| @types/node | 26.6.7 | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node | - | - |
 | esbuild | 0.28.2 | https://esbuild.github.io/api/ | - | - |
-| express | 5.2.1 | https://expressjs.com/en/5x/api.html | https://expressjs.com/en/guide/migrating-5.html | - |
+| express | 5.3.0 | https://expressjs.com/en/5x/api.html | https://expressjs.com/en/guide/migrating-5.html | - |
 | helmet | 8.3.0 | https://helmetjs.github.io/ | - | - |
-| jest | 30.5.1 | https://jestjs.io/docs/30.0/getting-started | - | - |
-| pino | 10.3.1 | https://getpino.io/ | - | - |
-| postgres | 3.4.9 | https://github.com/porsager/postgres/tree/v3.4.9 | - | - |
-| tsx | 4.23.13 | https://github.com/privatenumber/tsx | - | - |
+| jest | 30.5.2 | https://jestjs.io/docs/30.0/getting-started | - | - |
+| pino | 10.4.0 | https://getpino.io/ | - | - |
+| postgres | 4.1.1 | https://github.com/porsager/postgres/tree/v4.1.1 | https://github.com/porsager/postgres/tree/v4.1.1#upgrading-from-v3 | - |
+| tsx | 4.23.15 | https://github.com/privatenumber/tsx | - | - |
 | typescript | 6.0.3 | https://www.typescriptlang.org/docs/ | - | - |
-| zod | 4.6.5 | https://zod.dev/ | - | https://zod.dev/llms.txt |
+| zod | 4.6.7 | https://zod.dev/ | - | https://zod.dev/llms.txt |
 
 ## packages/shared-types
 
 | Dependency | Pin | Docs | Migration guide | llms.txt |
 |---|---|---|---|---|
 | typescript | 6.0.3 | https://www.typescriptlang.org/docs/ | - | - |
-| zod | 4.6.5 | https://zod.dev/ | - | https://zod.dev/llms.txt |
+| zod | 4.6.7 | https://zod.dev/ | - | https://zod.dev/llms.txt |
 
 ## worker
 

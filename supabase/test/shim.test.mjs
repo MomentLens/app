@@ -8,7 +8,8 @@ import { createRequire } from 'node:module';
 import { after, test } from 'node:test';
 
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const postgres = require('postgres');
+// postgres.js 4 is an ES module, so require() returns its namespace and the client is its default.
+const postgres = require('postgres').default;
 
 const url = process.env.DATABASE_URL;
 const sql = url ? postgres(url, { max: 1, onnotice: () => {} }) : null;

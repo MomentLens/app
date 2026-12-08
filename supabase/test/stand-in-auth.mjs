@@ -32,7 +32,8 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const postgres = require('postgres');
+// postgres.js 4 is an ES module, so require() returns its namespace and the client is its default.
+const postgres = require('postgres').default;
 
 const port = Number(process.env.STAND_IN_AUTH_PORT);
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
