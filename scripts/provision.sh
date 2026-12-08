@@ -214,8 +214,10 @@ note "$(/usr/local/bin/uv --version)"
 # Outside the service user's home, so root installs it and the service user only reads it.
 export UV_PYTHON_INSTALL_DIR=/opt/uv-python
 install -d -m 755 "$UV_PYTHON_INSTALL_DIR"
-/usr/local/bin/uv python install "$PYTHON_VERSION"
-PYTHON_BIN="$(/usr/local/bin/uv python find --no-project "$PYTHON_VERSION")"
+# --no-config on every uv call: uv reads a uv.toml from the folder it runs in, and over ssh that
+# is the login user's home, which the service user cannot open ("Permission denied").
+/usr/local/bin/uv python install --no-config "$PYTHON_VERSION"
+PYTHON_BIN="$(/usr/local/bin/uv python find --no-config --no-project "$PYTHON_VERSION")"
 note "python $("$PYTHON_BIN" --version)"
 
 # --- App -----------------------------------------------------------------------------
@@ -239,11 +241,11 @@ if [ -x "$venv_py" ] && ! "$venv_py" --version 2>/dev/null | grep -q "^Python $P
   rm -rf "$APP_DIR/worker/.venv"
 fi
 if [ ! -x "$venv_py" ]; then
-  as_app /usr/local/bin/uv venv --python "$PYTHON_BIN" "$APP_DIR/worker/.venv"
+  as_app /usr/local/bin/uv venv --no-config --python "$PYTHON_BIN" "$APP_DIR/worker/.venv"
 fi
 WORKER_READY=0
 if [ -f "$APP_DIR/worker/requirements.txt" ]; then
-  as_app /usr/local/bin/uv pip install --python "$venv_py" --no-deps --requirement "$APP_DIR/worker/requirements.txt"
+  as_app /usr/local/bin/uv pip install --no-config --python "$venv_py" --no-deps --requirement "$APP_DIR/worker/requirements.txt"
   [ -f "$APP_DIR/worker/app/main.py" ] && WORKER_READY=1
   # buffalo_l into $APP_HOME/.insightface/models, checked against worker/models.sha256. The
   # worker never downloads it and exits at start without it (D-169).
