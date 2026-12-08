@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "kind": "ci",
+  "commit": "7575568d982a2fbc33a17cd84b96d5c7431a59ca",
+  "dirty": true,
+  "dirty_files": [
+    "DUBAI-SETUP.md",
+    "HANDOFF.md",
+    "Optimizations.md",
+    "directions.md",
+    "report.md",
+    "session-review/README.md",
+    "session-review/c1.md",
+    "session-review/c2.md",
+    "session-review/c3.md",
+    "session-review/c4.md",
+    "session-review/extract.py",
+    "session-review/stats.py",
+    "skills/system/run-workflow/SKILL.md"
+  ],
+  "started_at": "2026-12-08T19:13:44.523Z",
+  "finished_at": "2026-12-08T19:14:40.040Z",
+  "device": {
+    "name": "ci",
+    "platform": "darwin-arm64",
+    "cpu": "Apple M1"
+  },
+  "conditions": {},
+  "tools": {
+    "node": "v24.21.0",
+    "pnpm": "12.23.0"
+  },
+  "metrics": {
+    "js_bundle_android_bytes": {
+      "value": 10268608,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "bundle_assets_android_bytes": {
+      "value": 1062176,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "api_micro_health_p50_ms": {
+      "value": 1.534,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_health_p95_ms": {
+      "value": 3.641,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_health_rps": {
+      "value": 8725,
+      "stat": "single",
+      "unit": "requests/s",
+      "better": "higher",
+      "samples": 2000
+    },
+    "api_micro_album_page_p50_ms": {
+      "value": 3.714,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_album_page_p95_ms": {
+      "value": 5.126,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 2000
+    },
+    "api_micro_album_page_rps": {
+      "value": 4244,
+      "stat": "single",
+      "unit": "requests/s",
+      "better": "higher",
+      "samples": 2000
+    },
+    "api_micro_images_p50_ms": {
+      "value": 85.736,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 500
+    },
+    "api_micro_images_p95_ms": {
+      "value": 122.02,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 500
+    },
+    "api_micro_images_rps": {
+      "value": 180,
+      "stat": "single",
+      "unit": "requests/s",
+      "better": "higher",
+      "samples": 500
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}

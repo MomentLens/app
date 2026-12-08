@@ -1,0 +1,181 @@
+{
+  "format": 1,
+  "kind": "server",
+  "commit": "7575568d982a2fbc33a17cd84b96d5c7431a59ca",
+  "dirty": true,
+  "dirty_files": [
+    "DUBAI-SETUP.md",
+    "HANDOFF.md",
+    "Optimizations.md",
+    "directions.md",
+    "report.md",
+    "session-review/README.md",
+    "session-review/c1.md",
+    "session-review/c2.md",
+    "session-review/c3.md",
+    "session-review/c4.md",
+    "session-review/extract.py",
+    "session-review/stats.py",
+    "skills/system/run-workflow/SKILL.md"
+  ],
+  "started_at": "2026-12-08T19:32:35.909Z",
+  "finished_at": "2026-12-08T19:39:47.913Z",
+  "device": {
+    "name": "dev server",
+    "vm_size": "Standard_B4als_v2",
+    "cores": 4
+  },
+  "conditions": {
+    "guests": 150,
+    "hold_s": 300,
+    "host": "api.momentlens.me",
+    "cpu_credits_before": 125.92,
+    "cpu_credits_before_at": "2026-12-08T19:30:00Z",
+    "cpu_credits_after": 129.53,
+    "cpu_credits_after_at": "2026-12-08T19:37:00Z",
+    "k6_thresholds_passed": true,
+    "k6_summary": "loadtest/results/bench-2026-12-08T19-32-35-852Z-k6.json"
+  },
+  "tools": {
+    "node": "v24.21.0",
+    "k6": "v2.3.0"
+  },
+  "metrics": {
+    "api_event_p50_ms": {
+      "value": 48.563,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 341
+    },
+    "api_event_p95_ms": {
+      "value": 206.936,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 341
+    },
+    "api_sub_events_p50_ms": {
+      "value": 48.745,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 341
+    },
+    "api_sub_events_p95_ms": {
+      "value": 196.432,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 341
+    },
+    "api_album_page_p50_ms": {
+      "value": 180.284,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 29459
+    },
+    "api_album_page_p95_ms": {
+      "value": 457.8405999999999,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 29459
+    },
+    "api_images_p50_ms": {
+      "value": 86.201,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 6032
+    },
+    "api_images_p95_ms": {
+      "value": 248.69479999999953,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 6032
+    },
+    "api_uploaders_p50_ms": {
+      "value": 233.353,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 7552
+    },
+    "api_uploaders_p95_ms": {
+      "value": 425.60224999999997,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 7552
+    },
+    "api_preflight_p50_ms": {
+      "value": 120.1725,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 50
+    },
+    "api_preflight_p95_ms": {
+      "value": 342.2353999999999,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 50
+    },
+    "api_complete_p50_ms": {
+      "value": 317.26,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 50
+    },
+    "api_complete_p95_ms": {
+      "value": 338.61449999999996,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 50
+    },
+    "api_requests_per_s_per_core": {
+      "value": 36.641666666666666,
+      "stat": "single",
+      "unit": "requests/s/core",
+      "better": "higher",
+      "samples": 43970
+    },
+    "realtime_delivery_p95_ms": {
+      "value": 506,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 7550
+    },
+    "realtime_messages_received": {
+      "value": 7550,
+      "stat": "single",
+      "unit": "messages",
+      "better": "higher",
+      "samples": 1
+    },
+    "realtime_server_closes": {
+      "value": 0,
+      "stat": "single",
+      "unit": "closes",
+      "better": "lower",
+      "samples": 1
+    },
+    "realtime_channel_errors": {
+      "value": 0,
+      "stat": "single",
+      "unit": "errors",
+      "better": "lower",
+      "samples": 1
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}

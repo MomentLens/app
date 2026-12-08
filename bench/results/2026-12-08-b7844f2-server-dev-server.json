@@ -1,0 +1,167 @@
+{
+  "format": 1,
+  "kind": "server",
+  "commit": "b7844f2dbef72259d883395445b35b7a1807f42a",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2026-12-08T19:23:16.890Z",
+  "finished_at": "2026-12-08T19:30:08.710Z",
+  "device": {
+    "name": "dev server",
+    "vm_size": "Standard_B4als_v2",
+    "cores": 4
+  },
+  "conditions": {
+    "guests": 150,
+    "hold_s": 300,
+    "host": "api.momentlens.me",
+    "cpu_credits_before": 121.99,
+    "cpu_credits_before_at": "2026-12-08T19:21:00Z",
+    "cpu_credits_after": 124.88,
+    "cpu_credits_after_at": "2026-12-08T19:28:00Z",
+    "k6_thresholds_passed": true,
+    "k6_summary": "loadtest/results/bench-2026-12-08T19-23-16-822Z-k6.json"
+  },
+  "tools": {
+    "node": "v24.21.0",
+    "k6": "v2.3.0"
+  },
+  "metrics": {
+    "api_event_p50_ms": {
+      "value": 49.276,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 333
+    },
+    "api_event_p95_ms": {
+      "value": 289.6447999999999,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 333
+    },
+    "api_sub_events_p50_ms": {
+      "value": 50.128,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 333
+    },
+    "api_sub_events_p95_ms": {
+      "value": 272.82719999999995,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 333
+    },
+    "api_album_page_p50_ms": {
+      "value": 188.954,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 25155
+    },
+    "api_album_page_p95_ms": {
+      "value": 457.5691,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 25155
+    },
+    "api_images_p50_ms": {
+      "value": 106.76,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 5543
+    },
+    "api_images_p95_ms": {
+      "value": 249.2563,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 5543
+    },
+    "api_uploaders_p50_ms": {
+      "value": 232.149,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 7556
+    },
+    "api_uploaders_p95_ms": {
+      "value": 427.6985,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 7556
+    },
+    "api_preflight_p50_ms": {
+      "value": 155.238,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 51
+    },
+    "api_preflight_p95_ms": {
+      "value": 338.36699999999996,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 51
+    },
+    "api_complete_p50_ms": {
+      "value": 317.943,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 51
+    },
+    "api_complete_p95_ms": {
+      "value": 330.69399999999996,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 51
+    },
+    "api_requests_per_s_per_core": {
+      "value": 32.64083333333333,
+      "stat": "single",
+      "unit": "requests/s/core",
+      "better": "higher",
+      "samples": 39169
+    },
+    "realtime_delivery_p95_ms": {
+      "value": 467,
+      "stat": "p95",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 7550
+    },
+    "realtime_messages_received": {
+      "value": 7550,
+      "stat": "single",
+      "unit": "messages",
+      "better": "higher",
+      "samples": 1
+    },
+    "realtime_server_closes": {
+      "value": 0,
+      "stat": "single",
+      "unit": "closes",
+      "better": "lower",
+      "samples": 1
+    },
+    "realtime_channel_errors": {
+      "value": 0,
+      "stat": "single",
+      "unit": "errors",
+      "better": "lower",
+      "samples": 1
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}
