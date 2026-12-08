@@ -59,3 +59,6 @@ loadtest/results/*
 # Screen catalog captures and E2E test-account credentials stay local (D-198)
 .capture/
 e2e/.state/
+
+# Handoff files a resumed session has claimed (D-200)
+.handoffs/

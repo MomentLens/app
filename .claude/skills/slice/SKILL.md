@@ -57,9 +57,32 @@ The id is lower case in branch names: `feat/s-12-schema`, `feat/s-12-api`.
 
 **Either way, work in the checkout the session starts in**, whether that is the developer's clone or a worktree the app made for the session. Never switch the branch of a checkout whose Metro is serving another branch (a listener on port 8081 or 8082); add a worktree instead, `git worktree add ../MomentLens-<id> <branch>`, and copy the two `.env` files into it.
 
-Review and merging happen once, after the done stage, as Handbook §12 describes. GitHub requests the code owners' review on every PR from `.github/CODEOWNERS`, and `main` takes a PR only with a code-owner approval and a green CI run. A code owner's own PR or stack needs green CI and `/code-review` instead. Either way it merges only while its readiness record is current (D-149), with Rebase and merge, which keeps every commit; a stack merges from the top down.
+Review and merging happen once, after the done stage, as Handbook §12 describes. GitHub requests the code owners' review on every PR from `.github/CODEOWNERS`, and `main` takes a PR only with a code-owner approval and a green CI run. A code owner's own PR or stack needs green CI instead, and `/code-review` on each PR that touches a human-read surface (D-200). Either way it merges only while its readiness record is current (D-149), with Rebase and merge, which keeps every commit; a stack merges from the top down.
 
 **Check once per session whether the developer is a code owner** (D-117): they are when `gh api orgs/MomentLens/teams/maintainers/members -q '.[].login'` lists their login, `gh api user -q .login`. Several steps differ for one. A code owner's merge to `main` uses `--admin`, which works only for a repository admin; if GitHub refuses it, treat the stack like anyone else's and ask a code owner to approve.
+
+## Replies in chat
+
+The developer decides from the first screen of a reply and reads no further (D-200). Every stage ends its reply in this shape, and leaves out a heading that would be empty:
+
+```
+**S-12 build api: done**   (or: blocked, or: needs you)
+
+## Needs you
+- <decision>: I recommend <option>, because <one clause>. Reply "go" to take every recommendation.
+
+## Done
+- three to five bullets, one line each, with links to the PR, the issue section or the file that holds the detail
+
+## Next
+- the next command, such as `/slice S-12 build mobile` in a fresh session
+```
+
+- **150 words at most**, or 250 for the read-back.
+- **At most three questions.** If a stage has more, ask the three that change the build most and write the rest, each with its recommendation, into `.slices/<id>/readback.md` or the ledger; "go" takes them all.
+- **Detail goes in a file or the issue**, linked once: the read-back's findings in `.slices/<id>/readback.md`, the explanation in the issue's Explanation section, decisions in the ledger.
+- **Never repeat** what an earlier reply, the issue or the card already says. Point to it.
+- **When a stage stops early**, from an interrupt, a failure or a usage limit, the reply is three lines: Issue, How we got here, Fix.
 
 ## Decision ledger
 
