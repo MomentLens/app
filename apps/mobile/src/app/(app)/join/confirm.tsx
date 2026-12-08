@@ -79,9 +79,9 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
   });
 
   // Join Error and Join Blocked sit at the root, outside this group, so going there replaces the
-  // group. The invite is dropped first rather than left to beforeRemove, which a screen nested in
-  // a replaced group is not promised. Once is enough: a render before the group goes must not
-  // replace Join Error with itself.
+  // group. The invite is dropped first rather than left to the `removed` event, which a screen
+  // nested in a replaced group is not promised. Once is enough: a render before the group goes
+  // must not replace Join Error with itself.
   const left = useRef(false);
   function toRootScreen(href: '/join-error' | '/join-blocked') {
     if (left.current) {
