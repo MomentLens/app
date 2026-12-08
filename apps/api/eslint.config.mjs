@@ -1,6 +1,7 @@
 // apps/api/eslint.config.mjs
 //
-// MomentLens — API lint config (Express 5, TypeScript, Node 24 as pinned in .nvmrc).
+// MomentLens API lint config (Express 5, TypeScript, Node 26 as pinned by devEngines.runtime
+// in the root package.json).
 // Type-checked via typescript-eslint + projectService against apps/api/tsconfig.json.
 //
 // eslint, @eslint/js, typescript-eslint, eslint-config-prettier and globals are root

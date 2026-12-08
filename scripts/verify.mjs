@@ -205,7 +205,18 @@ add(
   'rls',
   'pnpm',
   localDb
-    ? ['--filter', 'api', 'exec', 'jest', 'tests/integration/rls.test.ts', '--maxConcurrency=16']
+    ? [
+        '--filter',
+        'api',
+        'exec',
+        // The api's test scripts pass this flag too. Without it Jest cannot load postgres.js 4,
+        // which is an ES module only.
+        'node',
+        '--experimental-vm-modules',
+        'node_modules/jest/bin/jest.js',
+        'tests/integration/rls.test.ts',
+        '--maxConcurrency=16',
+      ]
     : ['--filter', 'api', 'test:rls'],
   {
     env: localDb ? { REQUIRE_SUPABASE: '1' } : {},

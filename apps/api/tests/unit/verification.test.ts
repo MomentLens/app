@@ -250,13 +250,22 @@ describe('verification request privacy', () => {
         const server = app.listen(0, '127.0.0.1');
         await new Promise(resolve => server.once('listening', resolve));
         await fetch('http://127.0.0.1:' + server.address().port + ${JSON.stringify(path)}, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer privacy-test-access-token',
+            Cookie: 'session=privacy-test-cookie',
+          },
           body: ${JSON.stringify(JSON.stringify(requestBody))},
         });
         await Sentry.flush(2000);
         server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));
         await Sentry.close(2000);
+        // The SDK's own scratch data, which holds the raw request. createEventEnvelope in
+        // @sentry/core deletes it before the event is sent, so the checks below read what Sentry
+        // would receive.
+        if (captured) delete captured.sdkProcessingMetadata;
         process.stdout.write(JSON.stringify(captured ?? null));
       `,
         ],
@@ -270,10 +279,17 @@ describe('verification request privacy', () => {
       expect(child.error).toBeUndefined();
       expect(child.status).toBe(0);
       const event = JSON.parse(child.stdout) as {
-        request?: { method?: string; data?: unknown };
+        request?: { method?: string; data?: unknown; cookies?: unknown; env?: unknown };
+        user?: { ip_address?: unknown };
       } | null;
       expect(event?.request?.method).toBe('POST');
       expect(event?.request?.data).toBeUndefined();
+      // Sentry 11 collects these unless dataCollection says otherwise; instrument.ts keeps them out.
+      expect(event?.request?.cookies).toBeUndefined();
+      expect(event?.request?.env).toBeUndefined();
+      expect(event?.user?.ip_address).toBeUndefined();
+      expect(child.stdout).not.toContain('privacy-test-access-token');
+      expect(child.stdout).not.toContain('privacy-test-cookie');
       expect(child.stdout).not.toContain('accuracyM');
       expect(child.stdout).not.toContain('recordedAt');
       expect(child.stdout).not.toContain('expectedSecret');
