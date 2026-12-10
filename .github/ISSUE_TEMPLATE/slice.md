@@ -63,6 +63,7 @@ title: "S-XX: <slice name>"
 | Negative tests | | | | |
 | States | | | | |
 | Device | | | | |
+| Opens | | | | |
 | Unit tests | | | | |
 | Dark mode | | | | |
 | Architecture | | | | |

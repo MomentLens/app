@@ -998,7 +998,7 @@ Reverse-engineer scope from this list. **If a feature does not appear here, it i
 
 **Devices.** The app is not on any store and there is no deferred deep link (§4.1), so it cannot arrive on a stranger's phone during the demo. Judges use **team-owned Android devices handed around**, with the build installed and the accounts signed in at least a week ahead. If a judge wants the app on their own phone, that is an Android APK sideload arranged in advance, never on the day. iOS is not a demo path: TestFlight needs an Apple review pass and invited testers, and ad-hoc provisioning needs UDIDs collected beforehand.
 
-**Backend.** The API and worker run on the Azure Dubai server the team developed against, on its stable hostname (§4.20). The demo stack against the stable database has been up for a month (D-76).
+**Backend.** The API and worker run on the Azure Dubai server the team developed against, on its stable hostname (§4.20). The demo runs on the development stack, which has taken only S-84's fixes since the 16 May 2027 freeze (D-201).
 
 **Pre-configured accounts.** Do Not Publish is enabled beforehand in the demo event on one team account, used in beats 5 and 6. Never ask a judge to enable it; within an event the action is permanently irreversible for anyone (D-129).
 

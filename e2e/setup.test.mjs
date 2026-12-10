@@ -80,10 +80,10 @@ test('parseBootedIosSimulators returns only Booted simulator UDIDs', () => {
   assert.deepEqual(parseBootedIosSimulators(sample), ['EFCDB7FD-BBF6-46BB-A599-24823C5838CF']);
 });
 
-test('checkServerReady rejects 503 with the D-190 stable-stack guard', async () => {
+test('checkServerReady rejects any answer but 200', async () => {
   await assert.rejects(
     checkServerReady('https://api.momentlens.me', async () => ({ status: 503 })),
-    /503.*D-190/,
+    /answered 503/,
   );
   await assert.doesNotReject(
     checkServerReady('https://api.momentlens.me', async () => ({ status: 200 })),

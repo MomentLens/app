@@ -25,7 +25,7 @@ Runs the single end-to-end smoke path (`e2e/smoke.yaml`): clear the test app's s
 
 Prerequisites:
 
-- Dev server (`https://api.momentlens.me` or `--base-url`) and worker running; `e2e/setup.mjs` stops immediately if `/health` answers `503` (D-190).
+- Dev server (`https://api.momentlens.me` or `--base-url`) and worker running; `e2e/setup.mjs` stops at once if `/health` answers anything but `200`.
 - `SUPABASE_PUBLISHABLE_KEY` exported from `apps/mobile/.env`.
 - `me.momentlens.app.test` installed on the phone or simulator, with Metro serving it.
 - `maestro` installed on `PATH`.
