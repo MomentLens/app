@@ -892,6 +892,7 @@ Changed since. These lines override the entry below:
 **Rejected.** One set of sizes for both platforms, which reads as foreign on at least one of them. A custom floating "+" on iOS 26, beside a tab bar that has a native slot for it.
 **Cost.** The iOS slot is the one Apple's own apps use for Search, so the "+" borrows it. Every existing screen changed size, so each needs a look on both platforms.
 **Amended (see D-125).** A tab's first screen opens with a large title that collapses into the bar on scroll, 34pt Fraunces into the 44pt bar on iOS and Material 3's large top app bar into the 64dp bar on Android.
+**Amended (see D-202).** From S-43 the type and spacing tokens are one scale for both platforms, set by eye with the same screen on the Pixel 7 Pro and the iOS simulator side by side. The 44pt and 48dp touch targets and each platform's safe areas stay.
 
 ### D-113: Ukasha merges alone while the other two are away
 **Decision.** Amends D-107. Ukasha ruled on 2026-09-29. While the other two developers are unavailable, Ukasha merges a pull request without a teammate's review once `/code-review` has run on it and CI passes. The four human-read surfaces still get Ukasha's own read (D-68). The exception ends when either teammate is available again.
@@ -2099,6 +2100,7 @@ Changed since. These lines override the entry below:
 **Rejected.** Native Liquid Glass on iOS with custom components on Android only, which builds every component twice. Material 3 Expressive on Android. Lottie, for which the team has no authoring pipeline, while `.slices/designs/splash/tools` already writes Rive files from scripts. 3D rendered live, which drops frames on the Redmi. A launch that shows the live app through the lens, which Ukasha found looked wrong.
 **Cost.** Two native libraries, Rive and Skia, each adding several MB to the app and a rebuild on every machine. Screen-reader support that native controls give for free has to be built and tested. D-168 found that exporting from Rive without its watermark needs a paid plan; S-44 checks whether the script pipeline avoids that, and if it does not, Ukasha decides between the plan and Skia alone.
 **Reopen if.** A custom component fails a TalkBack or VoiceOver check that its native one passes, or the Redmi drops frames in a transition after Phase 11.
+**Amended (see D-202).** With the system's reduce-motion setting on, every transition becomes a crossfade of 150 ms or less and a Rive animation shows its end state. With Reduce Transparency or Increase Contrast on, glass and blur become an opaque surface from the tokens.
 
 ### D-192: The API rewrite, and the API owns live updates
 **Decision.** Amends D-73 and D-164. Ukasha decided this on 2026-12-04.
@@ -2241,6 +2243,19 @@ Changed since. These lines override the entry below:
 **Rejected.** Keeping that slice for the demo alone, which builds the switch, the backups and a second database for one day of use. Git tags as the version to show, which still leave a teammate's phone with nothing that opens without Metro. A larger disk, which Azure bills every month whether the VM runs or not.
 **Cost.** Nothing separates experiments from the version a reviewer sees: a broken `main` is what they get, which is what the **Opens.** row guards. Every done stage of a slice that changes the app, the API, the shared types or the schema needs a device run and the VM up for it. The server takes no experiments in the last three weeks before the demo.
 **Reopen if.** A reviewer needs a frozen version while development changes under them, or the server gets the disk and RAM for two stacks.
+
+### D-202: Platform rules from S-36's read-back
+**Decision.** Amends D-112 and D-191. Ukasha decided this on 2026-12-10, answering S-36's read-back, and added: "i just want it to be look good. Not coded good."
+- The platform rules S-36 writes into hb §15 govern outcomes: sizes, touch targets, safe areas, edge-to-edge drawing, back and dismiss gestures, text scaling, screen readers, contrast, reduced motion and transparency, and what the OS keeps. They do not make the custom components of D-191 copy UIKit or Material.
+- Android rules come from developer.android.com for Android 17's behaviour with API 37 as the target, and from m3.material.io only for sizes, targets, accessibility and motion. Material 3 Expressive styling stays out, as D-191 rejected it.
+- Type and spacing are one scale for both platforms. S-43 sets it by eye, with the same screen on the Pixel 7 Pro and the iOS simulator side by side at the same logical width, and fixes the Tailwind sizes that render 12.5% small on Android. A screen passes when the two look the same size to a person, not when the numbers match a guideline. Touch targets keep their floors, 44pt on iOS and 48dp on Android.
+- With the system's reduce-motion setting on (Reduce Motion on iOS, Remove animations on Android), every transition becomes a crossfade of 150 ms or less and a Rive animation shows its end state. With Reduce Transparency or Increase Contrast on, glass and blur become an opaque surface from the tokens.
+- Body text and buttons scale up to Android's 200% font scale and iOS's largest accessibility size. Bar titles and tab labels stop at the size the platform's own bars stop at. Text wraps rather than truncates.
+- The app targets phones. hb §15 records what Android 17 does on a screen 600dp wide or more, where it ignores the portrait lock, and no tablet layout is built.
+**Why.** D-191 made the controls one custom set for both platforms, so "follow each platform's guideline" no longer said what to check. Ukasha wants the app judged by how it looks on the two phones. D-112 set iOS body text to 17 and Android's to 16, and with the 12.5% Tailwind fault Android text and controls render smaller than iOS. The reduced-motion and reduced-transparency settings are ones both platforms ask apps to honour, and D-191 gave no path for them.
+**Rejected.** D-112's per-platform type scale, kept for Android's Material numbers, which leaves Android looking smaller beside iOS. Copying the Material 3 Expressive pages, which D-191 rejected. A tablet layout, which no slice owns and no demo device needs.
+**Cost.** D-112 rejected one set of sizes as "foreign on at least one" platform. That risk returns, and the side-by-side check is the guard. Every S-45 component and S-46 transition needs a reduced path and a test for it. Dense screens such as Manage need layout work at the largest text size.
+**Reopen if.** A screen at one scale reads wrong on one platform in the side-by-side check, or a teammate's Android phone shows text noticeably smaller or larger than the Pixel at the same settings.
 
 ## Open items that are not decisions yet
 
