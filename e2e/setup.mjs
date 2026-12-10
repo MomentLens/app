@@ -130,15 +130,10 @@ export function smokeEventPayload(name, now = Date.now()) {
   };
 }
 
-// Checks /health once without retry-on-5xx so a 503 from the stable stack stops immediately (D-190).
+// Checks /health once, without retrying, so a server that is down stops the run at once.
 export async function checkServerReady(baseUrl, fetchImpl = fetch) {
   const root = baseUrl.replace(/\/+$/, '');
   const res = await fetchImpl(`${root}/health`);
-  if (res.status === 503) {
-    throw new Error(
-      'Server answered 503 — the stable stack may be running (D-190); smoke runs only against the dev server.',
-    );
-  }
   if (res.status !== 200) {
     throw new Error(`GET /health answered ${res.status}; expected 200 from the dev server.`);
   }

@@ -34,6 +34,7 @@ A slice is not done when the screen renders. It is done when all of these are tr
 - [ ] **Negative tests.** A negative test for each human-read surface the slice touches (an RLS policy, the image-serving endpoint's authorization check, the upload queue's state machine, auth and invite-token handling), and a negative authorization test for every new endpoint: another user, another event, the wrong role (D-68, D-73)
 - [ ] **States.** Loading, empty, and error states exist beside the happy path (Handbook §15)
 - [ ] **Device.** Works on a physical device, not only a simulator, if it touches camera, GPS, or the queue (Handbook §10)
+- [ ] **Opens.** The slice's head, run on the Pixel or the iOS simulator against the dev server, opens to its first screen and signs in with a test account, so nobody is left without a working app until a later slice lands. `n/a` only for a slice that changes nothing under `apps/mobile`, `apps/api`, `packages/shared-types` or `supabase/migrations` (D-201)
 - [ ] **Unit tests.** Unit test for any pure logic in it (Handbook §11.2)
 - [ ] **Dark mode.** Dark mode uses tokens, no hardcoded hex
 - [ ] **Architecture.** `docs/ARCHITECTURE.md` updated in the same PR if the slice added a table, a column, an R2 key, or a job type, written by the done stage as its own commit and named in that PR for Ukasha's review (D-75, D-107)
@@ -67,7 +68,7 @@ Nobody works alone here. The point is that all three machines and the deployed s
 | P0-4 | `GET /health` through to one Expo screen, on a phone, against the deployed API | HB §14.0 Phase 0 |
 | P0-5 | **InsightFace spike on the server.** Blocking. If this fails the worker plan changes. Passed on ARM64 on 2026-09-15; rerun it and D-78's benchmark on the x86-64 server, with burst credits and without, at two and four threads | HB §14.0 Phase 0, D-165, D-166 |
 | P0-6 | Figma tokens into `apps/mobile/tailwind.config.js` | HB §15 |
-| P0-7 | Moved out of Phase 0. The stable stack goes up in Phase 7 and runs only during reviews (D-76, D-78, D-190) | D-76, D-78, D-190 |
+| P0-7 | Moved out of Phase 0, then dropped. No stable stack goes up, and the demo runs on the dev stack (D-201) | D-76, D-78, D-201 |
 | P0-8 | Sentry on the app and the API, on the Education plan | HB §11.5 |
 | P0-9 | **Development build replaces Expo Go.** App name, URL scheme, bundle ID and Android package in `app.json`, `expo-dev-client`, first `expo run:android` on every machine and `expo run:ios` on the Mac, `eas init` | HB §10, HB §13.1 |
 
@@ -257,7 +258,7 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 
 # Phase 7: baseline
 
-Both tracks wait on this phase. It runs from 2026-12-04 to about 16 December 2026 (tentative). Phases 7 to 15 follow D-188 (priority, tracks, gates, the metric set and the rules that changed), D-189 (testing and devices) and D-190 (the stable stack). Ukasha set the owners below on 2026-12-05 and can move any slice. B and C work on Windows, so a step that needs the iOS simulator goes to Ukasha, whoever owns the slice. S-26, the threshold calibration, also runs in this phase: arch §6 lets no demo run on provisional thresholds, so S-35's dataset waits for it, and B and C each owe it 10 photos.
+Both tracks wait on this phase. It runs from 2026-12-04 to about 16 December 2026 (tentative). Phases 7 to 15 follow D-188 (priority, tracks, gates, the metric set and the rules that changed), D-189 (testing and devices) and D-201 (every slice leaves the app working, and the gate's `preview` APK). Ukasha set the owners below on 2026-12-05 and can move any slice. B and C work on Windows, so a step that needs the iOS simulator goes to Ukasha, whoever owns the slice. S-26, the threshold calibration, also runs in this phase, and B and C each owe it 10 photos. Ukasha dropped the stable stack's slice on 2026-12-10 (D-201).
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
@@ -265,11 +266,6 @@ Both tracks wait on this phase. It runs from 2026-12-04 to about 16 December 202
 | S-32a | **Workflow for slices one developer owns**: one PR per slice with a commit per stage in the slice skill (both copies), hb §12 and `AGENTS.md`; the CI job running the RLS and worker SQL suites against a throwaway Postgres with an `auth.uid()` shim on the runner; the `build repo` stage; and a committed Claude Code hook that asks before starting the VM and before any force push | D-195, D-197, D-167, D-116, HB §12 | C | |
 | S-33 | **Test app id, `testID`s and screen capture**: the test app, `me.momentlens.app.test`, a development build added to S-32's `APP_VARIANT` setting, so no run touches the real install on the Pixel; `testID`s on every screen's controls, required by a lint rule; one Maestro smoke flow through sign-in, join, capture and the album on the Pixel, and through sign-in, join and the album on the iOS simulator; a screen catalog in development builds and the bench build, never under the real app id, that opens each screen in a fixed state (loading, empty, loaded, Do Not Publish on, error, light and dark); and a capture script that saves screenshots and tap-target sizes from the Pixel and the iOS simulator and frame times from the bench build on the Pixel, so an agent sees what it built | D-189, D-196, D-198, HB §11.2, HB §13.1 | C | S-32 |
 | S-34 | **Stack upgrade**: every tool and library moved to the newest version out for two weeks where it builds faster, runs faster, lasts longer in support or a later slice needs it, including Expo SDK 58 with every library it moves, macOS 27 and Xcode 27 on the Mac, a native rebuild on every machine, `docs/StackDocs.md` with each dependency's docs at its pinned version, and the metric set run before and after | D-188, D-196, D-199, HB §10, HB §18.4 | C | S-32, S-33 |
-| S-35 | **Stable stack and the switch**: a free-disk check first, release folders for the API and worker capped at two with shared pnpm and uv stores, `scripts/stage.sh stable` and `scripts/stage.sh dev` in under 3 minutes each way, the stable stack's own volumes and bucket on `stable.momentlens.me` with `api.momentlens.me` answering 503 meanwhile, an encrypted backup of the database and the stack's `.env` to R2 at every switch, the stable app as a release build with its own app id, a first demo dataset, and the v1 stable release | D-190, D-76, D-78, HB §13.3, HB §13.4, arch §7, §9 | U | S-34, S-26 |
-
-**S-35 runs commands on the shared server**, and each one needs Ukasha's yes at the time (hb §13.4). So does removing the 151 `loadtest-NNN@momentlens.test` accounts and the load-test event the November audit left on the server, if they are still there.
-
-**S-35's dataset goes through pre-flight, upload and completion** so that `face_process` blurs it. A script that inserts rows with `processed_at` already set publishes unblurred photos (root invariant 1).
 
 ---
 
@@ -279,10 +275,12 @@ From about 16 December to 29 December 2026 (tentative). Ukasha runs the manual p
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-36 | **Platform guideline research**: read the current iOS 27 Human Interface Guidelines and the Android 17 Material pages at their source, and write the rules the redesign follows into a new numbered part of hb §15, each with its source link | D-191, HB §15, HB §16.5 | B | S-35 |
+| S-36 | **Platform guideline research**: read the current iOS 27 Human Interface Guidelines and the Android 17 Material pages at their source, and write the rules the redesign follows into a new numbered part of hb §15, each with its source link | D-191, HB §15, HB §16.5 | B | S-34 |
 | S-37 | **Test checklists**: one per device (Pixel, Redmi, iOS simulator), built from spec §5's error paths, every slice's definition of done, the common edge cases and the three flows D-198 moved from Maestro (sign-up, a Do Not Publish face for a second viewer, the queue while location is denied), with the privacy checks marked for a recording | §5, D-189, D-198, HB §11.2 | B | S-33 |
-| S-38 | **Manual test pass 1**: Ukasha runs the checklists on stable v1 and on dev, agents drive a device for some checks, and the results go to `tests/passes/` with the recordings. Each failure becomes an issue | D-189, §5 | U | S-37, S-35 |
+| S-38 | **Manual test pass 1**: Ukasha runs the checklists on `main` on the dev server, agents drive a device for some checks, and the results go to `tests/passes/` with the recordings. Each failure becomes an issue | D-189, §5 | U | S-37 |
 | S-39 | **Delta audit**: about 17 threads in `.slices/audit/`: re-check every open November finding against today's code (6), audit the Phase 5 and 6 code (6), and audit every screen against S-36's rules (5), then one synthesis | D-188, HB §18.8, §5 | C | S-36, S-38 |
+
+**S-38 starts by removing the 151 `loadtest-NNN@momentlens.test` accounts** and the load-test event the November audit left on the dev server, if they are still there. Each deletion needs Ukasha's yes at the time, because it cannot be undone.
 
 ---
 
@@ -293,7 +291,7 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-40 | **Privacy and correctness fixes**: every finding that could publish an unblurred face, show a file to the wrong person or lose a photo, each with a negative test that failed before the fix, the crowd-detection miss among them (at 640 the detector found 326 of 474 faces on 17 wedding photos and 0 of 27 in a wide shot, and 640 plus 1600 found 472) | §4.11.4, §4.13, §5.4, §5.5, D-57, D-73 | U | S-38, S-39 |
-| S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate cuts stable v1.1 | §5, D-188 | C | S-40 |
+| S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate | §5, D-188 | C | S-40 |
 
 ---
 
@@ -336,7 +334,7 @@ From mid-March to about 1 April 2027 (tentative). The gate is D-191's 200 ms rul
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-58 | **Cold start, lists, images and uploads**: cold start to the first usable screen, FlashList and image-cache tuning, prefetching the next screen's data, and uploads in parallel, so a 5-shot burst stops taking 15.1 s to reach the album | HB §16, §4.13, §4.8 | U | S-50, S-51, S-52, S-53, S-54 |
-| S-59 | **The 200 ms gate**: the metric set on all three devices, every regression over 10% fixed or explained, and stable v2 | D-188, D-191 | C | S-55, S-57, S-58 |
+| S-59 | **The 200 ms gate**: the metric set on all three devices, every regression over 10% fixed or explained, and the gate's `preview` APK | D-188, D-191 | C | S-55, S-57, S-58 |
 
 **S-58 changes the upload queue's state machine**, a human-read surface (D-68).
 
@@ -414,7 +412,7 @@ This is the buffer hb §14.7 describes, which older entries call Phase 7. The fr
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-83 | **Audit 2**: S-39's run over everything since v1 | D-188, HB §18.8 | C | S-59, S-82 |
-| S-84 | **Final fixes and test pass 2**: S-83's findings, then every checklist run again on all three devices, then the freeze and the last stable release | D-189, §5 | U | S-83 |
+| S-84 | **Final fixes and test pass 2**: S-83's findings, then every checklist run again on all three devices, then the freeze, after which the dev server takes only these fixes (D-201) | D-189, §5 | U | S-83 |
 | S-85 | **Demo dataset and rehearsal**: the dataset loaded through the real upload path with video in it, the amended script rehearsed, the standby rehearsal, judge devices a week ahead, the offline recording, and the checklist for installing on the borrowed iPhone | §9, D-44, D-61, D-62, D-79, D-189, HB §14.7 | B | S-84 |
 
 **S-85's dataset goes through the real upload path** so that `face_process` blurs it. A script that inserts rows with `processed_at` already set publishes unblurred photos (root invariant 1).

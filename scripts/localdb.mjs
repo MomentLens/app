@@ -1,5 +1,5 @@
 // A throwaway database for the RLS and worker SQL suites, the way CI's job `RLS and worker SQL,
-// dev project` runs them (D-195, D-197). It never reaches the dev or stable project.
+// dev project` runs them (D-195, D-197). It never reaches the dev server's database.
 //
 //   node scripts/localdb.mjs up     start it; prints the settings the suites need
 //   node scripts/localdb.mjs down   stop it and the stand-in Auth

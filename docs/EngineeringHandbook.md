@@ -483,16 +483,16 @@ The force push drops the PR's approval, so wait for its checks and get it approv
 
 **EAS Build profiles** in `eas.json`:
 - `development`: includes the dev client, for §10's iteration loop.
-- `preview`: internal distribution, for "here, try this build" moments without the dev client attached.
-- `production`: what you demo from at your defense. It builds an APK with internal distribution, because the demo phones get the app by sideload (D-61) and Android's store format, an app bundle, cannot be sideloaded.
+- `preview`: internal distribution, with the JavaScript bundled in, so it opens without Metro. Each phase gate builds one from the gate's commit for anyone who wants to see the app (D-201).
+- `production`: what you demo from at your defense, against the dev server like the other two (D-201). It builds an APK with internal distribution, because the demo phones get the app by sideload (D-61) and Android's store format, an app bundle, cannot be sideloaded.
 
-**App variants.** `APP_VARIANT` in `apps/mobile/app.config.ts` builds the same app under another id, so a run never touches the real install. `bench` is the release build S-32's harness measures, `me.momentlens.app.bench` (D-196). `test` is a development build for Maestro, the screen catalog and agents, `me.momentlens.app.test` (D-198). The stable app gets its own id in S-35 (D-190). `android/` and `ios/` are generated for one variant at a time, so switching needs `expo prebuild --clean` with the new variant's variables; the `android:test` and `ios:test` scripts do it first.
+**App variants.** `APP_VARIANT` in `apps/mobile/app.config.ts` builds the same app under another id, so a run never touches the real install. `bench` is the release build S-32's harness measures, `me.momentlens.app.bench` (D-196). `test` is a development build for Maestro, the screen catalog and agents, `me.momentlens.app.test` (D-198). `android/` and `ios/` are generated for one variant at a time, so switching needs `expo prebuild --clean` with the new variant's variables; the `android:test` and `ios:test` scripts do it first.
 
 ### 13.2 Backend: one server for development and the demo
 
 **Development and the demo run on an Azure VM in UAE North (Dubai) from 15 October 2026.** D-78 explains why. In short, what the team develops and tunes against is what the panel sees, demo morning no longer depends on a laptop booting and a tunnel connecting, and Dubai provides the lowest measured network latency to the team. Until the switch, development ran on an interim server that `docs/ARCHITECTURE.md` §7 names.
 
-**Two environments, one server.** Development uses the dev database and the dev bucket. The stable stack uses the stable database and bucket and runs only during reviews. `scripts/stage.sh` stops one stack and starts the other, because both do not fit on the server at once (D-190, S-35).
+**One stack, for development and the demo.** The server runs the dev database and the dev bucket, and nothing else. From the freeze on 16 May 2027 it takes only S-84's fixes, and the demo runs on it (D-201).
 
 **What the server does not buy you.** It removes the laptop, not the network dependency. Supabase, R2, and the phones are all still on the network. If campus WiFi dies, the demo dies with it, which is why the fallback in §14's Phase 7 is a recorded walkthrough on local storage rather than a seeded dataset that lives in Supabase (D-62).
 
@@ -546,7 +546,7 @@ The worker answers `/health` on `127.0.0.1:8000`, and nginx does not proxy it. F
 
 **Secrets**: EAS environment variables, which replaced EAS Secrets, one set per build profile. Only `EXPO_PUBLIC_` values reach the app and anyone holding the APK can read them, so no secret belongs in a mobile build at all. A `.env` on the server, owned by the `momentlens` user with `chmod 600`, referenced by both systemd units via `EnvironmentFile`. Never commit either.
 
-**Supabase environments**: two databases, both self-hosted on the server (§13.3.1). A **dev** database, your daily one and fine to break, and a **stable** database, what the demo points at, treated carefully. Only one of the two runs at a time, switched with `scripts/stage.sh` (D-190). Do not develop against the database you will demo from. The stack never pauses, so nothing keeps it awake (D-163).
+**Supabase environment**: one database, self-hosted on the server (§13.3.1), and the demo runs on it (D-201). It is fine to break until the 16 May 2027 freeze, and after it only S-84's fixes touch it. S-85 puts the demo dataset in its own event. The stack never pauses, so nothing keeps it awake (D-163).
 
 **Fallback.** The team's Azure for Students, AWS and GCP credits, used in that order, with a standby VM created only for the Phase 15 rehearsal and for demo week (D-79).
 
@@ -714,7 +714,7 @@ Audit 2, the last fixes, test pass 2, and demo rehearsal on real devices in the 
 - **Judge devices** (D-61). The build installed on team-owned Android phones, accounts signed in, at least a week ahead. This is not testable on demo morning.
 - **The offline fallback** (D-62). A recorded walkthrough of the full script on a USB stick and on a laptop in the room. The seeded dataset lives in Supabase, so a network failure takes it too.
 - **The standby rehearsal** (D-79), with the three things §13.3.5 says must exist before it.
-- **The stable stack** (D-190). Switched on with `scripts/stage.sh stable` for every rehearsal and for the demo.
+- **The freeze** (D-201). The demo runs on the dev server, so from 16 May 2027 it takes only S-84's fixes, and every rehearsal runs against it.
 
 Phases 0 through 6 closed by 2026-12-04, and D-188 schedules Phases 7 to 15 against the FYP deadlines.
 

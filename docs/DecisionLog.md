@@ -519,6 +519,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **Cost.** The demo stack runs for the first time a month out. The M1 and Oracle share an architecture, so the remaining risk is configuration, which the Phase 7 rehearsal covers. If the M1 fails in demo week, Oracle only works as the fallback after its `.env` switches to the stable project, because the demo build logs in against stable.
 **Amended (see D-78).** From 2026-10-15 development runs on an Azure Dubai VM instead of the Oracle instance, and the demo stack goes up on that same server rather than on the M1. The one-month timing stands.
 **Amended (see D-190).** The stable stack goes up in Phase 7 and runs only during reviews, switched with `scripts/stage.sh`, instead of going up a month before the demo.
+**Amended (see D-201).** No separate demo stack goes up. The demo runs on the dev stack, which takes only S-84's fixes after the 16 May 2027 freeze.
 
 ### D-77: Pinch-zoom is core, as a named exception to D-44
 **Decision.** Amends D-59 and D-44. The single photo viewer ships with pinch-zoom and pan (spec §2.5) in S-22, although no demo beat shows it. It is the one named exception to D-44's rule that scope is what the demo script shows.
@@ -548,6 +549,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **Amended (see D-165).** The VM is a `Standard_B4ls_v2`: 4 burstable vCPUs on 2 hyperthreaded Intel cores, and 8 GB. The Azure for Students subscription has no quota in UAE North for the two sizes named above. The estimate for v7 AMD cores no longer applies, and the benchmark runs with burst credits and again without.
 **Amended (see D-166).** The bar below applies to the run with burst credits, at the faster of two and four ONNX Runtime threads, not at four threads.
 **Amended (see D-190).** The open item is settled: the stable stack and the dev stack share the server, and only one runs at a time.
+**Amended (see D-201).** The server runs one stack. The switch between a dev and a stable stack that D-190 planned is dropped, and the demo runs on the dev stack.
 
 ### D-79: The standby is a rotation across three student credits, and it runs only twice ⚠
 **Decision.** Amends D-38. The demo-week standby is not one untouched Azure credit. It is the team's Azure for Students, AWS and GCP credits, held across the three members and used in that order, moving to the next when one runs out. The standby VM is created for the Phase 7 rehearsal, deleted, and created again for demo week. It never runs between those two windows.
@@ -2063,6 +2065,7 @@ Changed since. These lines override the entry below:
 **Reopen if.** The department moves a deadline by more than two weeks, or Phase 10 runs past the start of April.
 **Amended (see D-196).** The five transitions, the fixed load, the bench album and touch to destination at p90 are defined there. The iOS simulator never gates, and v1 is the commit on `main` that S-32's PR becomes.
 **Amended (see D-199).** S-34 upgrades the whole stack in one slice, not one slice per upgrade.
+**Amended (see D-201).** A gate builds a `preview` APK from the gate's commit, installs it on a phone and puts its install link in the phase's issue. It no longer cuts a stable release or tests a switch.
 
 ### D-189: Every manual check leaves a row, and iOS is checked on the simulator
 **Decision.** Amends D-61. Ukasha decided this on 2026-12-04.
@@ -2078,20 +2081,9 @@ Changed since. These lines override the entry below:
 **Amended (see D-196).** iOS runs on the simulator of the Xcode that `scripts/doctor.mjs` pins until S-34 moves to Xcode 27. Benchmark runs use their own app id, `me.momentlens.app.bench`.
 **Amended (see D-198).** The test app id is `me.momentlens.app.test`, a development build. `testID`s are named `<screen>.<control>` and a lint rule requires them. One Maestro smoke flow runs on the Pixel and, without capture, on the iOS simulator; hb §11.2's other flows are S-37's checklist rows.
 
-### D-190: The stable stack runs only during reviews
+### D-190: The stable stack runs only during reviews ~~(SUPERSEDED by D-201)~~
 **Decision.** Amends D-76 and D-78. Ukasha decided this on 2026-12-04.
-- Each stable release is a tag on `main`. The API and worker run under systemd, as today, from a release folder built from that tag. The server keeps two, the current release and the one before, sharing pnpm's and uv's package stores so both fit on the 32 GiB disk. The first release, v1, is `main` as S-32 first measures it.
-- `scripts/stage.sh stable` stops the whole dev stack (database, Auth, Realtime, API, worker) and starts the stable stack, which has its own Docker volumes and its own R2 bucket. `scripts/stage.sh dev` switches back. Each direction takes under 3 minutes. One stack runs at a time, because both do not fit in the VM's 8 GiB.
-- Dev is down while stable runs. Ukasha switches before a review and back after it.
-- The stable data is a demo dataset loaded once through the real upload path (root invariant 1). It persists between reviews, so a switch never reseeds.
-- The stable app is a release build with its own app id, installed beside the dev build.
-- The stable stack answers on `stable.momentlens.me`, and `api.momentlens.me` answers 503 while it runs, so a dev build never sends its dev sign-in to the stable Auth and loses it.
-- Each switch backs up the database it stops, as a `pg_dump`, and the Supabase stack's `.env`, which holds its signing keys, to R2. Both are encrypted to a public key whose private half Ukasha keeps, never on the server or in R2.
-- A stable release is cut at each phase gate and before each FYP deadline.
-**Why.** A latest stable version at all times needs something a reviewer can use on any day while experiments run on dev. Running it only during reviews uses no RAM the rest of the time.
-**Rejected.** Git tags alone, which leave nothing to show. Both stacks running at once, which needs a larger VM. Feature flags in one stack, which put the experiments into the version being shown.
-**Cost.** Dev is unavailable during a review, which matters once B and C build again. Each migration runs on the stable database too, at the next release.
-**Reopen if.** B or C build again while reviews are frequent, or the VM gets enough RAM for both stacks.
+**Removed.** The rest of this entry is in git history: `git show 97e599a:docs/DecisionLog.md`.
 
 ### D-191: The frontend direction for Phase 10
 **Decision.** Amends D-124 and D-168. Ukasha decided this on 2026-12-04.
@@ -2238,6 +2230,17 @@ Changed since. These lines override the entry below:
 **Rejected.** One slice per upgrade, as D-188 first said, which repeats the native rebuild on three machines for each one. TypeScript 7 for every tool, which breaks typed linting. Staying on Node 24, which still has support until 2028 but leaves pnpm's runtime pin unused.
 **Cost.** One large PR across five stages. B and C reinstall pnpm, and the VM runs `scripts/provision.sh` again. Two TypeScript compilers can disagree on a type. Every later upgrade updates its row in `docs/StackDocs.md`. S-26 waits for the worker stage.
 **Reopen if.** TypeScript 7 or OpenCV 5 measures slower, or an upgraded library breaks a flow the smoke run and the tests cannot reach.
+
+### D-201: No stable stack, and every slice leaves the app working
+**Decision.** Supersedes D-190 and amends D-76, D-78 and D-188. Ukasha decided this on 2026-12-10, before the stable stack's slice started.
+- The stable stack's slice, which Phase 7 listed after S-34, is dropped. The server runs one stack, the dev stack. Nothing builds `scripts/stage.sh`, release folders, `stable.momentlens.me`, a stable database, a stable app id or the encrypted switch backups.
+- Every slice leaves the app working when it finishes. The done stage runs the slice's head on the Pixel or the iOS simulator and checks that the app opens and signs in, and the Definition of done records it as **Opens.** A slice that would leave the app unable to open until a later slice lands is split or reordered at its read-back.
+- Each phase gate builds a `preview` APK from the gate's commit with `eas build --profile preview --platform android`. Its JavaScript is bundled in, so it opens without Metro, and it talks to the dev server. Its install link goes in the phase's issue, for anyone who wants to see the app.
+- The demo runs on the dev stack. From the freeze on 16 May 2027 the server takes only S-84's fixes. S-85 loads the demo dataset into its own event through the real upload path (root invariant 1) and sets the `production` EAS environment to the dev server's values before it builds the demo APK.
+**Why.** D-188 asked for a working version to show at every point. Ukasha meant that no slice leaves the team without a build that opens, not a second copy of the app kept apart from development. A teammate's development build opens only while a Metro server runs, so the gate's `preview` APK is what they install. The stable stack also needed a second set of Docker volumes and two release folders on a 32 GiB disk Ukasha does not want to grow.
+**Rejected.** Keeping that slice for the demo alone, which builds the switch, the backups and a second database for one day of use. Git tags as the version to show, which still leave a teammate's phone with nothing that opens without Metro. A larger disk, which Azure bills every month whether the VM runs or not.
+**Cost.** Nothing separates experiments from the version a reviewer sees: a broken `main` is what they get, which is what the **Opens.** row guards. Every done stage of a slice that changes the app, the API, the shared types or the schema needs a device run and the VM up for it. The server takes no experiments in the last three weeks before the demo.
+**Reopen if.** A reviewer needs a frozen version while development changes under them, or the server gets the disk and RAM for two stacks.
 
 ## Open items that are not decisions yet
 
