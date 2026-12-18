@@ -73,7 +73,7 @@ It is safe to run again. It keeps everything the file already lists and adds onl
 
 An event can hold 2,000 uploads (spec §4.17), and every run adds some. Before reusing an event, the seeder asks the API how many uploads it has. If fewer than `--upload-budget` (default 1,000) uploads are left after the prefill, it makes a new event for those guests. `--new-events` makes new events for every slot.
 
-Everything it makes stays in the dev database and the `momentlens-dev` bucket, because no endpoint deletes an event. B and C never see these events, since an event list shows only the events an account belongs to.
+Everything it makes stays in the dev database and the `momentlens-dev` bucket; `DELETE /events/:id` soft-deletes an event for 14 days (D-185) and does not remove seeded accounts. B and C never see these events, since an event list shows only the events an account belongs to.
 
 | Flag | Default | Meaning |
 |---|---|---|

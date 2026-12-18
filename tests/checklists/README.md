@@ -11,7 +11,7 @@ Every checklist uses the same check IDs in the same order (`AUTO`, `FLOW`, `JOIN
 ## How to run a pass
 
 1. Copy the template for your device into `tests/passes/<YYYY-MM-DD>-<device>.md` (for example `tests/passes/2026-12-20-pixel-7-pro.md`). Never write pass results into `tests/checklists/`.
-2. Create a matching folder `tests/passes/<YYYY-MM-DD>-<device>/` for screen recordings if your pass captures any. Keep recordings small and never upload real bystanders' photos to public issues without consent.
+2. Create a matching folder `tests/passes/<YYYY-MM-DD>-<device>/` for local screen recordings if your pass captures any. Raw `.mp4` and `.mov` files under `tests/passes/` are gitignored to avoid repository bloat; attach each recording to the slice issue or failure issue on GitHub and link the attachment URL in the `Recording` column. Keep recordings small and never upload real bystanders' photos to public issues without consent.
 3. Ask the developer before starting the Azure dev VM (hb §13.4). Once started, wait until `GET https://api.momentlens.me/health` returns `200` (check every 15 seconds for up to 3 minutes) before running any network check. Deallocate the VM when the pass finishes.
 4. Fill the pass header (device, OS or runtime, tested `main` commit hash, app variant and build fingerprint, tester login, date).
 5. Work through every row and record `Device`, `Build`, `Date`, `Result` (`pass`, `fail`, or `n/a` with a short reason), and `Recording`.
@@ -20,7 +20,7 @@ Every checklist uses the same check IDs in the same order (`AUTO`, `FLOW`, `JOIN
 ## Recording and completion rules (D-189)
 
 - **A check with no row did not run.** Do not delete rows or leave `Result` blank. If a check cannot run on a device, keep the row and write `n/a` with the reason.
-- **Every failed check gets a screen recording**, saved under `tests/passes/<YYYY-MM-DD>-<device>/<CHECK-ID>.mp4` (or `.mov`) and linked in the `Recording` column.
+- **Every failed check gets a screen recording**, saved locally under `tests/passes/<YYYY-MM-DD>-<device>/<CHECK-ID>.mp4` (or `.mov`), attached to the failure issue on GitHub, and linked in the `Recording` column.
 - **Every `[RECORD]` privacy check gets a screen recording, pass or fail.** This covers Do Not Publish, reference photos, blur regions, the self-visible marker, unprocessed-photo visibility, logout cache clearing, and who sees which image variant.
 - Rows marked `(beyond spec §5)` test rules from other docs (`spec §4.17`, `arch §4.1`, `apps/mobile/AGENTS.md`) or ask the tester to observe and record current behavior where `spec §5` is silent.
 
