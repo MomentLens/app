@@ -65,3 +65,7 @@ e2e/.state/
 
 # Dependency docs saved by scripts/stackdocs.mjs (D-199)
 .stackdocs/
+
+# Manual test pass screen recordings stay local and attach to GitHub issues (D-189, S-38)
+tests/passes/*/*.mp4
+tests/passes/*/*.mov

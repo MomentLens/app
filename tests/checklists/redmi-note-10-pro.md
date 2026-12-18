@@ -127,7 +127,7 @@ Redmi Note 10 Pro is the gating phone for every app metric in D-188. Any regress
 | PERF-03 | **Gate:** dropped frames (`Self Jank`, `Other Jank`, `Dropped Frame`, plus `self_jank`) across the 5 transitions, plus manual fast-scroll of the 200-photo bench album (FlashList v2 recycling, no blank stalls or duplicate sticky headers on low-end hardware) (`D-188`, `D-196`, `apps/mobile/AGENTS.md`). | `bench` | | | | | on fail |
 | PERF-04 | **Gate:** shutter to album for 1 shot and a 5-shot burst (`bench/app-android.mjs`) plus manual 5-shot burst capture and upload without camera crash, OOM kill, or lost queue rows (`D-188`, `D-196`). | `bench` | | | | | on fail |
 | PERF-05 | **Gate:** memory usage (peak RSS / PSS during album scroll and photo viewer paging) and APK download size from `bench/app-android.mjs`, plus `node bench/ci.mjs` JS bundle growth <=10% over baseline (`D-188`, `D-196`). | `bench` | | | | | on fail |
-| PERF-06 | **Gate:** run `node bench/report.mjs` and compare every metric against the previous committed Redmi Note 10 Pro result: no regression >10% without a fix or written reason (`D-188`, `D-189`, `D-196`). | `bench` | | | | | on fail |
+| PERF-06 | **Gate:** run `node bench/report.mjs` and compare every metric against the previous committed Redmi Note 10 Pro result: no regression >10% without a fix or written reason (or record as the initial Redmi baseline if no prior Redmi JSON exists in `bench/results/`) (`D-188`, `D-189`, `D-196`). | `bench` | | | | | on fail |
 
 ## J. Shared Definition of done and gate checks (slices:definition-of-done)
 
