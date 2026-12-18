@@ -895,7 +895,7 @@ One table per area, so a slice cites the part it needs.
 | A photo reaches the server hours after it was taken | It takes its place in the album by capture time, below photos taken after it (§4.9, D-147). |
 | Someone uploads a photo that was deleted from the album | It uploads as a new photo, with new files, a fresh face pass and none of the old one's blur regions or flags. A deleted photo is not a duplicate (D-96, D-130). |
 | Two guests upload the same photo and one of them crashes mid-upload | The other's upload is not blocked. Whoever completes first wins, and the other is treated as a duplicate (D-96). This needs both accounts on one phone. From two phones the hashes differ and both copies publish (D-146). |
-| The event reaches its 2,000-photo cap with photos still queued | Each one stays in My Media with "This event is full" and never uploads. The person can delete it (D-97). |
+| The event reaches its 2,000-photo cap with photos still queued | Each one stays in My Media with "This event is full" and never uploads. The person can delete it (D-97). Non-deleted unfinished rows count toward the 2,000 cap; soft-deleted rows do not (arch §4.1). |
 | A user with queued photos is removed or blocked | The app shows Access Removed, and the queued photos stay on the phone, stopped, until the membership is active again (§4.1, D-102). |
 | App force-killed mid-upload | The local SQLite queue resumes the remaining items on next launch. A photo that had passed pre-flight resumes on its existing row instead of being rejected as its own duplicate (§4.8.2). No attempt at guaranteed background completion. |
 
@@ -921,7 +921,7 @@ One table per area, so a slice cites the part it needs.
 
 | Scenario | System behavior |
 |---|---|
-| Admin deletes event mid-event | Attendees notified, 14-day soft delete, download still available. |
+| Admin deletes event mid-event | Admin and active Guests are notified (`event_deleted`) and keep a 14-day read-only window where downloads still work. Photographers receive no `event_deleted` notification and lose access at deletion (D-185, D-187). |
 | Supabase's containers on the server are down while the API runs | Self-hosted Supabase never pauses (D-163), so this is a crash or a stopped stack. Surfaces a clear "temporarily unavailable" state with a retry action. The app learns of it from `GET /health`, which it asks after an API 500 or a Supabase Auth 5xx (§2.5.8, D-161). |
 
 ---
