@@ -46,7 +46,6 @@ async function open(
     consentRequired: entry.consentRequired ?? false,
     unavailable: entry.unavailable ?? false,
   });
-  leavePendingInvite(entry.pendingInvite === true);
   if (entry.draft) startCatalogDraft(entry.draft);
   // The attendee sheet opens from Attendees, inside the event, so both are in the cache by then.
   // The route passes the list's default filters, `search: ''`, so this fills the key it reads.
@@ -59,7 +58,7 @@ async function open(
       queryClient.prefetchInfiniteQuery(attendeeQueryOptions(IDS.event, { search: '' })),
     ]);
   }
-  return entry.href;
+  return { href: entry.href, pendingInvite: entry.pendingInvite === true };
 }
 
 export function CatalogScreen() {
@@ -80,15 +79,27 @@ export function CatalogScreen() {
   // than on a guess of how many frames it takes. Wrapping `{ href, seq }` ensures opening the same
   // href with a different state, role, or theme still triggers replace, and `requestSeq` drops
   // superseded async preloads (such as attendee).
-  const [pending, setPending] = useState<{ href: string; seq: number } | null>(null);
+  //
+  // The invite for Join Confirm is left here, not in open(). Join Confirm clears the pending invite
+  // when its route is removed, and Expo Router 58 reports that removal in a layout effect after the
+  // commit that applies keepOnlyCatalog's RESET. Saved in open(), the invite for one Join Confirm
+  // was cleared by the removal of the one before it, and the screen redirected to Events. This
+  // effect runs after that commit's layout effects.
+  const [pending, setPending] = useState<{
+    href: string;
+    pendingInvite: boolean;
+    seq: number;
+  } | null>(null);
   const requestSeq = useRef(0);
   useEffect(() => {
-    if (pending) router.replace(pending.href as never);
+    if (!pending) return;
+    leavePendingInvite(pending.pendingInvite);
+    router.replace(pending.href as never);
   }, [pending]);
   const go = (...args: Parameters<typeof open>) => {
     const seq = ++requestSeq.current;
-    void open(...args).then((href) => {
-      if (requestSeq.current === seq) setPending({ href, seq });
+    void open(...args).then((opened) => {
+      if (requestSeq.current === seq) setPending({ ...opened, seq });
     });
   };
 
@@ -102,7 +113,9 @@ export function CatalogScreen() {
   }, [params.screen, params.state, params.theme, params.role]);
 
   const insets = useSafeAreaInsets();
-  if (target) return <View className="flex-1 bg-background" />;
+  // e2e/capture.mjs reads this testID as "the link arrived but the screen has not opened yet", so
+  // it never saves this empty view as the target screen.
+  if (target) return <View testID="catalog-pending" className="flex-1 bg-background" />;
 
   return (
     <ScrollView

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 import type { PresignedImage } from '@momentlens/shared-types';
+import { dirname } from 'node:path';
 
 import type * as Gate from '@/features/consent/gate';
 import type * as Api from '@/lib/api';
@@ -301,35 +302,84 @@ describe('the screen catalog', () => {
     });
   });
 
-  it('prunes earlier routes from the nested Stack before opening a catalog screen', () => {
-    for (const catalogName of ['catalog/[screen]', 'catalog/index']) {
-      const dispatch = jest.fn();
-      const focused = { name: catalogName, key: 'catalog-key' };
-      const rootState = {
+  // The root Stack as Expo Router 58 keeps it: a complete state, with routeNames and routeKeySeq.
+  const rootStack = (focused: { name: string; key: string }) => ({
+    key: 'root-stack-key',
+    index: 2,
+    routeKeySeq: 3,
+    type: 'stack',
+    stale: false as const,
+    routeNames: ['(app)', '(auth)', 'catalog/[screen]', 'catalog/index'],
+    routes: [{ name: '(app)', key: '(app)-1' }, { name: '(app)', key: '(app)-2' }, focused],
+  });
+  const resetFor = (stack: ReturnType<typeof rootStack>) => {
+    const dispatch = jest.fn();
+    navigation.keepOnlyCatalog({
+      isReady: () => true,
+      getRootState: () => ({
         key: 'container-key',
         index: 0,
-        routes: [
-          {
-            name: '__root',
-            state: {
-              key: 'root-stack-key',
-              index: 2,
-              routes: [{ name: '(app)' }, { name: '(app)' }, focused],
-            },
-          },
-        ],
-      };
-      navigation.keepOnlyCatalog({
-        isReady: () => true,
-        getRootState: () => rootState,
-        dispatch,
-      });
+        routes: [{ name: '__root', state: stack }],
+      }),
+      dispatch,
+    });
+    return dispatch;
+  };
+
+  it('prunes earlier routes from the nested Stack before opening a catalog screen', () => {
+    for (const catalogName of ['catalog/[screen]', 'catalog/index']) {
+      const focused = { name: catalogName, key: 'catalog-key' };
+      const dispatch = resetFor(rootStack(focused));
       expect(dispatch).toHaveBeenCalledTimes(1);
       expect(dispatch).toHaveBeenCalledWith({
         type: 'RESET',
         target: 'root-stack-key',
-        payload: { index: 0, routes: [focused] },
+        payload: {
+          key: 'root-stack-key',
+          index: 0,
+          routeKeySeq: 3,
+          type: 'stack',
+          stale: false,
+          routeNames: ['(app)', '(auth)', 'catalog/[screen]', 'catalog/index'],
+          routes: [focused],
+        },
       });
+    }
+  });
+
+  // Expo Router 58 drops a partial RESET with a warning and keeps every route (S-38, #296). This
+  // runs the router's own Stack reducer, so a payload it would ignore fails here, not on a phone.
+  it("sends a RESET that Expo Router 58's Stack router applies, where a partial one is ignored", () => {
+    // The routers module alone: the package index pulls in native-stack code Jest cannot load.
+    // If an upgrade moves this file, the test fails loudly, and the upgrade slice re-checks RESET.
+    const routersPath = `${dirname(require.resolve('expo-router/package.json'))}/build/react-navigation/routers`;
+    const { StackRouter, RouterActionHandling } = jest.requireActual<{
+      StackRouter: typeof import('expo-router').StackRouter;
+      RouterActionHandling: typeof import('expo-router').RouterActionHandling;
+    }>(routersPath);
+    const router = StackRouter({});
+    const focused = { name: 'catalog/[screen]', key: 'catalog-key' };
+    const stack = rootStack(focused);
+    const options = { routeNames: stack.routeNames, routeGetIdList: {} };
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const partial = router.getStateForAction(
+        stack as never,
+        { type: 'RESET', payload: { index: 0, routes: [focused] }, target: stack.key } as never,
+        options,
+      );
+      expect(partial).toBe(RouterActionHandling.Unhandled);
+
+      const [[action]] = resetFor(stack).mock.calls as [[never]];
+      const result = router.getStateForAction(stack as never, action, options);
+      expect(result).not.toBe(RouterActionHandling.Unhandled);
+      expect(result).not.toBeNull();
+      const next = (result as { state: ReturnType<typeof rootStack> }).state;
+      expect(next.key).toBe('root-stack-key');
+      expect(next.index).toBe(0);
+      expect(next.routes).toEqual([focused]);
+    } finally {
+      warn.mockRestore();
     }
   });
 
