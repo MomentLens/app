@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "kind": "app-android",
+  "commit": "93f23f8972179ce201f5d8e535b30b31a7ec2ea0",
+  "dirty": true,
+  "dirty_files": [
+    "tests/checklists/ios-simulator.md",
+    "DUBAI-SETUP.md",
+    "HANDOFF.md",
+    "Optimizations.md",
+    "directions.md",
+    "report.md",
+    "session-review/README.md",
+    "session-review/c1.md",
+    "session-review/c2.md",
+    "session-review/c3.md",
+    "session-review/c4.md",
+    "session-review/extract.py",
+    "session-review/stats.py",
+    "skills/system/run-workflow/SKILL.md",
+    "tests/passes/2026-12-19-ios-simulator.md",
+    "tests/passes/2026-12-19-pixel-7-pro.md",
+    "tests/passes/2026-12-19-redmi-note-10-pro.md"
+  ],
+  "started_at": "2026-12-19T19:38:30.021Z",
+  "finished_at": "2026-12-19T19:42:05.479Z",
+  "device": {
+    "name": "Pixel 7 Pro",
+    "model": "Pixel 7 Pro",
+    "os": "Android 17 (API 37)",
+    "fingerprint": "google/cheetah/cheetah:17/CP4A.261205.008.B2/16937301:user/release-keys",
+    "art_compile": "verify, cmdline"
+  },
+  "conditions": {
+    "runs": 10,
+    "app_id": "me.momentlens.app.bench",
+    "album_event": "Bench album 1",
+    "capture_event": "Bench capture 1",
+    "network": "WIFI"
+  },
+  "tools": {
+    "node": "v24.21.0",
+    "trace_processor": "v58.3",
+    "adb": "Android Debug Bridge version 1.0.41"
+  },
+  "metrics": {
+    "cold_start_ms": {
+      "value": 1701,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 10,
+      "p50": 1701,
+      "p90": 1786,
+      "p95": 1898,
+      "min": 1655,
+      "max": 1898
+    },
+    "apk_bytes": {
+      "value": 71044090,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "memory_pss_kb": {
+      "value": 410177,
+      "stat": "single",
+      "unit": "KB",
+      "better": "lower",
+      "samples": 1
+    },
+    "touch_ack_p90_ms": {
+      "value": 21.96643,
+      "stat": "p90",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 40,
+      "p50": 16.625326,
+      "p90": 21.96643,
+      "p95": 24.387735,
+      "min": 6.28715,
+      "max": 27.407511
+    },
+    "touch_to_destination_p90_ms": {
+      "value": 224.740683,
+      "stat": "p90",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 40,
+      "p50": 175.198363,
+      "p90": 224.740683,
+      "p95": 241.807618,
+      "min": 96.290649,
+      "max": 274.857829
+    },
+    "dropped_frames_launch_to_events": {
+      "value": 41,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1503,
+      "self_jank": 29
+    },
+    "dropped_frames_events_to_home": {
+      "value": 122,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1195,
+      "self_jank": 45
+    },
+    "dropped_frames_tile_to_viewer": {
+      "value": 11,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 593,
+      "self_jank": 5
+    },
+    "dropped_frames_home_to_my_media": {
+      "value": 21,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1471,
+      "self_jank": 6
+    },
+    "dropped_frames_my_media_to_capture": {
+      "value": 183,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 1711,
+      "self_jank": 51
+    },
+    "shutter_to_album_one_ms": {
+      "value": 9304,
+      "stat": "single",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 1
+    },
+    "shutter_to_album_burst5_ms": {
+      "value": 18489,
+      "stat": "single",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 1
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}
