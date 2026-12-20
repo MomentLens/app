@@ -3,10 +3,12 @@
 // simulator, and flags tap targets smaller than 48dp (Android) or 44pt (iOS) (D-198, hb §15).
 //
 //   node e2e/capture.mjs --platform android [--serial <id>] [--screen events] [--theme light]
-//   node e2e/capture.mjs --platform ios [--udid <id>] [--screen photo] [--state dnp-other]
+//   node e2e/capture.mjs --platform ios [--udid <id>] [--screen photo] [--state dnp-other] [--settle-ms 1800]
 //
-// Writes nothing into .capture/ until every requested screen finishes; an error or Ctrl-C deletes
-// the staging folder before exiting.
+// On Android each screen is opened from the catalog index and saved only once the phone shows it
+// (waitForAndroidScreen); a screen that never opens is listed in the summary and the run exits 1.
+// `--settle-ms` applies to iOS only. Writes nothing into .capture/ until every requested screen
+// finishes; an error or Ctrl-C deletes the staging folder before exiting.
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,6 +34,24 @@ const TEST_PACKAGE = 'me.momentlens.app.test';
 const SCHEME = 'momentlens-test';
 
 const ANDROID_MIN_DP = 48;
+// The catalog index (`momentlens-test://catalog`) and the empty view the catalog shows between a
+// link arriving and its screen opening (apps/mobile/src/features/catalog/catalog-screen.tsx).
+const CATALOG_INDEX_URL = `${SCHEME}://catalog`;
+const CATALOG_INDEX_TITLE = 'Screen catalog';
+const CATALOG_PENDING_ID = 'catalog-pending';
+// After a stop, the development build opens Expo's launcher, which ignores app links. Expo's
+// dev-client link loads the app from Metro through `adb reverse`, which takes far longer than
+// opening a screen in a running app.
+const METRO_PORT = 8081;
+const METRO_URL = `http://localhost:${METRO_PORT}`;
+const DEV_CLIENT_URL = `${SCHEME}://expo-development-client/?url=${encodeURIComponent(METRO_URL)}`;
+const DEV_LAUNCHER_TEXT = 'DEVELOPMENT SERVERS';
+const ANDROID_COLD_START_TIMEOUT_MS = 120_000;
+// React Native's full-screen error overlay in a development build: a heading from LogBoxInspector
+// and its two footer buttons. The catalog hides warning toasts, not this.
+const RN_ERROR_HEADINGS = ['Render Error', 'Uncaught Error', 'Syntax Error', 'Console Error'];
+const ANDROID_OPEN_TIMEOUT_MS = 20_000;
+const ANDROID_POLL_MS = 250;
 const IOS_MIN_PT = 44;
 const IOS_STATUS_BAR_MAX_Y = 60;
 const IOS_SETTLE_FLOOR_MS = 550;
@@ -159,13 +179,20 @@ export function expandTargets(
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
+// A React Native testID reaches the dump as a bare resource-id (`login.email`). Native views carry
+// `<package>:id/<name>` or `android:id/<name>`, such as the parts inside a Material bottom-nav
+// item, which only the item itself (clickable) responds to.
+function isAppTestId(id) {
+  return Boolean(id) && !id.includes(':id/');
+}
+
 export function auditAndroidTargets(xml, dpi) {
   if (!Number.isFinite(dpi) || dpi <= 0) {
     throw new Error(`Invalid Android display density: ${dpi}`);
   }
   const scale = dpi / 160;
   return parseUiDump(xml)
-    .filter((node) => node.clickable || Boolean(node.id))
+    .filter((node) => node.clickable || isAppTestId(node.id))
     .map((node) => {
       const [x1, y1, x2, y2] = node.bounds;
       const widthDp = round1((x2 - x1) / scale);
@@ -180,6 +207,96 @@ export function auditAndroidTargets(xml, dpi) {
         flagged: widthDp < ANDROID_MIN_DP || heightDp < ANDROID_MIN_DP,
       };
     });
+}
+
+// What an Android dump shows: Expo's launcher, React Native's error overlay, the catalog index, the
+// catalog's empty waiting view, or a screen. The waiting view counts as waiting only while nothing
+// else with a label or testID is drawn: a screen sliding in over it, or a sheet drawn above it,
+// has its own.
+export function classifyAndroidScreen(nodes) {
+  const texts = new Set(nodes.map((n) => n.text).filter(Boolean));
+  if (texts.has(DEV_LAUNCHER_TEXT)) return 'launcher';
+  if (
+    texts.has('Dismiss') &&
+    texts.has('Minimize') &&
+    RN_ERROR_HEADINGS.some((heading) => texts.has(heading))
+  ) {
+    return 'error';
+  }
+  if (nodes.some((n) => n.text === CATALOG_INDEX_TITLE || /^catalog\./.test(n.id))) {
+    return 'index';
+  }
+  const pending = nodes.some((n) => n.id === CATALOG_PENDING_ID);
+  if (pending) {
+    const other = nodes.some(
+      (n) => n.id !== CATALOG_PENDING_ID && (isAppTestId(n.id) || n.text || n.desc),
+    );
+    if (!other) return 'pending';
+  }
+  return 'screen';
+}
+
+function errorHeading(xml) {
+  const nodes = parseUiDump(xml);
+  const heading = RN_ERROR_HEADINGS.find((h) => nodes.some((n) => n.text === h));
+  // The message is the first long text under the heading, such as "Maximum update depth exceeded".
+  const message = nodes.find((n) => n.text.length > 20 && !RN_ERROR_HEADINGS.includes(n.text));
+  return message ? `${heading}: ${message.text.slice(0, 120)}` : heading;
+}
+
+function drawsSomething(nodes) {
+  return nodes.some((n) => isAppTestId(n.id) || n.text || n.desc);
+}
+
+function androidSignature(nodes) {
+  return JSON.stringify(
+    nodes.map((n) => [n.id, n.text, n.desc, n.clickable, n.enabled, n.selected, n.bounds]),
+  );
+}
+
+// Polls the phone's accessibility tree until it shows `want`. For 'index' one read is enough: the
+// next link is handled after this one. For 'screen' it also takes a screenshot after each read
+// and returns the first one taken between two identical reads, so the saved picture and the
+// audited tree are the same frame. Returns `landed: false` if the deadline passes first, and
+// `settled: false` if the screen showed but never held still.
+export async function waitForAndroidScreen({
+  dump,
+  screenshot,
+  want,
+  timeoutMs,
+  pollMs = ANDROID_POLL_MS,
+  signal,
+  now = Date.now,
+}) {
+  const deadline = now() + timeoutMs;
+  let prev = null;
+  let last = null;
+  while (true) {
+    if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
+    const xml = await dump();
+    const nodes = parseUiDump(xml);
+    const kind = classifyAndroidScreen(nodes);
+    // The overlay stays until someone dismisses it, so waiting longer cannot help.
+    if (kind === 'error') return { xml, kind, landed: false, settled: false };
+    // 'app' is any frame of the app itself with something drawn: the bundle has loaded.
+    const matches = want === 'app' ? kind !== 'launcher' && drawsSomething(nodes) : kind === want;
+    if (matches) {
+      if (want !== 'screen') return { xml, kind, landed: true, settled: true };
+      const signature = androidSignature(nodes);
+      if (prev && prev.signature === signature) {
+        return { xml, png: prev.png, kind, landed: true, settled: true };
+      }
+      prev = { signature, png: await screenshot() };
+      last = { xml, png: prev.png, kind, matched: true };
+    } else {
+      prev = null;
+      last = { xml, kind, matched: false };
+    }
+    if (now() >= deadline) {
+      return { ...last, landed: last.matched, settled: false };
+    }
+    await sleep(pollMs, signal);
+  }
 }
 
 function parseBoundsString(raw) {
@@ -357,14 +474,33 @@ export async function waitForStableIosHierarchy({
 }
 
 function formatSummaryMarkdown({ platform, runName, captures, flagged }) {
+  const notRendered = captures.filter((c) => c.status === 'not-rendered');
+  const unsettled = captures.filter((c) => c.status === 'unsettled');
   const lines = [
     `# Screen catalog capture (${platform})`,
     '',
     `- Run: \`${runName}\``,
-    `- Screens captured: ${captures.length}`,
+    `- Screens captured: ${captures.length - notRendered.length} of ${captures.length}`,
     `- Tap targets under ${platform === 'android' ? '48dp' : '44pt'}: ${flagged.length}`,
     '',
   ];
+  if (notRendered.length) {
+    lines.push('## Screens that did not open', '');
+    lines.push(
+      'Each screenshot shows what the phone showed instead. Their tap targets are not audited.',
+    );
+    lines.push('');
+    for (const c of notRendered) lines.push(`- ${c.png}: ${c.detail}`);
+    lines.push('');
+  }
+  if (unsettled.length) {
+    lines.push('## Screens that opened but never held still', '');
+    lines.push('Check these screenshots by eye; the tree kept changing until the deadline.');
+    lines.push('');
+    for (const c of unsettled) lines.push(`- ${c.png}`);
+    lines.push('');
+  }
+  if (notRendered.length || unsettled.length) lines.push('## Tap targets', '');
   if (flagged.length === 0) {
     lines.push('No tap-target size issues flagged.');
   } else {
@@ -435,12 +571,15 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
           ...f,
         });
       }
+      const status = result?.status ?? 'ok';
       captures.push({
         screen: item.screen,
         state: item.state,
         role: item.role,
         theme: item.theme,
         png: `${item.screen}/${stem}.png`,
+        status,
+        ...(result?.detail ? { detail: result.detail } : {}),
         targetCount: targets.length,
         flaggedCount: itemFlagged.length,
       });
@@ -449,6 +588,7 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
         total: items.length,
         item,
         elapsedMs,
+        status,
         targetCount: targets.length,
         flaggedCount: itemFlagged.length,
       });
@@ -459,6 +599,7 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
       runName,
       capturedAt: new Date().toISOString(),
       count: captures.length,
+      notRenderedCount: captures.filter((c) => c.status === 'not-rendered').length,
       flaggedCount: flagged.length,
       flagged,
       captures,
@@ -471,7 +612,13 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
 
     if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
     renameSync(tmpDir, finalDir);
-    return { outDir: finalDir, count: captures.length, flaggedCount: flagged.length, summary };
+    return {
+      outDir: finalDir,
+      count: captures.length,
+      flaggedCount: flagged.length,
+      notRenderedCount: summary.notRenderedCount,
+      summary,
+    };
   } finally {
     try {
       await driver.close?.();
@@ -514,9 +661,23 @@ function execFileAsync(cmd, cmdArgs, { encoding = 'utf8', maxBuffer = 64e6, sign
   });
 }
 
-function createAndroidDriver({ serial, settleMs }) {
+// Opens each screen from the catalog index and waits for the phone to show it, never a fixed
+// sleep. A fixed sleep let links pile up while the app was slow: S-38's first Android run saved
+// 174 of 318 screens blank and many others as the screen before, and the phone kept switching
+// screens after the script exited. Here one link is in flight at a time, and proof that it
+// arrived is the index giving way to something other than the catalog's waiting view.
+export function createAndroidDriver({
+  serial,
+  adbRun = (args, encoding) => execText('adb', args, encoding),
+  timeouts = { coldStart: ANDROID_COLD_START_TIMEOUT_MS, open: ANDROID_OPEN_TIMEOUT_MS },
+  pollMs = ANDROID_POLL_MS,
+  metroStatus = async () => {
+    const res = await fetch(`${METRO_URL}/status`, { signal: AbortSignal.timeout(3_000) });
+    return res.text();
+  },
+}) {
   const adbArgs = serial ? ['-s', serial] : [];
-  const adb = (...a) => execText('adb', [...adbArgs, ...a], 'utf8');
+  const adb = (...a) => adbRun([...adbArgs, ...a], 'utf8');
   const installed = adb('shell', 'pm', 'path', TEST_PACKAGE).trim();
   if (!installed) {
     throw new Error(
@@ -531,24 +692,105 @@ function createAndroidDriver({ serial, settleMs }) {
     throw new Error(`Could not read Android display density from: ${densityOut.trim()}`);
   }
 
+  // `adb shell` concatenates arguments for /system/bin/sh, so quote the URL to protect `&`.
+  const openUrl = (url) =>
+    adb(
+      'shell',
+      'am',
+      'start',
+      '-W',
+      '-a',
+      'android.intent.action.VIEW',
+      '-d',
+      `'${url.replace(/'/g, "'\\''")}'`,
+      TEST_PACKAGE,
+    );
+  const dump = async () => adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
+  const screenshot = async () => adbRun([...adbArgs, 'exec-out', 'screencap', '-p'], null);
+  // A stop clears any link a previous run left queued. The app then loads its bundle from Metro.
+  let coldStart = true;
+
+  async function restartApp(signal) {
+    const status = await metroStatus().catch((err) => err.message);
+    if (!String(status).includes('packager-status:running')) {
+      throw new Error(
+        `Metro is not answering at ${METRO_URL} (${status}). Start it with: pnpm --filter mobile start`,
+      );
+    }
+    adb('shell', 'am', 'force-stop', TEST_PACKAGE);
+    adb('reverse', `tcp:${METRO_PORT}`, `tcp:${METRO_PORT}`);
+    openUrl(DEV_CLIENT_URL);
+    return waitForAndroidScreen({
+      dump,
+      screenshot,
+      want: 'app',
+      timeoutMs: timeouts.coldStart,
+      pollMs,
+      signal,
+    });
+  }
+
+  async function showIndex(signal) {
+    if (coldStart) {
+      coldStart = false;
+      const loaded = await restartApp(signal);
+      if (!loaded.landed) return loaded;
+    }
+    openUrl(CATALOG_INDEX_URL);
+    return waitForAndroidScreen({
+      dump,
+      screenshot,
+      want: 'index',
+      timeoutMs: timeouts.open,
+      pollMs,
+      signal,
+    });
+  }
+
   return {
     async capture(item, { signal } = {}) {
-      // `adb shell` concatenates arguments for /system/bin/sh, so quote the URL to protect `&`.
-      adb(
-        'shell',
-        'am',
-        'start',
-        '-W',
-        '-a',
-        'android.intent.action.VIEW',
-        '-d',
-        `'${item.url.replace(/'/g, "'\\''")}'`,
-        TEST_PACKAGE,
-      );
-      await sleep(settleMs, signal);
-      const png = execText('adb', [...adbArgs, 'exec-out', 'screencap', '-p'], null);
-      const xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
-      return { png, targets: auditAndroidTargets(xml, dpi) };
+      let failure = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        // The second attempt restarts the app, which clears a JS thread that stopped drawing.
+        if (attempt > 1) coldStart = true;
+        const index = await showIndex(signal);
+        if (!index.landed) {
+          failure = {
+            png: await screenshot(),
+            detail:
+              index.kind === 'error'
+                ? `React Native's error overlay covered the catalog index (${errorHeading(index.xml)})`
+                : index.kind === 'launcher'
+                  ? `the app stayed on Expo's launcher instead of loading from ${METRO_URL}`
+                  : `the catalog index never opened (showed ${index.kind})`,
+          };
+          continue;
+        }
+        openUrl(item.url);
+        const shown = await waitForAndroidScreen({
+          dump,
+          screenshot,
+          want: 'screen',
+          timeoutMs: timeouts.open,
+          pollMs,
+          signal,
+        });
+        if (shown.landed) {
+          return {
+            png: shown.png,
+            targets: auditAndroidTargets(shown.xml, dpi),
+            status: shown.settled ? 'ok' : 'unsettled',
+          };
+        }
+        failure = {
+          png: await screenshot(),
+          detail:
+            shown.kind === 'error'
+              ? `React Native's error overlay opened (${errorHeading(shown.xml)})`
+              : `still on the catalog ${shown.kind === 'pending' ? 'waiting view' : 'index'} after ${timeouts.open / 1000}s`,
+        };
+      }
+      return { ...failure, targets: [], status: 'not-rendered' };
     },
   };
 }
@@ -808,7 +1050,7 @@ async function main() {
 
   const driver =
     args.platform === 'android'
-      ? createAndroidDriver({ serial: args.serial, settleMs })
+      ? createAndroidDriver({ serial: args.serial })
       : createIosDriver({ udid: args.udid, settleMs });
 
   const runName = args.out ?? defaultRunName(args.platform);
@@ -826,18 +1068,23 @@ async function main() {
     items,
     driver,
     signal: controller.signal,
-    onProgress: ({ index, total, item, elapsedMs, targetCount, flaggedCount }) => {
+    onProgress: ({ index, total, item, elapsedMs, status, targetCount, flaggedCount }) => {
       const avgMs = (Date.now() - startedAt) / index;
       const etaSec = Math.max(0, Math.round(((total - index) * avgMs) / 1000));
       const sec = (elapsedMs / 1000).toFixed(1);
+      const note = status === 'ok' ? '' : `${status.toUpperCase()}, `;
       process.stderr.write(
-        `[${index}/${total}] ${item.screen} ${item.state}/${item.role}/${item.theme} (${sec}s, ${targetCount} targets, ${flaggedCount} flagged, ETA ${formatEta(etaSec)})\n`,
+        `[${index}/${total}] ${item.screen} ${item.state}/${item.role}/${item.theme} (${note}${sec}s, ${targetCount} targets, ${flaggedCount} flagged, ETA ${formatEta(etaSec)})\n`,
       );
     },
   });
   console.log(
-    `Captured ${result.count} screens to ${result.outDir} (${result.flaggedCount} tap-target warnings).`,
+    `Captured ${result.count - result.notRenderedCount} of ${result.count} screens to ${result.outDir} (${result.flaggedCount} tap-target warnings).`,
   );
+  if (result.notRenderedCount > 0) {
+    console.error(`${result.notRenderedCount} screens did not open; see summary.md.`);
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
