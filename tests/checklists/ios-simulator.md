@@ -4,7 +4,7 @@ iOS simulator checklist (D-189, D-196, D-199). No real iPhone or paid Apple Deve
 
 ## Pass metadata
 
-- **Device:** iOS 27 simulator (`<simulator model, for example iPhone 17>`)
+- **Device:** iOS 27 simulator (`iPhone 18 Pro`)
 - **Xcode / iOS runtime:** `<fill from xcodebuild -version and xcrun simctl list>`
 - **Tested commit (`main`):** `<7-char SHA>`
 - **App builds tested:** `test` (`me.momentlens.app.test`), `real` (`me.momentlens.app`)
