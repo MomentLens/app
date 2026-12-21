@@ -129,12 +129,10 @@ const touchReport = (tip, x, y) => [0x01, tip, 0x00, x & 255, x >> 8, y & 255, y
 const escape = (buf) => [...buf].map((b) => `\\x${b.toString(16).padStart(2, '0')}`).join('');
 export const line = (fd, buf) => `${fd} ${escape(buf)}\n`;
 
-export function tapLines(x, y) {
-  const [rx, ry] = [Math.round(x), Math.round(y)];
-  return (
-    line(TOUCH_FD, input2(touchReport(1, rx, ry))) + line(TOUCH_FD, input2(touchReport(0, rx, ry)))
-  );
-}
+const touchLine = (tip, x, y) =>
+  line(TOUCH_FD, input2(touchReport(tip, Math.round(x), Math.round(y))));
+
+export const tapLines = (x, y) => touchLine(1, x, y) + touchLine(0, x, y);
 const keyLines = (id) => line(KEYS_FD, input2([id, 1])) + line(KEYS_FD, input2([id, 0]));
 
 // `ready` waits a second for Android's input reader to open the new devices, then answers.
@@ -178,6 +176,18 @@ export function startUhid(adbArgs) {
       clearTimeout(timer);
       resolve({
         tap: (x, y) => send(tapLines(x, y)),
+        // A drag with a move each 16 ms, held still at the end so the list stops where the
+        // finger lifts instead of flinging on.
+        swipe: async (x1, y1, x2, y2, ms) => {
+          const steps = Math.max(2, Math.round(ms / 16));
+          send(touchLine(1, x1, y1));
+          for (let i = 1; i <= steps; i += 1) {
+            await new Promise((r) => setTimeout(r, ms / steps));
+            send(touchLine(1, x1 + ((x2 - x1) * i) / steps, y1 + ((y2 - y1) * i) / steps));
+          }
+          await new Promise((r) => setTimeout(r, 150));
+          send(touchLine(0, x2, y2));
+        },
         back: () => send(keyLines(1)),
         wake: () => send(keyLines(2)),
         stop: async () => {
