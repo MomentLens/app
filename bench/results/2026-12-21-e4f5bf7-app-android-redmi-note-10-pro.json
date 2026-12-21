@@ -1,0 +1,143 @@
+{
+  "format": 1,
+  "kind": "app-android",
+  "commit": "e4f5bf7c8108856bb1da5dfde90c7c7370059812",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2026-12-21T13:33:15.787Z",
+  "finished_at": "2026-12-21T13:38:47.139Z",
+  "device": {
+    "name": "Redmi Note 10 Pro",
+    "model": "M2101K6G",
+    "os": "Android 13 (API 33)",
+    "fingerprint": "Redmi/sweet_global/sweet:13/TKQ1.221013.002/V14.0.2.0.TKFMIXM:user/release-keys",
+    "art_compile": "verify, cmdline"
+  },
+  "conditions": {
+    "runs": 10,
+    "app_id": "me.momentlens.app.bench",
+    "album_event": "Bench album 2",
+    "capture_event": "Bench capture 2",
+    "network": "none",
+    "input": "uhid"
+  },
+  "tools": {
+    "node": "v24.21.0",
+    "trace_processor": "v58.3",
+    "adb": "Android Debug Bridge version 1.0.41"
+  },
+  "metrics": {
+    "cold_start_ms": {
+      "value": 2315,
+      "stat": "p50",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 10,
+      "p50": 2315,
+      "p90": 2594,
+      "p95": 2599,
+      "min": 2278,
+      "max": 2599
+    },
+    "apk_bytes": {
+      "value": 71044090,
+      "stat": "single",
+      "unit": "bytes",
+      "better": "lower",
+      "samples": 1
+    },
+    "memory_pss_kb": {
+      "value": 312405,
+      "stat": "single",
+      "unit": "KB",
+      "better": "lower",
+      "samples": 1
+    },
+    "touch_ack_p90_ms": {
+      "value": 53.520312,
+      "stat": "p90",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 40,
+      "p50": 30.323541,
+      "p90": 53.520312,
+      "p95": 56.922239,
+      "min": 9.856823,
+      "max": 80.722084
+    },
+    "touch_to_destination_p90_ms": {
+      "value": 301.009063,
+      "stat": "p90",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 40,
+      "p50": 165.246666,
+      "p90": 301.009063,
+      "p95": 309.365468,
+      "min": 124.103907,
+      "max": 330.361927
+    },
+    "dropped_frames_launch_to_events": {
+      "value": 38,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 699,
+      "self_jank": 37
+    },
+    "dropped_frames_events_to_home": {
+      "value": 147,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 711,
+      "self_jank": 146
+    },
+    "dropped_frames_tile_to_viewer": {
+      "value": 42,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 321,
+      "self_jank": 42
+    },
+    "dropped_frames_home_to_my_media": {
+      "value": 13,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 729,
+      "self_jank": 12
+    },
+    "dropped_frames_my_media_to_capture": {
+      "value": 95,
+      "stat": "single",
+      "unit": "frames",
+      "better": "lower",
+      "samples": 10,
+      "frames_drawn": 552,
+      "self_jank": 58
+    },
+    "shutter_to_album_one_ms": {
+      "value": 11759,
+      "stat": "single",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 1
+    },
+    "shutter_to_album_burst5_ms": {
+      "value": 26051,
+      "stat": "single",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 1
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}
