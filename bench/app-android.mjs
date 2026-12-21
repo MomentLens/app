@@ -364,6 +364,8 @@ async function shoot(log, at, known, shots) {
   );
   checkVoid();
   await back(log, 'my-media');
+  // As above: the tab bar drops a tap that comes right after the screen mark.
+  await sleep(1000);
   await go(log, at.home, 'home');
   const shutters = taken();
   if (shutters.length !== shots)
