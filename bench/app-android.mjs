@@ -3,11 +3,14 @@
 // me.momentlens.app.bench, signed in as bench-guest (setup.mjs). The real install is never touched.
 //
 //   SUPABASE_PUBLISHABLE_KEY=... node bench/app-android.mjs --device "Pixel 7 Pro" [--runs 10]
+//     [--input uhid]
 //
 // The phone is driven with adb alone. One untimed pass reads each screen's accessibility tree for
 // where to tap (lib/ui.mjs). The measured rounds then tap those points with `adb shell input`, under
 // 0.1 s a tap, and learn that a tap landed from the app's own marks, streamed from logcat as they
 // print. A Maestro flow took about 7.5 s a tap and polled the screen to see where it was.
+// `--input uhid` taps through a virtual touchscreen instead (lib/uhid.mjs), for a Xiaomi phone,
+// which refuses `adb shell input`. The timings start at the app's own input event either way.
 //
 // Before every cold start the app is force-stopped and compiled the same way, `-m verify`, which is
 // where a fresh install sits, as a Guest's phone is on the wedding day (D-196). Nothing may be in
@@ -43,6 +46,7 @@ import {
   traceProcessorVersion,
 } from './lib/trace.mjs';
 import { center, findNode, parseUiDump } from './lib/ui.mjs';
+import { startUhid } from './lib/uhid.mjs';
 
 const PKG = 'me.momentlens.app.bench';
 const RUNS_DIR = join(ROOT, 'bench', '.runs');
@@ -56,6 +60,7 @@ const { values: args } = parseArgs({
     runs: { type: 'string', default: '10' },
     'base-url': { type: 'string', default: 'https://api.momentlens.me' },
     'skip-capture': { type: 'boolean', default: false },
+    input: { type: 'string', default: 'adb' },
   },
 });
 
@@ -70,7 +75,10 @@ function adb(...a) {
 }
 const sh = (cmd) => adb('shell', cmd).trim();
 const hostMark = (kind, name, i) => sh(`log -t MLBENCH_HOST "${kind} ${name} ${i}"`);
-const tap = ([x, y]) => sh(`input tap ${x} ${y}`);
+// The virtual touchscreen and keys, when --input uhid started them.
+let uhid = null;
+const tap = ([x, y]) => (uhid ? uhid.tap(x, y) : sh(`input tap ${x} ${y}`));
+const key = (name) => (uhid ? uhid[name]() : sh(`input keyevent KEYCODE_${name.toUpperCase()}`));
 
 // A round's marks, kept beside its trace so a failed round can be read afterwards: the phone's
 // ring buffer has dropped them within minutes.
@@ -120,7 +128,7 @@ async function go(log, point, name) {
 
 async function back(log, name) {
   const from = log.lines.length;
-  sh('input keyevent KEYCODE_BACK');
+  key('back');
   return waitMark(log, from, screen(name), 15000, `screen-${name} mark after Back`);
 }
 
@@ -241,7 +249,10 @@ async function transitions(log, i, at) {
       await waitMark(log, 0, isMark('tile-shown'), 15000, 'tile-shown mark on Home');
     const [x, y] = at[t.at];
     const from = log.lines.length;
-    sh(`log -t MLBENCH_HOST "go ${t.name} ${i}"; input tap ${x} ${y}`);
+    if (uhid) {
+      hostMark('go', t.name, i);
+      tap([x, y]);
+    } else sh(`log -t MLBENCH_HOST "go ${t.name} ${i}"; input tap ${x} ${y}`);
     await waitMark(
       log,
       from,
@@ -333,7 +344,7 @@ async function shoot(log, at, known, shots) {
     await sleep(500);
     // The screen goes off after 5 minutes without a touch, and an app in the background shows
     // no tiles. A wake key resets that timer and never reaches the app.
-    if (k % 120 === 0) sh('input keyevent KEYCODE_WAKEUP');
+    if (k % 120 === 0) key('wake');
     tiles = newTiles();
   }
   if (tiles.size < shots)
@@ -365,6 +376,7 @@ async function main() {
     );
   const runs = Number(args.runs);
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs must be a whole number above 0');
+  if (!['adb', 'uhid'].includes(args.input)) throw new Error('--input is adb or uhid');
   const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!publishableKey) throw new Error('Set SUPABASE_PUBLISHABLE_KEY, from apps/mobile/.env.');
   const tools = {
@@ -386,7 +398,15 @@ async function main() {
   // and `uiautomator dump` is killed while it does. Stopping a package that is not installed is a
   // no-op.
   sh('am force-stop dev.mobile.maestro');
+  if (args.input === 'uhid') uhid = await startUhid(adbArgs);
+  try {
+    await record({ runs, tools, state, api, apk, runDir });
+  } finally {
+    await uhid?.stop();
+  }
+}
 
+async function record({ runs, tools, state, api, apk, runDir }) {
   const { path } = await recordRun({
     kind: 'app-android',
     device: {
@@ -402,6 +422,7 @@ async function main() {
       album_event: state.album.name,
       capture_event: state.capture.name,
       network: defaultNetwork(),
+      input: args.input === 'uhid' ? 'uhid' : 'adb input',
     },
     measure: async () => {
       const at = await discover(state.album.name);
