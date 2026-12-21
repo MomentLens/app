@@ -355,6 +355,14 @@ async function shoot(log, at, known, shots) {
     tap(shutter);
     await sleep(250);
   }
+  // Back while the camera is still saving the last shot aborts it, and the photo is lost (#301).
+  // `adb shell input` took long enough to start that its Back always came after the save; a uhid
+  // key arrives at once. The viewfinder enables its shutter again once the shot is saved.
+  await screenNodes(
+    (ns) => findNode(ns, 'Take photo')?.enabled,
+    'An enabled "Take photo" after the last shot',
+  );
+  checkVoid();
   await back(log, 'my-media');
   await go(log, at.home, 'home');
   const shutters = taken();
