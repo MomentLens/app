@@ -2067,6 +2067,7 @@ Changed since. These lines override the entry below:
 **Amended (see D-196).** The five transitions, the fixed load, the bench album and touch to destination at p90 are defined there. The iOS simulator never gates, and v1 is the commit on `main` that S-32's PR becomes.
 **Amended (see D-199).** S-34 upgrades the whole stack in one slice, not one slice per upgrade.
 **Amended (see D-201).** A gate builds a `preview` APK from the gate's commit, installs it on a phone and puts its install link in the phase's issue. It no longer cuts a stable release or tests a switch.
+**Amended (see D-203).** S-39's audit covers Phases 5 to 7, files its findings as GitHub issues and commits its run under `audits/2026-12-delta/`. An Opus skeptic checks each finding routed to S-40.
 
 ### D-189: Every manual check leaves a row, and iOS is checked on the simulator
 **Decision.** Amends D-61. Ukasha decided this on 2026-12-04.
@@ -2256,6 +2257,17 @@ Changed since. These lines override the entry below:
 **Rejected.** D-112's per-platform type scale, kept for Android's Material numbers, which leaves Android looking smaller beside iOS. Copying the Material 3 Expressive pages, which D-191 rejected. A tablet layout, which no slice owns and no demo device needs.
 **Cost.** D-112 rejected one set of sizes as "foreign on at least one" platform. That risk returns, and the side-by-side check is the guard. Every S-45 component and S-46 transition needs a reduced path and a test for it. Dense screens such as Manage need layout work at the largest text size.
 **Reopen if.** A screen at one scale reads wrong on one platform in the side-by-side check, or a teammate's Android phone shows text noticeably smaller or larger than the Pixel at the same settings.
+
+### D-203: What the delta audit covers, where its output goes, and who checks it
+**Decision.** Amends D-188 for S-39. Ukasha decided this on 2026-12-21, answering S-39's read-back with "go".
+- The audit covers the code merged since the November audit's baseline, `3669b8c` of 2026-11-04: Phases 5 to 7 and S-38's tool fixes, not Phases 5 and 6 alone. S-34's stack upgrade and S-33's screen catalog are part of it.
+- Its output is GitHub issues: one for each finding S-40 fixes, one with a checklist for each S-41 area, and one listing the screens S-54 fixes by hb §15 rule. The run's briefs, rules, bookkeeping script and synthesis are committed under `audits/2026-12-delta/`. Thread reports and scratch stay in `.slices/audit/`.
+- Every finding routed to S-40 gets a second check by an Opus skeptic before its issue is filed. Other findings get none.
+- A November finding is open unless its skeptic marked it wrong. Each re-check gives it one status: fixed (with the commit), still open, owned by a later slice, overtaken by a decision, or not reproducible.
+**Why.** `.slices/` is ignored by git and exists only in Ukasha's clone, but S-40, S-41 and S-54 read this audit's output, and S-83 runs it again with Owner C. S-33 and S-34 merged after S-32 set v1, so without this they would wait for S-83 in May 2027. D-188 allows Sonnet only for inventory and measurement, so November's Sonnet skeptics cannot be reused.
+**Rejected.** Issues only, with the run's files left in one clone. A skeptic for every thread, which about doubles the Opus runs. No skeptic, which sends privacy findings to S-40 unchecked.
+**Cost.** A new top-level folder, `audits/`, and its line in root `AGENTS.md`. About 15 to 30 issues. About three extra Opus runs.
+**Reopen if.** The issue count passes 40, which says findings should be grouped further before filing.
 
 ## Open items that are not decisions yet
 
