@@ -115,6 +115,7 @@ supabase/migrations/
 e2e/             Maestro flows
 loadtest/        k6 load test of the dev server: guests over HTTP and Realtime → see loadtest/README.md
 docs/            spec, handbook, decision log, work slices, ARCHITECTURE.md
+audits/          one folder per audit run: its synthesis, and the briefs and script to run it again
 .claude/skills/  /slice, which runs a work slice: SKILL.md routes to one file per stage in stages/; .agents/skills/slice is Codex's copy, which the gate keeps identical
 .claude/agents/  slice-auditor and slice-verifier, the subagents /slice calls; .codex/agents holds Codex's copies, which the gate checks
 scripts/         doc.mjs (the docs by id), verify.mjs (CI's checks), readiness.mjs, doctor.mjs (check:machine), provision.sh, deploy.sh
