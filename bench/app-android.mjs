@@ -46,7 +46,7 @@ import {
   traceProcessorVersion,
 } from './lib/trace.mjs';
 import { center, findNode, parseUiDump } from './lib/ui.mjs';
-import { startUhid } from './lib/uhid.mjs';
+import { panelSize, startUhid } from './lib/uhid.mjs';
 
 const PKG = 'me.momentlens.app.bench';
 const RUNS_DIR = join(ROOT, 'bench', '.runs');
@@ -79,6 +79,8 @@ const hostMark = (kind, name, i) => sh(`log -t MLBENCH_HOST "${kind} ${name} ${i
 let uhid = null;
 const tap = ([x, y]) => (uhid ? uhid.tap(x, y) : sh(`input tap ${x} ${y}`));
 const key = (name) => (uhid ? uhid[name]() : sh(`input keyevent KEYCODE_${name.toUpperCase()}`));
+const swipe = (x1, y1, x2, y2, ms) =>
+  uhid ? uhid.swipe(x1, y1, x2, y2, ms) : sh(`input swipe ${x1} ${y1} ${x2} ${y2} ${ms}`);
 
 // A round's marks, kept beside its trace so a failed round can be read afterwards: the phone's
 // ring buffer has dropped them within minutes.
@@ -134,9 +136,9 @@ async function back(log, name) {
 
 // The screen's accessibility tree, read again each second until `want` finds what it needs. A dump
 // takes about 2.3 s and loads the phone, so none runs inside a measured step.
-async function screenNodes(want, what) {
+async function screenNodes(want, what, tries = 8) {
   let nodes = [];
-  for (let k = 0; k < 8; k += 1) {
+  for (let k = 0; k < tries; k += 1) {
     const r = spawnSync('adb', [...adbArgs, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], {
       encoding: 'utf8',
       maxBuffer: 16e6,
@@ -155,6 +157,28 @@ async function screenNodes(want, what) {
 }
 async function locate(label, what) {
   return center(findNode(await screenNodes((ns) => findNode(ns, label), what), label));
+}
+let panel;
+async function scrollDown() {
+  panel ??= panelSize(adbArgs);
+  const [w, h] = panel;
+  // Held still at the end, so the list stops where the finger lifts and every round scrolls the
+  // same distance.
+  await swipe(w / 2, h * 0.7, w / 2, h * 0.35, 600);
+  await sleep(800);
+}
+// As locate, scrolling down up to three times for a row below the fold: a phone whose earlier
+// bench events are still live lists them first. Returns the point and how many scrolls it took.
+async function scrollTo(label, what) {
+  for (let s = 0; ; s += 1) {
+    try {
+      const nodes = await screenNodes((ns) => findNode(ns, label), what, s === 0 ? 4 : 2);
+      return { point: center(findNode(nodes, label)), scrolls: s };
+    } catch (e) {
+      if (s === 3) throw e;
+      await scrollDown();
+    }
+  }
 }
 
 // The launch's wm_create_activity line in logcat's events buffer, in phone epoch ms.
@@ -204,7 +228,8 @@ async function discover(eventName) {
   const log = streamMarks(adbArgs, phoneNow());
   try {
     await launch(log);
-    const at = { event: await locate(eventName, `The "${eventName}" row on Events`) };
+    const row = await scrollTo(eventName, `The "${eventName}" row on Events`);
+    const at = { event: row.point, eventName, eventScrolls: row.scrolls };
     await go(log, at.event, 'home');
     const home = await screenNodes(
       (ns) => findNode(ns, 'Event photo') && findNode(ns, 'My Media'),
@@ -247,6 +272,12 @@ async function transitions(log, i, at) {
     // The grid must hold a tile before one is tapped.
     if (t.name === 'tile_to_viewer')
       await waitMark(log, 0, isMark('tile-shown'), 15000, 'tile-shown mark on Home');
+    // A row below the fold is scrolled to and read again before the step's mark, so neither the
+    // scroll nor the dump is timed.
+    if (t.name === 'events_to_home' && at.eventScrolls > 0) {
+      for (let k = 0; k < at.eventScrolls; k += 1) await scrollDown();
+      at.event = await locate(at.eventName, `The "${at.eventName}" row on Events`);
+    }
     const [x, y] = at[t.at];
     const from = log.lines.length;
     if (uhid) {
@@ -360,7 +391,11 @@ async function capture(api, state, at, runDir) {
   const log = streamMarks(adbArgs, phoneNow());
   try {
     await launch(log);
-    await go(log, await locate(state.capture.name, `The "${state.capture.name}" row`), 'home');
+    await go(
+      log,
+      (await scrollTo(state.capture.name, `The "${state.capture.name}" row`)).point,
+      'home',
+    );
     const one = await shoot(log, at, known, 1);
     const burst = await shoot(log, at, known, 5);
     return { one, burst };
