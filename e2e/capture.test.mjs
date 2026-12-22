@@ -22,6 +22,7 @@ import {
   looksAlike,
   pauseAnimations,
   runCapture,
+  screenIsLocked,
   settleIos,
   waitForAndroidScreen,
   wrongScreen,
@@ -274,7 +275,17 @@ const mark = (item, route = item.route) =>
 // screen has drawn. After a stop it shows Expo's launcher and drops app links until the dev-client
 // link loads the app (unless `metroReachable` is false). A screen in `silent` never says it has
 // drawn until the app has started that many times. `opens` sends a screen's link to another route.
-function fakePhone({ screens, silent = {}, opens = {}, metroReachable = true } = {}) {
+// The part of `dumpsys window policy` the driver reads, as the Pixel 7 Pro prints it.
+const windowPolicy = (locked) =>
+  `    KeyguardServiceDelegate\n      showing=${locked}\n      occluded=false\n      interactiveState=INTERACTIVE_STATE_AWAKE\n`;
+
+function fakePhone({
+  screens,
+  silent = {},
+  opens = {},
+  metroReachable = true,
+  policy = windowPolicy(false),
+} = {}) {
   const log = [];
   const settings = new Map([['window_animation_scale', '1.0']]);
   const logcat = new PassThrough();
@@ -284,6 +295,7 @@ function fakePhone({ screens, silent = {}, opens = {}, metroReachable = true } =
   const adbRun = (args) => {
     const cmd = args.join(' ');
     if (cmd.includes('pm path')) return 'package:/data/app/base.apk\n';
+    if (cmd.includes('dumpsys window policy')) return policy;
     if (cmd.includes('wm density')) return 'Physical density: 480\n';
     if (cmd.includes('settings')) {
       const [, , verb, , name, value] = args;
@@ -373,6 +385,14 @@ test('negative: the Android driver saves each screen it asked for, with one link
   await driver.close();
   const links = items.map((item) => item.url);
   assert.deepEqual(phone.log, ['force-stop', DEV_CLIENT, ...links, 'log closed']);
+});
+
+test('negative: a locked phone stops the run before it opens anything', () => {
+  const phone = fakePhone({ screens: {}, policy: windowPolicy(true) });
+  assert.throws(() => androidDriver(phone), /The phone is locked/);
+  assert.deepEqual(phone.log, []);
+  assert.equal(screenIsLocked('interactiveState=INTERACTIVE_STATE_SLEEP'), true);
+  assert.equal(screenIsLocked(windowPolicy(false)), false);
 });
 
 test('the Android driver goes on with uiautomator when the reader is missing or stops, and says so', async () => {
