@@ -380,6 +380,8 @@ Everything else (screens, components, styling, business logic, API calls, state)
 
 **Simulator versus physical device.** Simulators are fine for layout, navigation, and most logic, which is genuinely most of your UI work. They are **bad for this app specifically**: they fake the camera and GPS unreliably or not at all. Given how central the Viewfinder and the verification gate are, plan to do a meaningful share of daily development on a real phone, not just testing at the end. Bugs in those areas will not appear in a simulator.
 
+**Looking at the running app** (D-205). `node scripts/phone.mjs open` starts the test build on the connected phone, `see` prints its screen as text, and `tap`, `type`, `scroll` and `back` each print the screen that follows. `log` prints the app's own log lines and any crash, and `shot` takes a picture for what text cannot show, such as colour. `--ios` opens, photographs and reads the log of the booted simulator. A whole journey is a Maestro flow, and every screen at once is `e2e/capture.mjs` (`e2e/README.md`).
+
 **EAS Update** (OTA JS updates) matters for one week of your life: the week before your defense, when you need a last-minute fix on installed test devices without rebuilding. Set it up in Phase 6, not Phase 0.
 
 ---
@@ -546,7 +548,7 @@ The worker answers `/health` on `127.0.0.1:8000`, and nginx does not proxy it. F
 
 #### 13.3.5 Deploying an update
 
-**Deploying an update** is `ssh momentlens 'sudo bash /srv/momentlens/scripts/deploy.sh'`, through the alias §13.4 sets up. The script pulls, installs the API's dependencies, builds and restarts the API. It reinstalls and restarts the worker whenever the worker files and service unit exist. This also repairs a retry after an earlier deploy advanced Git but failed before restarting the worker. `--skip-worker` leaves the worker alone for that invocation. It never rewrites the units, so a unit change needs `provision.sh`.
+**Deploying an update** is `node scripts/server.mjs deploy`, through the alias §13.4 sets up. It runs `scripts/deploy.sh` on the server. The script pulls, installs the API's dependencies, builds and restarts the API. It reinstalls and restarts the worker whenever the worker files and service unit exist. This also repairs a retry after an earlier deploy advanced Git but failed before restarting the worker. `--skip-worker` leaves the worker alone for that invocation. It never rewrites the units, so a unit change needs `provision.sh`.
 
 **Logs**: `journalctl -u momentlens-worker -f`. Learn this command in week one. It is where every mysterious failure will be explained.
 
@@ -569,12 +571,13 @@ The dev Supabase project and the dev server are shared, so every command here ch
 
 **The VM's hours** (D-200). A native build takes 10 to 20 minutes on the 8 GB Mac, and the VM bills for every one of them if it is already up. So the order is fixed:
 
-1. Run each native build to the end, one at a time, and check that it installed: `adb shell pm list packages | grep momentlens` for an Android phone, `xcrun simctl listapps booted` for the simulator.
-2. Only then ask to start the VM.
-3. Call `https://api.momentlens.me/health` every 15 seconds, for up to 3 minutes, and start the tests when it answers. If it never answers, say so and stop; never start the VM again.
-4. Deallocate it in the reply that reports the last result that needed it, and whenever the next step that needs it is more than 10 minutes away. Deallocating needs no ask.
+1. Run each native build to the end, one at a time, and check that it installed: `node scripts/phone.mjs list` names the builds on each phone and simulator.
+2. Only then ask to start the VM. On a yes, `node scripts/server.mjs up` starts it, calls `/health` every 15 seconds for up to 3 minutes, and says what the server runs. It refuses while a native build runs. If the API never answers, say so and stop; never start the VM again.
+3. Deallocate it, `node scripts/server.mjs down`, in the reply that reports the last result that needed it, and whenever the next step that needs it is more than 10 minutes away. Deallocating needs no ask.
 
 A command an agent expects to take longer than 10 minutes on the developer's machine, such as a native Release build or a Maestro bench round, is the developer's to run. The agent writes `HANDOFF.md`, gives each command in its own block and ends the session. A command of 2 to 10 minutes runs in the background, and the agent waits for its one completion notice without polling.
+
+**`scripts/server.mjs` runs all of it** (D-205): `status`, `up`, `down`, `deploy`, `logs`, `worker`, `migrate`, `sql` and `tunnel`. Run it with no command for the list. It finds the VM through the Azure CLI, so `up` and `down` need an `az login` that can see it. No command but `up` starts the server; the others stop and say it is down.
 
 **Once per machine.**
 
@@ -598,53 +601,46 @@ pnpm exec supabase migration new invite_regenerate   # creates supabase/migratio
 
 **Pushing a migration to the dev project.** The slice owner pushes during the api build, once tests or the phone need the new schema, and tells the team. **A migration that has reached the dev project is frozen.** Never edit or rename it, and never edit one another slice wrote. A change is a new migration (D-116).
 
-The server has to be running. Open the tunnel in a second terminal and leave it open while you push. It forwards port 15432 on your machine to Postgres on the server, a port that stays clear of a Postgres of your own on 5432 and a local Supabase stack on 54322:
-
 ```bash
-ssh -N -L 15432:127.0.0.1:5432 momentlens
+node scripts/server.mjs migrate          # the Local and Remote columns show what is about to go up
+node scripts/server.mjs migrate --push   # pushes them, then lists again
 ```
 
-Then, in the first terminal, with the password percent-encoded if it holds anything but letters and digits:
-
-```bash
-pnpm exec supabase migration list --remote="postgresql://postgres:<password>@127.0.0.1:15432/postgres?sslmode=disable"   # the Local and Remote columns show what is about to go up
-pnpm exec supabase db push --remote="postgresql://postgres:<password>@127.0.0.1:15432/postgres?sslmode=disable"
-```
-
-Supabase CLI 3 runs both commands against a local stack unless `--remote` names the database; its old `--db-url` flag still works until CLI 4 (D-199). The CLI also reads the root `.env`, and stops with "failed to parse environment file" when a line there is neither `KEY=value` nor a `#` comment. `?sslmode=disable` is there because the server's Postgres offers no TLS, and the tunnel already encrypts the connection; without it the CLI refuses to connect. `db push` sends every migration in your checkout that the dev project lacks, so push from the slice's own branch. If `migration list` shows a Remote migration with no Local file, someone pushed from a branch you do not have; the CLI refuses to push until you have it, so `git fetch` and ask the team which branch it came from. The password sits in your shell history after this, so keep that history on your own machine. Nobody pushes to the stable database before Phase 7 (D-76).
+Both open the SSH tunnel themselves and take the address from `DATABASE_URL` in the root `.env`: `postgresql://postgres:<password>@127.0.0.1:15432/postgres`, with the password percent-encoded if it holds anything but letters and digits. Port 15432 stays clear of a Postgres of your own on 5432 and a local Supabase stack on 54322. The Supabase CLI also reads that `.env`, and stops with "failed to parse environment file" when a line there is neither `KEY=value` nor a `#` comment. A push sends every migration in your checkout that the dev project lacks, so push from the slice's own branch. If the list shows a Remote migration with no Local file, someone pushed from a branch you do not have; the CLI refuses to push until you have it, so `git fetch` and ask the team which branch it came from. Nobody pushes to the stable database before Phase 7 (D-76).
 
 **Deploying the dev server.** After a stack that touched `apps/api/`, `worker/` or `supabase/migrations/` merges, whoever merged it deploys `main`:
 
 ```bash
-ssh momentlens 'sudo bash /srv/momentlens/scripts/deploy.sh'
+node scripts/server.mjs deploy
 ```
 
-It pulls the branch the server has checked out, builds and restarts the API, and reinstalls and restarts the worker unless `--skip-worker` is passed (§13.3.5).
+It runs `scripts/deploy.sh` on the server, which pulls `main`, builds and restarts the API, and reinstalls and restarts the worker unless `--skip-worker` is passed (§13.3.5).
 
 **Trying an unmerged API change on a phone.** Every phone talks to `api.momentlens.me`, the dev server, through `EXPO_PUBLIC_API_URL`. To test a slice's API before its stack merges, push its migration first if it has one, then deploy its branch, and put `main` back when you are done. Tell the team both times, because the server runs one branch at a time for all three phones.
 
 ```bash
-ssh momentlens 'sudo bash /srv/momentlens/scripts/deploy.sh --branch feat/s-05-api'
-ssh momentlens 'sudo bash /srv/momentlens/scripts/deploy.sh --branch main'
+node scripts/server.mjs deploy feat/s-05-api
+node scripts/server.mjs deploy main
 ```
 
-`deploy.sh` fast-forwards the server's copy of a branch, so a branch that was force-pushed since its last deploy stops with "Not possible to fast-forward". Put the server on `main`, delete its copy with `ssh momentlens 'sudo -u momentlens git -C /srv/momentlens branch -D feat/s-05-api'`, and deploy the branch again.
+The server fast-forwards its copy of a branch, so one that was force-pushed since its last deploy stops, and the script prints how to clear it.
 
-**Running the worker on your machine against the dev project.** One worker reads the dev project's `jobs` queue at a time (D-123). A local worker started while the server's runs logs that the queue is taken and waits. To run yours, stop the server's and tell the team, then start it again when you are done. While yours runs, it processes every developer's uploads. Your root `.env` needs the four `R2_*` variables for the `momentlens-dev-apac` bucket and `DATABASE_URL` set to the tunnel above, `postgresql://postgres:<password>@127.0.0.1:15432/postgres`, or the worker refuses to start and names what is missing. Keep the tunnel open while the worker runs; when it closes, the worker loses its connection and waits.
+**Running the worker on your machine against the dev project.** One worker reads the dev project's `jobs` queue at a time (D-123). A local worker started while the server's runs logs that the queue is taken and waits. To run yours, stop the server's and tell the team, then start it again when you are done. While yours runs, it processes every developer's uploads. Your root `.env` needs the four `R2_*` variables for the `momentlens-dev-apac` bucket and `DATABASE_URL` set to the tunnel above, `postgresql://postgres:<password>@127.0.0.1:15432/postgres`, or the worker refuses to start and names what is missing. `server.mjs tunnel` holds the tunnel open for as long as the command after it runs.
 
 ```bash
-ssh momentlens 'sudo systemctl stop momentlens-worker'
-ssh momentlens 'sudo systemctl start momentlens-worker'
+node scripts/server.mjs worker stop
+cd worker && node ../scripts/server.mjs tunnel -- .venv/bin/python -m app.main
+node scripts/server.mjs worker start
 ```
 
-**Running the API or `test:rls` on your machine against the dev project.** Both reach Postgres through the same tunnel, so keep it open while they run (D-164). Ask Ukasha for the `momentlens_api` password and the two JWTs, `ANON_KEY_ASYMMETRIC` and `SERVICE_ROLE_KEY_ASYMMETRIC` from the server's `/opt/supabase/docker/.env`, over a private channel. Your root `.env` then needs `SUPABASE_URL=https://api.momentlens.me`, `SUPABASE_PUBLISHABLE_KEY` set to the anon JWT, and `API_DATABASE_URL=postgresql://momentlens_api:<password>@127.0.0.1:15432/postgres`. `pnpm --filter api test:rls` also needs `SUPABASE_SERVICE_ROLE_KEY` set to the service-role JWT and `DATABASE_URL` as the worker has it above. The service-role JWT passes every check Auth makes, so it stays in your root `.env` and nowhere else.
+**Running the API or `test:rls` on your machine against the dev project.** Both reach Postgres through the same tunnel (D-164): `node scripts/server.mjs tunnel -- pnpm --filter api test:rls`. Ask Ukasha for the `momentlens_api` password and the two JWTs, `ANON_KEY_ASYMMETRIC` and `SERVICE_ROLE_KEY_ASYMMETRIC` from the server's `/opt/supabase/docker/.env`, over a private channel. Your root `.env` then needs `SUPABASE_URL=https://api.momentlens.me`, `SUPABASE_PUBLISHABLE_KEY` set to the anon JWT, and `API_DATABASE_URL=postgresql://momentlens_api:<password>@127.0.0.1:15432/postgres`. `pnpm --filter api test:rls` also needs `SUPABASE_SERVICE_ROLE_KEY` set to the service-role JWT and `DATABASE_URL` as the worker has it above. The service-role JWT passes every check Auth makes, so it stays in your root `.env` and nowhere else.
 
 **Reading the server.**
 
 ```bash
-ssh momentlens 'sudo journalctl -u momentlens-api -n 100 --no-pager'
-ssh momentlens 'sudo journalctl -u momentlens-worker -f'
-ssh momentlens 'sudo -u momentlens git -C /srv/momentlens log -1 --oneline --decorate'   # which branch and commit it runs
+node scripts/server.mjs status                              # healthy or not, and which branch and commit it runs
+node scripts/server.mjs logs api --since 10m --grep error
+node scripts/server.mjs sql "select count(*) from media"    # read-only
 ```
 
 **Development builds.** `pnpm --filter mobile android` builds and installs one on a phone over USB (§10 says when to rebuild). EAS builds one in the cloud: from `apps/mobile`, `eas build --profile development --platform android`, then install the APK from the link it prints. EAS needs `eas login` with an account Ukasha has added to the `momentlens` organization on expo.dev. Which of the two works on Windows is still open (§9).
