@@ -9,6 +9,8 @@ import { test } from 'node:test';
 const harness = `
 id() { printf '0\\n'; }
 function [() {
+  # uv makes the worker's venv, and leaves pip out of it.
+  case "$*" in *'/bin/pip ]') return 1 ;; esac
   case "$1" in -d|-f|-x) return 0 ;; esac
   builtin [ "$@"
 }
@@ -18,7 +20,7 @@ runuser() {
     *'rev-parse HEAD'*) printf 'same-head\\n' ;;
     *'hash-object --no-filters --stdin'*) cat > /dev/null; printf 'running-copy\\n' ;;
     *'hash-object --no-filters scripts/deploy.sh'*) printf '%s\\n' "\${PULLED_HASH:-running-copy}" ;;
-    *'/pip install '*) printf 'worker-install\\n' >> "$AUDIT_LOG"; builtin [ "\${FAIL_WORKER:-0}" != 1 ] ;;
+    *'uv pip install '*'.venv/bin/python --no-deps '*) printf 'worker-install\\n' >> "$AUDIT_LOG"; builtin [ "\${FAIL_WORKER:-0}" != 1 ] ;;
     *'app.ai.fetch_model'*) printf 'model-fetch\\n' >> "$AUDIT_LOG"; builtin [ "\${FAIL_MODEL:-0}" != 1 ] ;;
     *) return 0 ;;
   esac
