@@ -4,7 +4,7 @@ Scripts that measure D-188's metric set, as D-196 defines it, into `results/` as
 
 | Script | Measures | Runs against |
 |---|---|---|
-| `ci.mjs` | JS bundle size, API microbenchmarks | nothing shared; CI runs it on every PR |
+| `ci.mjs` | JS bundle size, and that the bundle holds no screen catalog (D-198); API microbenchmarks | nothing shared; CI runs it on every PR that can change them |
 | `app-android.mjs` | cold start, touch acknowledgement p90, touch to destination p90, dropped frames in the five transitions, memory, APK size, shutter to album (one shot and a burst of 5) | the phone and the dev server |
 | `app-ios-sim.mjs` | cold start, indicative only | the pinned Xcode's simulator and the dev server |
 | `server.mjs` | p50 and p95 per endpoint, requests a second per core, Realtime p95 delivery, closes and errors | the dev server, at 150 Guests for 5 minutes |

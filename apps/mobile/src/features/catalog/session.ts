@@ -27,7 +27,7 @@ import {
 } from '@/features/join/pending-invite';
 
 // Release-bundle check: this string is in the catalog's code and nowhere else, so a test can look
-// for it in an exported bundle (__tests__/features/catalog/bundle.test.ts).
+// for it in an exported bundle (bench/ci.mjs).
 export const CATALOG_SENTINEL = 'momentlens-screen-catalog-v1';
 
 const RealDate = Date;
