@@ -355,8 +355,13 @@ verbs.migrate = async (args) => {
     if (r.code !== 0) stop(`supabase ${words.slice(0, 2).join(' ')} failed:\n${text}`);
     return text;
   };
+  let pushed = false;
   await withTunnel(async () => {
-    if (args.includes('--push')) say(await cli('db', 'push', '--yes'));
+    if (args.includes('--push')) {
+      const text = await cli('db', 'push', '--yes');
+      pushed = !text.includes('"upToDate":true');
+      if (pushed) say(text);
+    }
     const text = await cli('migration', 'list');
     const found = migrations(text);
     if (!found) return say(text);
@@ -367,8 +372,7 @@ verbs.migrate = async (args) => {
         `There and not in this checkout: ${found.missing.join(' ')}. The CLI refuses to push until you have them (hb §13.4)`,
       );
   });
-  if (args.includes('--push'))
-    say('A pushed migration is frozen: a change is a new one (D-116). Tell the team.');
+  if (pushed) say('A pushed migration is frozen: a change is a new one (D-116). Tell the team.');
 };
 
 verbs.sql = async ([query, ...rest]) => {
