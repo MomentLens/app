@@ -3,6 +3,9 @@
 // the app uses, and records them in loadtest/.seed/<host>.json for guests.js. Safe to run again:
 // it keeps what the file already holds and adds only what is missing. README.md, "Seeding".
 //
+// With --phones it prepares a stress run instead: a second file, accounts that each join ten events
+// (lib/plan.mjs), check-ins for the phones that upload, and a fresh sign-in for every account.
+//
 // Usage: SUPABASE_PUBLISHABLE_KEY=... node loadtest/seed.mjs --guests 300 [options]
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -11,14 +14,25 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import {
+  accountCount,
+  EVENTS_PER_ACCOUNT,
+  eventCount as eventsFor,
+  firstAccount,
+  GUESTS_PER_EVENT,
+  guestsIn,
+  uploadersIn,
+} from './lib/plan.mjs';
+
 // Spec §4.17. The API refuses more, and this script never asks for more.
-const GUESTS_PER_EVENT = 150;
 const UPLOADS_PER_EVENT = 2000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({
   options: {
     guests: { type: 'string' },
+    phones: { type: 'string' },
+    'upload-share': { type: 'string', default: '0.05' },
     'base-url': { type: 'string', default: 'https://api.momentlens.me' },
     concurrency: { type: 'string', default: '16' },
     'photos-per-event': { type: 'string', default: '0' },
@@ -36,12 +50,15 @@ function count(name, min) {
   return value;
 }
 
-if (args.guests === undefined) {
-  console.error('Usage: node loadtest/seed.mjs --guests N [--base-url URL] [--concurrency 16]');
+if ((args.guests === undefined) === (args.phones === undefined)) {
+  console.error('Usage: node loadtest/seed.mjs --guests N | --phones N [--upload-share 0.05]');
+  console.error('       [--base-url URL] [--concurrency 16]');
   console.error('       [--photos-per-event 0] [--upload-budget 1000] [--new-events]');
   process.exit(2);
 }
-const guests = count('guests', 1);
+const phones = args.phones === undefined ? null : count('phones', 1);
+const guests = phones === null ? count('guests', 1) : accountCount(phones);
+const uploadShare = Number(args['upload-share']);
 const concurrency = count('concurrency', 1);
 const photosPerEvent = count('photos-per-event', 0);
 const uploadBudget = count('upload-budget', 0);
@@ -57,8 +74,30 @@ if (photosPerEvent + uploadBudget > UPLOADS_PER_EVENT) {
 }
 
 const host = new URL(baseUrl).host.replace(':', '_');
-const seedFile = join(here, '.seed', `${host}.json`);
-const eventCount = Math.ceil(guests / GUESTS_PER_EVENT);
+const seedFile = join(here, '.seed', `${host}${phones === null ? '' : '-phones'}.json`);
+const tokenFile = seedFile.replace(/\.json$/, '-tokens.json');
+
+// Where the two kinds of run differ. A ladder run has one account per guest and checks every one
+// in. A stress run reuses each account, and one Admin, across ten events.
+const shape =
+  phones === null
+    ? {
+        events: Math.ceil(guests / GUESTS_PER_EVENT),
+        admin: (slot) => slot,
+        guestStart: (slot) => slot * GUESTS_PER_EVENT,
+        joined: (slot) => Math.min(GUESTS_PER_EVENT, guests - slot * GUESTS_PER_EVENT),
+        verified: (slot) => shape.joined(slot),
+        prefix: 'lt',
+      }
+    : {
+        events: eventsFor(phones),
+        admin: (slot) => Math.floor(slot / EVENTS_PER_ACCOUNT),
+        guestStart: firstAccount,
+        joined: (slot) => guestsIn(slot, phones),
+        verified: (slot) => Math.min(guestsIn(slot, phones), uploadersIn(slot, uploadShare)),
+        prefix: 'lt-phone',
+      };
+const eventCount = shape.events;
 
 async function loadSeed() {
   try {
@@ -78,11 +117,18 @@ async function loadSeed() {
 
 const seed = await loadSeed();
 
-async function save() {
-  await mkdir(dirname(seedFile), { recursive: true });
-  const temp = `${seedFile}.tmp`;
-  await writeFile(temp, `${JSON.stringify(seed, null, 2)}\n`, { mode: 0o600 });
-  await rename(temp, seedFile);
+async function writePrivate(file, value) {
+  await mkdir(dirname(file), { recursive: true });
+  const temp = `${file}.tmp`;
+  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  await rename(temp, file);
+}
+
+// One write at a time, because several events are prepared at once.
+let saving = Promise.resolve();
+function save() {
+  saving = saving.then(() => writePrivate(seedFile, seed));
+  return saving;
 }
 
 async function pool(items, limit, task) {
@@ -150,7 +196,7 @@ async function signIn(email) {
     body: { email, password: seed.password },
   });
   const body = expect(result, [200], `Sign-in for ${email}`);
-  return { token: body.access_token, userId: body.user.id };
+  return { token: body.access_token, userId: body.user.id, at: Date.now() };
 }
 
 // Signs the account up, or signs it in when it already exists. Email autoconfirm is on (arch §7),
@@ -161,7 +207,7 @@ async function account(email, fullName) {
     body: { email, password: seed.password, data: { full_name: fullName } },
   });
   if (result.status === 200 && result.body && result.body.access_token) {
-    return { token: result.body.access_token, userId: result.body.user.id };
+    return { token: result.body.access_token, userId: result.body.user.id, at: Date.now() };
   }
   if (result.status === 422 || result.status === 400) return signIn(email);
   expect(result, [200], `Sign-up for ${email}`);
@@ -255,7 +301,7 @@ async function createEvent(slot, admin) {
     id,
     subEventIds: subEvents.subEvents.map((subEvent) => subEvent.id),
     inviteToken: guestInvite.token,
-    guestStart: slot * GUESTS_PER_EVENT,
+    guestStart: shape.guestStart(slot),
     joined: 0,
     verified: 0,
   };
@@ -266,15 +312,17 @@ async function uploadCount(event, admin) {
   return result.status === 200 ? result.body.uploadCount : null;
 }
 
+const slots = Array.from({ length: eventCount }, (_, slot) => slot);
+
 async function ensureEvents() {
-  for (let slot = 0; slot < eventCount; slot += 1) {
-    const admin = await sessionFor(seed.admins[slot].email);
+  await pool(slots, 4, async (slot) => {
+    const admin = await sessionFor(seed.admins[shape.admin(slot)].email);
     const current = seed.events[slot];
     if (current && !args['new-events']) {
       const used = await uploadCount(current, admin);
       if (used !== null && used + uploadBudget <= UPLOADS_PER_EVENT - photosPerEvent) {
         current.uploadCount = used;
-        continue;
+        return;
       }
       console.log(
         `Event ${slot + 1} has ${used ?? 'an unknown number of'} uploads, so it gets a new event`,
@@ -284,14 +332,14 @@ async function ensureEvents() {
     seed.events[slot].uploadCount = 0;
     console.log(`Created event ${slot + 1}: ${seed.events[slot].id}`);
     await save();
-  }
+  });
 }
 
 // Guests join with the event's Guest invite, as a phone does after opening the link.
 async function joinGuests() {
   for (let slot = 0; slot < eventCount; slot += 1) {
     const event = seed.events[slot];
-    const target = Math.min(GUESTS_PER_EVENT, guests - event.guestStart);
+    const target = shape.joined(slot);
     if (event.joined >= target) continue;
     const indexes = [];
     for (let i = event.guestStart + event.joined; i < event.guestStart + target; i += 1) {
@@ -324,8 +372,9 @@ async function joinGuests() {
 async function verifyGuests() {
   for (let slot = 0; slot < eventCount; slot += 1) {
     const event = seed.events[slot];
-    if (event.verified >= event.joined) continue;
-    const admin = await sessionFor(seed.admins[slot].email);
+    const target = shape.verified(slot);
+    if (event.verified >= target) continue;
+    const admin = await sessionFor(seed.admins[shape.admin(slot)].email);
     const versions = new Map();
     let cursor;
     do {
@@ -339,7 +388,7 @@ async function verifyGuests() {
       cursor = page.nextCursor;
     } while (cursor);
     const todo = [];
-    for (let i = event.guestStart + event.verified; i < event.guestStart + event.joined; i += 1) {
+    for (let i = event.guestStart + event.verified; i < event.guestStart + target; i += 1) {
       todo.push(seed.guests[i].userId);
     }
     console.log(`Event ${slot + 1}: checking in ${todo.length} guests`);
@@ -354,7 +403,7 @@ async function verifyGuests() {
         `Force-verify for ${userId}`,
       );
     });
-    event.verified = event.joined;
+    event.verified = target;
     await save();
   }
 }
@@ -376,7 +425,7 @@ async function prefillPhotos() {
   const thumbnail = await readFile(join(here, 'fixtures', 'thumb.webp'));
   for (let slot = 0; slot < eventCount; slot += 1) {
     const event = seed.events[slot];
-    const admin = await sessionFor(seed.admins[slot].email);
+    const admin = await sessionFor(seed.admins[shape.admin(slot)].email);
     const have = (await uploadCount(event, admin)) ?? 0;
     const need = Math.max(0, photosPerEvent - have);
     if (!need) continue;
@@ -420,17 +469,36 @@ async function prefillPhotos() {
   console.log('Photos uploaded. The worker publishes them over the next minutes.');
 }
 
+// A stress run signs in nobody. Real phones keep a session for weeks, and 25,000 password checks at
+// once would stop Auth before anything else was measured. Tokens last an hour (arch §7), so every
+// account gets a new one before each run.
+async function writeTokens() {
+  const tokens = [];
+  console.log(`Getting a sign-in for ${guests} accounts`);
+  await pool(
+    Array.from({ length: guests }, (_, i) => i),
+    concurrency,
+    async (i) => {
+      const { email } = seed.guests[i];
+      const session = sessions.get(email);
+      const fresh = session && Date.now() - session.at < 10 * 60 * 1000;
+      tokens[i] = (fresh ? session : await signIn(email)).token;
+    },
+  );
+  await writePrivate(tokenFile, tokens);
+}
+
 await ensureAccounts(
   seed.admins,
-  eventCount,
-  (i) => `lt-admin-${String(i + 1).padStart(4, '0')}@momentlens.me`,
+  shape.admin(eventCount - 1) + 1,
+  (i) => `${shape.prefix}-admin-${String(i + 1).padStart(4, '0')}@momentlens.me`,
   (i) => `Load Admin ${i + 1}`,
   'Admin',
 );
 await ensureAccounts(
   seed.guests,
   guests,
-  (i) => `lt-guest-${String(i + 1).padStart(6, '0')}@momentlens.me`,
+  (i) => `${shape.prefix}-guest-${String(i + 1).padStart(6, '0')}@momentlens.me`,
   (i) => `Load Guest ${i + 1}`,
   'Guest',
 );
@@ -438,4 +506,5 @@ await ensureEvents();
 await joinGuests();
 await verifyGuests();
 await prefillPhotos();
-console.log(`Ready: ${guests} guests in ${eventCount} events. Seed file: ${seedFile}`);
+if (phones !== null) await writeTokens();
+console.log(`Ready: ${phones ?? guests} guests in ${eventCount} events. Seed file: ${seedFile}`);

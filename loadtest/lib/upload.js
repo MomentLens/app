@@ -36,10 +36,20 @@ function code(res) {
 
 // One photo the way the upload queue sends it: pre-flight with the hash, both PUTs straight to R2
 // with the presigned URLs, then completion. The server's worker then processes it and sets
-// processed_at, and Realtime tells every phone in the event.
-export function uploadOne({ token, eventId, subEventId, photo, thumbnail, nonce, phase }) {
+// processed_at, and Realtime tells every phone in the event. Resolves to true when it completed.
+// `onMedia` gets the photo's id as soon as its row exists, so a run can record what to delete.
+export async function uploadOne({
+  token,
+  eventId,
+  subEventId,
+  photo,
+  thumbnail,
+  nonce,
+  phase,
+  onMedia,
+}) {
   const bytes = uniqueJpeg(photo, nonce);
-  const pre = uploadApi.preflight(
+  const pre = await uploadApi.preflight(
     token,
     eventId,
     { contentHash: sha256(bytes, 'hex'), subEventId },
@@ -47,23 +57,25 @@ export function uploadOne({ token, eventId, subEventId, photo, thumbnail, nonce,
   );
   if (pre.status !== 201 && pre.status !== 200) {
     uploadFailures.add(1, { phase, step: 'preflight', code: code(pre) });
-    return;
+    return false;
   }
   const { mediaId, photoUploadUrl, thumbnailUploadUrl } = pre.json();
-  const photoPut = uploadApi.put(photoUploadUrl, bytes, 'image/jpeg', phase);
+  if (onMedia) onMedia(mediaId);
+  const photoPut = await uploadApi.put(photoUploadUrl, bytes, 'image/jpeg', phase);
   if (photoPut.status !== 200) {
     uploadFailures.add(1, { phase, step: 'r2_photo', code: String(photoPut.status) });
-    return;
+    return false;
   }
-  const thumbPut = uploadApi.put(thumbnailUploadUrl, thumbnail, 'image/webp', phase);
+  const thumbPut = await uploadApi.put(thumbnailUploadUrl, thumbnail, 'image/webp', phase);
   if (thumbPut.status !== 200) {
     uploadFailures.add(1, { phase, step: 'r2_thumbnail', code: String(thumbPut.status) });
-    return;
+    return false;
   }
-  const done = uploadApi.complete(token, mediaId, phase);
+  const done = await uploadApi.complete(token, mediaId, phase);
   if (done.status !== 200) {
     uploadFailures.add(1, { phase, step: 'complete', code: code(done) });
-    return;
+    return false;
   }
   uploadsCompleted.add(1, { phase });
+  return true;
 }
