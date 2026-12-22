@@ -178,6 +178,40 @@ def test_unlike_faces_get_new_clusters_and_like_ones_in_a_batch_share_one():
     assert existing[0].cluster_id not in (first, third)
 
 
+def test_clustering_answers_as_comparing_one_face_at_a_time_did():
+    """The one-matrix version against the loop it replaced, on faces that join stored clusters,
+    join each other, or start their own."""
+    rng = np.random.default_rng(3)
+    people = rng.normal(size=(12, 512))
+    near = lambda p: (people[p] + 0.6 * rng.normal(size=512)).astype(np.float32)  # noqa: E731
+    existing = [matching.ClusterFace(uuid4(), near(p % 6)) for p in range(60)]
+    faces = [near(int(p)) for p in rng.integers(12, size=40)]
+
+    def slow(threshold):
+        members, results = list(existing), []
+        for face in faces:
+            vector = face / np.linalg.norm(face)
+            rows = np.asarray([m.embedding for m in members])
+            scores = (rows / np.linalg.norm(rows, axis=1, keepdims=True)) @ vector
+            best = int(np.argmax(scores))
+            found = members[best].cluster_id if scores[best] >= threshold else uuid4()
+            members.append(matching.ClusterFace(found, vector))
+            results.append(found)
+        return results
+
+    def shape(ids):
+        # New ids are random, so compare stored ids as they are and new ones by first appearance.
+        stored, seen = {m.cluster_id for m in existing}, {}
+        return [i if i in stored else seen.setdefault(i, len(seen)) for i in ids]
+
+    for threshold in (0.3, 0.6, 0.75):
+        assert shape(matching.cluster(faces, existing, threshold)) == shape(slow(threshold))
+
+
+def test_clustering_no_faces_reads_nothing():
+    assert matching.cluster([], [matching.ClusterFace(uuid4(), unit((0, 1)))], CLUSTER_AT) == []
+
+
 def test_a_face_from_the_reference_photo_itself_never_scores_over_one():
     """A guest can upload their reference selfie to the album too. The two embeddings are then
     equal, and their product rounds to just above 1 for some of them."""

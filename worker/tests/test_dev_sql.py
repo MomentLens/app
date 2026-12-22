@@ -1276,3 +1276,23 @@ def test_a_second_worker_cannot_take_the_lock(database_url):
     finally:
         first.close()
         second.close()
+
+
+def test_looking_ahead_never_counts_as_a_try(conn, store, media_id):
+    first, second = (
+        conn.execute(
+            "select pgmq.send(%s, %s)", (store.queue, Jsonb({"job": "x", "n": n}))
+        ).fetchone()[0]
+        for n in (1, 2)
+    )
+    assert store.next_messages(first, 2) == [{"job": "x", "n": 2}]
+    message = store.read(30)
+    assert (message.msg_id, message.read_ct) == (first, 1)
+    assert store.read(30).read_ct == 1, "the peek at the second message was not a read"
+    assert store.next_messages(second, 2) == []
+
+
+def test_upload_keys_leave_out_photos_a_job_has_handled(conn, store, media_id):
+    assert store.upload_keys([uuid4(), media_id]) == [f"{media_id}/upload.jpg"]
+    conn.execute("update public.media set variant_version = 1 where id = %s", (media_id,))
+    assert store.upload_keys([media_id]) == []

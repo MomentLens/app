@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
@@ -33,6 +34,10 @@ from app.ai.matching import Reference
 from app.db import BlurRegion, DnpSubject, MediaRow
 
 log = logging.getLogger("momentlens.worker.jobs")
+
+# How many of one photo's files go to R2 at the same time. A request costs up to a second or more
+# from the server, whatever its size, and a photo with one subject writes four files.
+UPLOADS_AT_ONCE = 4
 
 
 class Face(Protocol):
@@ -121,25 +126,33 @@ def write(
         return Files(upload_key, upload_thumb_key, [])
 
     image = load()
-
-    def put(key: str, thumb_key: str, blurred: tuple[int, ...]) -> None:
-        out = blur.apply(image, [faces[i] for i in blurred], regions)
-        writer.put(key, blur.encode_full(out), "image/jpeg")
-        writer.put(thumb_key, blur.thumbnail(out), "image/webp")
-
     public_key = storage.public_key(media_id, version)
     public_thumb_key = storage.public_thumb_key(media_id, version)
-    put(public_key, public_thumb_key, chosen.public)
-
-    subjects = []
-    for subject_id, blurred in chosen.subjects.items():
-        subject = DnpSubject(
+    subjects = [
+        DnpSubject(
             subject_id=subject_id,
             variant_key=storage.subject_key(media_id, subject_id, version),
             variant_thumb_key=storage.subject_thumb_key(media_id, subject_id, version),
         )
-        put(subject.variant_key, subject.variant_thumb_key, blurred)
-        subjects.append(subject)
+        for subject_id in chosen.subjects
+    ]
+
+    # Each file is blurred and encoded here and sent from the pool. Leaving the pool waits for
+    # every send, a failed one included, so nothing is still writing when this returns or raises.
+    sends: list[Future[None]] = []
+    with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-put") as pool:
+
+        def put(key: str, thumb_key: str, blurred: tuple[int, ...]) -> None:
+            out = blur.apply(image, [faces[i] for i in blurred], regions)
+            sends.append(pool.submit(writer.put, key, blur.encode_full(out), "image/jpeg"))
+            sends.append(pool.submit(writer.put, thumb_key, blur.thumbnail(out), "image/webp"))
+
+        put(public_key, public_thumb_key, chosen.public)
+        for subject in subjects:
+            put(subject.variant_key, subject.variant_thumb_key, chosen.subjects[subject.subject_id])
+    # Raises the first failure, so the job commits only when every file is in R2 (root invariant 1).
+    for send in sends:
+        send.result()
     return Files(public_key, public_thumb_key, subjects)
 
 

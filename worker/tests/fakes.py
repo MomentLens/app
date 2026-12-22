@@ -384,6 +384,16 @@ class FakeStore:
         message.hidden = True
         return Message(message.msg_id, message.read_ct, copy.deepcopy(message.body))
 
+    def next_messages(self, after: int, limit: int) -> list[Any]:
+        waiting = [m for i, m in sorted(self.state.messages.items()) if i > after and not m.hidden]
+        return [m.body for m in waiting[:limit]]
+
+    def upload_keys(self, media_ids: list[UUID]) -> list[str]:
+        rows = [self.state.media[i] for i in media_ids if i in self.state.media]
+        return [
+            r["upload_key"] for r in rows if r["variant_version"] == 0 and r["deleted_at"] is None
+        ]
+
     def delete(self, msg_id: int) -> None:
         self.fault("delete")
         self.state.messages.pop(msg_id, None)
@@ -510,7 +520,8 @@ class FakeStorage:
         self.deletes: list[str] = []
         # Every prefix listed, in order.
         self.lists: list[str] = []
-        # Errors the next PUTs or DELETEs raise, in order.
+        # Errors the next PUTs of a full file, or DELETEs, raise in order. A thumbnail takes
+        # none: it goes up beside its full file, and one try would otherwise use up two errors.
         self.put_faults: list[Exception] = []
         self.delete_faults: list[Exception] = []
         # Errors the next reads raise, in order, before any object is looked up.
@@ -518,6 +529,11 @@ class FakeStorage:
         # What the next probes answer, in order. True once the list runs out.
         self.probe_answers: list[bool] = []
         self.probes = 0
+        # What the loop last asked to fetch ahead, one entry per message.
+        self.ahead: list[list[str]] = []
+
+    def read_ahead(self, keys: list[str]) -> None:
+        self.ahead.append(list(keys))
 
     def read(self, key: str) -> bytes:
         self.reads.append(key)
@@ -532,7 +548,7 @@ class FakeStorage:
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.puts.append((key, content_type))
-        if self.put_faults:
+        if self.put_faults and content_type == "image/jpeg":
             raise self.put_faults.pop(0)
         self.objects[key] = data
 

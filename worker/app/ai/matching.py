@@ -75,20 +75,27 @@ def cluster(
     D-172)."""
     if threshold is None:
         return [None] * len(faces)
-    members = list(existing)
+    if not faces:
+        return []
+    # One matrix for the clusters already stored and one product for every new face. Building the
+    # matrix again for each face made a photo cost faces x stored faces.
+    vectors = _unit(faces)
+    stored = vectors @ _unit([m.embedding for m in existing]).T if existing else None
     results: list[UUID | None] = []
-    for face in faces:
-        vector = _unit([face])[0]
+    for i, vector in enumerate(vectors):
         chosen: UUID | None = None
-        if members:
-            row = _unit([m.embedding for m in members]) @ vector
+        score = -np.inf
+        if stored is not None:
+            best = int(np.argmax(stored[i]))
+            score, chosen = float(stored[i, best]), existing[best].cluster_id
+        if i:
+            # The photo's earlier faces come after every stored one, so an equal score keeps the
+            # stored cluster.
+            row = vectors[:i] @ vector
             best = int(np.argmax(row))
-            if float(row[best]) >= threshold:
-                chosen = members[best].cluster_id
-        if chosen is None:
-            chosen = uuid4()
-        members.append(ClusterFace(chosen, vector))
-        results.append(chosen)
+            if float(row[best]) > score:
+                score, chosen = float(row[best]), results[best]
+        results.append(chosen if score >= threshold else uuid4())
     return results
 
 

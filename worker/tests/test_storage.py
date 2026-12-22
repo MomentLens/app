@@ -48,6 +48,32 @@ def test_read_returns_the_bytes(stubbed):
     assert storage.read("a/upload.jpg") == b"jpeg bytes"
 
 
+def test_a_photo_fetched_ahead_is_read_once(stubbed):
+    storage, stubber, _ = stubbed
+    stubber.add_response("get_object", {"Body": body(b"next")}, {"Bucket": BUCKET, "Key": "b"})
+    storage.read_ahead(["b"])
+    # The stubber has one answer, so a second request would fail.
+    storage.read_ahead(["b"])
+    assert storage.read("b") == b"next"
+
+
+def test_a_failed_fetch_ahead_is_read_again_and_costs_no_try(stubbed):
+    storage, stubber, _ = stubbed
+    stubber.add_client_error("get_object", "InternalError", http_status_code=500)
+    stubber.add_response("get_object", {"Body": body(b"second")}, {"Bucket": BUCKET, "Key": "b"})
+    storage.read_ahead(["b"])
+    assert storage.read("b") == b"second"
+
+
+def test_a_photo_fetched_ahead_and_no_longer_wanted_is_let_go(stubbed):
+    storage, stubber, _ = stubbed
+    stubber.add_response("get_object", {"Body": body(b"old")}, {"Bucket": BUCKET, "Key": "b"})
+    storage.read_ahead(["b"])
+    storage._ahead["b"].result()
+    storage.read_ahead([])
+    assert storage._ahead == {}
+
+
 def test_no_such_key_is_missing(stubbed):
     storage, stubber, _ = stubbed
     stubber.add_client_error("get_object", "NoSuchKey", http_status_code=404)

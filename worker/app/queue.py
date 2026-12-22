@@ -2,7 +2,7 @@
 
 Each function runs one statement on the cursor it is given, so the caller decides whether it
 commits alone or inside a transaction (app/db.py). Queue names reach SQL as parameters, except
-in `unhide`, which names pgmq's table for the queue and checks the name first.
+in `unhide` and `peek`, which name pgmq's table for the queue and check the name first.
 """
 
 from __future__ import annotations
@@ -37,6 +37,19 @@ def read(cur: Cursor[Any], queue: str, visibility_timeout_s: int) -> Message | N
     return None if row is None else Message(msg_id=row[0], read_ct=row[1], body=row[2])
 
 
+def peek(cur: Cursor[Any], queue: str, after: int, limit: int) -> list[Any]:
+    """The bodies of the next messages after `after`, oldest first, without reading them: read_ct
+    and vt stay as they are, so a peek never counts as a try (D-123)."""
+    cur.execute(
+        sql.SQL(
+            "select message from {} where msg_id > %s and vt <= clock_timestamp()"
+            " order by msg_id limit %s"
+        ).format(_table(queue)),
+        (after, limit),
+    )
+    return [row[0] for row in cur.fetchall()]
+
+
 def delete(cur: Cursor[Any], queue: str, msg_id: int) -> bool:
     cur.execute("select pgmq.delete(%s::text, %s::bigint)", (queue, msg_id))
     row = cur.fetchone()
@@ -60,13 +73,17 @@ def unhide(cur: Cursor[Any], queue: str) -> list[int]:
     A message with read_ct 0 has never been read, so a future vt there is a delay its sender
     asked for, and it stays.
     """
-    if not _QUEUE_NAME.match(queue):
-        raise ValueError(f"not a pgmq queue name: {queue!r}")
     cur.execute(
         sql.SQL(
             "update {} set vt = clock_timestamp()"
             " where vt > clock_timestamp() and read_ct > 0"
             " returning msg_id"
-        ).format(sql.Identifier("pgmq", f"q_{queue}"))
+        ).format(_table(queue))
     )
     return sorted(row[0] for row in cur.fetchall())
+
+
+def _table(queue: str) -> sql.Identifier:
+    if not _QUEUE_NAME.match(queue):
+        raise ValueError(f"not a pgmq queue name: {queue!r}")
+    return sql.Identifier("pgmq", f"q_{queue}")

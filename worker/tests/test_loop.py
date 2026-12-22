@@ -39,6 +39,28 @@ def test_a_failed_message_runs_again_before_a_newer_one():
     assert store.state.media[second]["variant_version"] == 2
 
 
+def test_the_next_photos_are_fetched_while_one_is_worked_on():
+    store, storage = FakeStore(), FakeStorage()
+    photo(store, storage)
+    waiting = [store.add_media() for _ in range(3)]
+    handled = store.add_media(variant_version=1)
+    # Nothing behind the first message may stop it: an unknown job, a bad id, no body.
+    store.send({"job": "blur_region", "media_id": str(uuid4())})
+    store.send({"job": "face_process", "media_id": "not a uuid"})
+    for media_id in [handled, *waiting]:
+        store.send({"job": "face_process", "media_id": str(media_id)})
+    worker = make_worker(store, storage)
+
+    ahead = []
+    while store.state.messages and len(ahead) < 4:
+        worker.step()
+        ahead = storage.ahead
+
+    key = {m: store.state.media[m]["upload_key"] for m in waiting}
+    # Two messages ahead each time, and only photos face_process has still to handle.
+    assert ahead == [[], [], [key[waiting[0]]], [key[waiting[0]], key[waiting[1]]]]
+
+
 def test_a_crash_counts_as_a_try():
     store, storage = FakeStore(), FakeStorage()
     media_id, msg_id = photo(store, storage)
