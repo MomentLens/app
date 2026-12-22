@@ -242,10 +242,11 @@ def test_with_no_threshold_every_face_is_blurred_and_nobody_is_a_subject(detecte
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
-    assert [key for key, _ in storage.puts] == [
+    # The two go to R2 at the same time, in either order.
+    assert {key for key, _ in storage.puts} == {
         f"{media_id}/public_v1.jpg",
         f"{media_id}/public_thumb_v1.webp",
-    ]
+    }
     assert blurred_faces(storage, media_id, row["public_key"], row["public_thumb_key"]) == {
         0,
         1,
@@ -391,7 +392,9 @@ def test_a_failed_put_writes_no_row_and_the_retry_rewrites_the_same_keys(detecte
     drain(worker)
 
     full = f"{media_id}/public_v1.jpg"
-    assert [key for key, _ in storage.puts] == [full, full, f"{media_id}/public_thumb_v1.webp"]
+    thumb = f"{media_id}/public_thumb_v1.webp"
+    assert sorted(key for key, _ in storage.puts) == sorted([full, thumb] * 2)
+    assert full in storage.objects and thumb in storage.objects
     assert store.state.media[media_id]["public_key"] == full
     assert len(store.state.faces[media_id]) == 3
 

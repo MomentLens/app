@@ -512,6 +512,23 @@ class Store:
         with self._statement() as cur:
             return queue.read(cur, self.queue, visibility_timeout_s)
 
+    def next_messages(self, after: int, limit: int) -> list[Any]:
+        """The bodies of the messages behind `after`, unread, for the loop to fetch ahead."""
+        with self._statement() as cur:
+            return queue.peek(cur, self.queue, after, limit)
+
+    def upload_keys(self, media_ids: Sequence[UUID]) -> list[str]:
+        """The upload keys of the photos among these that face_process has not handled, in the
+        order given."""
+        with self._statement() as cur:
+            cur.execute(
+                "select upload_key from public.media"
+                " where id = any(%s) and variant_version = 0 and deleted_at is null"
+                " order by array_position(%s, id)",
+                (list(media_ids), list(media_ids)),
+            )
+            return [row[0] for row in cur.fetchall()]
+
     def delete(self, msg_id: int) -> None:
         with self._statement() as cur:
             queue.delete(cur, self.queue, msg_id)
@@ -620,7 +637,7 @@ class Store:
 
     def faces(self, media_id: UUID) -> list[StoredFace]:
         """The photo's face rows as face_process stored them, through face_media_idx."""
-        with self._statement() as cur:
+        with self._statement(binary=True) as cur:
             cur.execute(
                 f"select {_FACE_COLUMNS} from public.face f"
                 " where f.media_id = %s order by f.created_at, f.id",
@@ -634,7 +651,7 @@ class Store:
         (D-130), written by a job, so variant_version above 0, and with at least one face. A
         photo with no face cannot change. Scoped to the one event, so no other event's photo is
         read (D-129)."""
-        with self._statement() as cur:
+        with self._statement(binary=True) as cur:
             cur.execute(
                 "select m.id, m.event_id, m.upload_key, m.upload_thumb_key, m.public_key,"
                 " m.public_thumb_key, m.variant_version, m.processed_at is not null,"
@@ -678,9 +695,9 @@ class Store:
     def clustered_faces(self, event_id: UUID) -> list[ClusterFace]:
         """Every unmatched face already in an Unknown cluster in the event, for clustering a new
         photo's faces (D-74). Deleted photos are left out (D-130)."""
-        with self._statement() as cur:
+        with self._statement(binary=True) as cur:
             cur.execute(
-                "select f.cluster_id, f.embedding::text from public.face f"
+                "select f.cluster_id, f.embedding from public.face f"
                 " join public.media m on m.id = f.media_id"
                 " where m.event_id = %s and m.deleted_at is null and f.cluster_id is not null"
                 " order by f.created_at, f.id",
@@ -704,9 +721,9 @@ class Store:
 
     def _references(self, event_id: UUID, condition: str) -> list[Reference]:
         # `condition` is one of the two literals above, never input.
-        with self._statement() as cur:
+        with self._statement(binary=True) as cur:
             cur.execute(
-                "select r.subject_id, r.embedding::text from public.face_reference r"
+                "select r.subject_id, r.embedding from public.face_reference r"
                 " join public.subject s on s.id = r.subject_id"
                 " join public.membership m on m.user_id = s.user_id and m.event_id = r.event_id"
                 f" where r.event_id = %s and r.status = 'accepted' and {condition}"
@@ -751,13 +768,17 @@ class Store:
             raise
 
     @contextmanager
-    def _statement(self) -> Iterator[psycopg.Cursor[Any]]:
-        with self._guard(), self._live().cursor() as cur:
-            yield cur
+    def _statement(self, *, binary: bool = False) -> Iterator[psycopg.Cursor[Any]]:
+        """`binary` asks Postgres for its binary format, which parse_vector needs. As text, an
+        event's 12,766 stored faces were 79 MB and took five times as long to read."""
+        with self._guard():
+            conn = self._live()
+            with conn.cursor(binary=True) if binary else conn.cursor() as cur:
+                yield cur
 
 
 _FACE_COLUMNS = (
-    "f.id, f.x, f.y, f.width, f.height, f.embedding::text, f.matched_subject_id, f.similarity,"
+    "f.id, f.x, f.y, f.width, f.height, f.embedding, f.matched_subject_id, f.similarity,"
     " f.cluster_id, f.dnp_subject_id"
 )
 
@@ -783,9 +804,10 @@ def vector_literal(embedding: np.ndarray) -> str:
     return "[" + ",".join(format(float(v), ".9g") for v in np.ravel(embedding)) + "]"
 
 
-def parse_vector(text: str) -> np.ndarray:
-    """A pgvector value read as `::text`, `[v1,v2,...]`, as float32."""
-    return np.array(text.strip("[]").split(","), dtype=np.float32)
+def parse_vector(data: bytes) -> np.ndarray:
+    """A pgvector value from a binary cursor, as float32: a 4-byte header, then each number as a
+    big-endian float4 (pgvector's vector_send)."""
+    return np.frombuffer(data, dtype=">f4", offset=4).astype(np.float32)
 
 
 def _first_line(error: BaseException) -> str:

@@ -69,9 +69,9 @@ def test_writes_new_versioned_files_and_points_the_row_at_them():
     assert row["public_key"] == f"{media_id}/public_v4.jpg"
     assert row["public_thumb_key"] == f"{media_id}/public_thumb_v4.webp"
     assert row["variant_version"] == 4
-    assert storage.puts == [
-        (f"{media_id}/public_v4.jpg", "image/jpeg"),
+    assert sorted(storage.puts) == [
         (f"{media_id}/public_thumb_v4.webp", "image/webp"),
+        (f"{media_id}/public_v4.jpg", "image/jpeg"),
     ]
     assert msg_id not in store.state.messages
     assert store.state.archived == {} and worker.report.calls == []
@@ -171,7 +171,8 @@ def test_a_failed_put_leaves_the_row_and_the_retry_rewrites_the_same_keys():
     drain(worker)
 
     full, thumb = f"{media_id}/public_v6.jpg", f"{media_id}/public_thumb_v6.webp"
-    assert [key for key, _ in storage.puts] == [full, full, thumb]
+    assert sorted(key for key, _ in storage.puts) == sorted([full, thumb] * 2)
+    assert full in storage.objects and thumb in storage.objects
     assert store.state.media[media_id]["public_key"] == full
     assert store.state.media[media_id]["variant_version"] == 6
 

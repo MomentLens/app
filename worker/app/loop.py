@@ -34,16 +34,18 @@ from pydantic import ValidationError
 
 from app.db import Archive, DatabaseUnavailable, Store
 from app.images import DecodeError
-from app.jobs import media_delete
+from app.jobs import face_process, media_delete
 from app.jobs.base import ArchiveNow, Job, JobContext, JobMessage
 from app.queue import Message
-from app.storage import ObjectMissing, Storage, StorageUnavailable
+from app.storage import READ_AHEAD, ObjectMissing, Storage, StorageUnavailable
 
 log = logging.getLogger("momentlens.worker.loop")
 
 MAX_TRIES = 3
 VISIBILITY_TIMEOUT_S = 120
-POLL_INTERVAL_S = 1.0
+# An idle queue is asked ten times a second. At one a second a photo waited 570 ms at the median
+# before its job began, and a read of the empty queue costs Postgres well under a millisecond.
+POLL_INTERVAL_S = 0.1
 RETRY_WAIT_S = 5.0
 LOCK_WAIT_S = 10.0
 
@@ -125,6 +127,7 @@ class Worker:
             if message is None:
                 self.stop.wait(self.poll_interval_s)
                 return False
+            self._read_ahead(message)
             self._handle(message)
             return True
         except DatabaseUnavailable as error:
@@ -163,6 +166,18 @@ class Worker:
                 unhidden,
             )
         return True
+
+    def _read_ahead(self, message: Message) -> None:
+        """Starts fetching the uploads of the next photos in the queue. A fetch from R2 takes longer
+        than the median photo's whole computation, so the worker used to wait for most of it."""
+        bodies = self.store.next_messages(message.msg_id, READ_AHEAD)
+        ids = [
+            media_id
+            for body in bodies
+            if isinstance(body, dict) and body.get("job") == face_process.NAME
+            if (media_id := _uuid(body.get("media_id"))) is not None
+        ]
+        self.storage.read_ahead(self.store.upload_keys(ids) if ids else [])
 
     # --- one message ------------------------------------------------------------------------
 

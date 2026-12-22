@@ -10,6 +10,9 @@ instead of archiving every message it reaches (D-123).
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 from uuid import UUID
 
@@ -26,6 +29,11 @@ from botocore.exceptions import (
 )
 
 from app.config import Settings
+
+log = logging.getLogger("momentlens.worker.storage")
+
+# How many of the next photos' uploads are fetched while one photo is worked on.
+READ_AHEAD = 2
 
 # Never written. A GET of it answers NoSuchKey while R2 is up and accepts the worker's key and
 # bucket, which is all the probe asks. A HEAD would not do: its 404 has no body, so it cannot tell
@@ -82,6 +90,9 @@ class Storage:
     def __init__(self, client: Any, bucket: str) -> None:
         self._client = client
         self._bucket = bucket
+        # Uploads being fetched ahead of their job, by key.
+        self._ahead: dict[str, Future[bytes]] = {}
+        self._ahead_pool = ThreadPoolExecutor(READ_AHEAD, thread_name_prefix="r2-ahead")
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Storage:
@@ -108,8 +119,28 @@ class Storage:
         )
         return cls(client, settings.r2_bucket)
 
+    def read_ahead(self, keys: Sequence[str]) -> None:
+        """Starts fetching the next photos' uploads while this photo is worked on, and forgets any
+        fetched earlier that is no longer wanted, so at most READ_AHEAD photos wait in memory."""
+        wanted = list(keys)[:READ_AHEAD]
+        for key in [k for k in self._ahead if k not in wanted]:
+            self._ahead.pop(key).cancel()
+        for key in wanted:
+            if key not in self._ahead:
+                self._ahead[key] = self._ahead_pool.submit(self._fetch, key)
+
     def read(self, key: str) -> bytes:
         """The object's bytes. Raises ObjectMissing or StorageUnavailable, or boto's error."""
+        ahead = self._ahead.pop(key, None)
+        if ahead is not None:
+            try:
+                return ahead.result()
+            except Exception:
+                # A fetch made ahead costs no try. The one below decides what the failure was.
+                log.debug("fetching %s ahead failed, reading it again", key, exc_info=True)
+        return self._fetch(key)
+
+    def _fetch(self, key: str) -> bytes:
         try:
             response = self._client.get_object(Bucket=self._bucket, Key=key)
             with response["Body"] as body:
