@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { patchId } from './gitstate.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -92,23 +93,11 @@ if (record)
     else rows.set(cells[0], { result: cells[1], head: cells[2], evidence: cells[3], by: cells[4] });
   }
 
-// One patch id per head: the whole diff from the merge base with --base, so two heads holding
-// the same changes agree whatever their commit ids.
+// One patch id per head, so two heads holding the same changes agree whatever their commit ids.
 const patchIds = new Map();
 const changes = (commit) => {
-  if (patchIds.has(commit)) return patchIds.get(commit);
-  const diff = git('diff', '--binary', `${base}...${commit}`);
-  let id = null;
-  if (diff !== null) {
-    const r = spawnSync('git', ['patch-id', '--stable'], {
-      cwd: root,
-      input: diff,
-      encoding: 'utf8',
-    });
-    id = r.status === 0 ? r.stdout.split(' ')[0] || 'empty' : null;
-  }
-  patchIds.set(commit, id);
-  return id;
+  if (!patchIds.has(commit)) patchIds.set(commit, patchId(root, base, commit));
+  return patchIds.get(commit);
 };
 const resolve = (c) => git('rev-parse', '--verify', '--quiet', `${c}^{commit}`)?.trim() ?? null;
 const current = resolve(head);
