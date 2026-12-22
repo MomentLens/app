@@ -16,6 +16,8 @@ import {
   buildEnv,
   cacheRoot,
   findSaved,
+  iosBuildArgs,
+  metroNote,
   parseAdbDevices,
   parseBuildArgs,
   pickAndroidDevices,
@@ -68,6 +70,27 @@ test('ccache variables appear only when ccache is installed', () => {
   assert.equal(env.USE_CCACHE, '1');
   assert.equal(env.CCACHE_BINARY, '/opt/homebrew/bin/ccache');
   assert.equal(env.CMAKE_CXX_COMPILER_LAUNCHER, '/opt/homebrew/bin/ccache');
+});
+
+test('every build runs in one UTF-8 language, whatever the shell has', () => {
+  for (const shell of [{}, { LANG: '' }, { LANG: 'C' }, { LANG: 'C.UTF-8' }])
+    assert.equal(buildEnv('test', shell).LANG, 'en_US.UTF-8');
+});
+
+test('iOS: a development build never names Debug, which makes Expo ignore --no-bundler', () => {
+  const dev = iosBuildArgs('test', 'UDID', '/out');
+  assert.equal(dev.includes('--configuration'), false);
+  assert.ok(dev.includes('--no-bundler'));
+  assert.deepEqual(dev.slice(-4), ['--output', '/out', '--device', 'UDID']);
+  assert.match(iosBuildArgs('bench', 'UDID', '/out').join(' '), /--configuration Release/);
+});
+
+test('a Metro that serves another checkout is named', () => {
+  const here = join('/code', 'app', 'apps', 'mobile');
+  assert.match(metroNote(here, here), /already running/);
+  assert.match(metroNote('', here), /already running/, 'a Metro that does not say');
+  const there = join('/code', 'other', 'apps', 'mobile');
+  assert.ok(metroNote(there, here).includes(`another checkout, ${there}`));
 });
 
 test('the cache folder follows each system', () => {
