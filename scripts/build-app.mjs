@@ -37,7 +37,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, platform as hostPlatform, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -89,7 +89,9 @@ export function parseBuildArgs(argv) {
 // The environment a variant builds in. A variable left in the shell from another variant's build
 // must not reach this one: app.config.ts refuses some mixes and would silently accept others.
 export function buildEnv(variant, env = process.env, ccache = null) {
-  const out = { ...env };
+  // CocoaPods stops unless the language is a UTF-8 one, and an agent's shell often sets none. ccache
+  // counts the language as part of a file's input, so one value lets every shell share the cache.
+  const out = { ...env, LANG: 'en_US.UTF-8' };
   delete out.APP_VARIANT;
   delete out.EXPO_PUBLIC_BENCH;
   Object.assign(out, VARIANTS[variant].env, {
@@ -313,26 +315,23 @@ function installAndroid(apk, phones) {
   }
 }
 
-// Expo builds, installs and opens the app, and `--output` leaves a copy of what it built.
+// Expo builds, installs and opens the app, and `--output` leaves a copy of what it built. Debug is
+// Expo's default and is never named here. When it is named, Expo ignores `--no-bundler`: it stops
+// after compiling if another checkout's Metro has the port, and otherwise runs a Metro of its own
+// before this script can save the build.
+export function iosBuildArgs(variant, device, output) {
+  const configuration = VARIANTS[variant].release ? ['--configuration', 'Release'] : [];
+  return [
+    ...['exec', 'expo', 'run:ios', '--no-bundler', '--no-install', ...configuration],
+    ...['--output', output, '--device', device],
+  ];
+}
+
 function buildIos(variant, device, env, output) {
-  step(
-    'Xcode build and install',
-    'pnpm',
-    [
-      'exec',
-      'expo',
-      'run:ios',
-      '--no-bundler',
-      '--no-install',
-      '--configuration',
-      VARIANTS[variant].release ? 'Release' : 'Debug',
-      '--output',
-      output,
-      '--device',
-      device,
-    ],
-    { cwd: MOBILE, env },
-  );
+  step('Xcode build and install', 'pnpm', iosBuildArgs(variant, device, output), {
+    cwd: MOBILE,
+    env,
+  });
   const app = readdirSync(output).find((name) => name.endsWith('.app'));
   return app ? join(output, app) : null;
 }
@@ -352,14 +351,23 @@ function chooseSimulator(name) {
   return pickSimulator(devices, name, last.stdout?.trim());
 }
 
-const metroRunning = async () => {
+// The folder of the app that the Metro on this port serves, or null when none is running.
+const metroRoot = async () => {
   try {
     const res = await fetch(`${METRO}/status`, { signal: AbortSignal.timeout(1000) });
-    return (await res.text()).includes('packager-status:running');
+    if (!(await res.text()).includes('packager-status:running')) return null;
+    return decodeURI(res.headers.get('x-react-native-project-root') ?? '');
   } catch {
-    return false;
+    return null;
   }
 };
+
+// A development build loads its JavaScript from whatever Metro has the port, so a build made in one
+// worktree can show another one's code.
+export function metroNote(root, mobile = MOBILE) {
+  if (!root || relative(root, mobile) === '') return `› Metro is already running at ${METRO}`;
+  return `› The Metro at ${METRO} serves another checkout, ${root}, and the app shows that one's JavaScript. To see this checkout's, stop that Metro and run: pnpm --filter mobile start`;
+}
 
 async function main() {
   const { platform, variant, devices, rebuild, bundler } = parseBuildArgs(process.argv.slice(2));
@@ -415,11 +423,10 @@ async function main() {
   }
   console.log(`› Done in ${seconds(started)}`);
 
-  if (release || !bundler) return;
-  if (await metroRunning()) {
-    console.log(`› Metro is already running at ${METRO}`);
-    return;
-  }
+  if (release) return;
+  const served = await metroRoot();
+  if (served !== null) console.log(metroNote(served));
+  if (served !== null || !bundler) return;
   const installed = platform === 'ios' || phones.length > 0;
   spawnSync(
     'pnpm',
