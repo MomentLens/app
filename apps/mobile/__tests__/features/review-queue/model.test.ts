@@ -11,6 +11,7 @@ import {
   canReview,
   flaggedPhotos,
   flagSummary,
+  flagViewerState,
   openCount,
   reviewBlurRegions,
   segmentLabel,
@@ -182,5 +183,31 @@ describe('the segment labels', () => {
 
   it('shows no count before the first page loads or when nothing is open', () => {
     expect(segmentLabel('Flagged', 0)).toBe('Flagged');
+  });
+});
+
+describe('what the flagged-photo viewer shows', () => {
+  const waiting = { lost: null, hasPhoto: false, listFailed: false, eventFailed: false };
+
+  it('waits while the event or the list loads', () => {
+    expect(flagViewerState(waiting)).toBe('loading');
+  });
+
+  it('shows the error when the event failed, since the list then never loads', () => {
+    expect(flagViewerState({ ...waiting, eventFailed: true })).toBe('error');
+  });
+
+  it('shows the error when the list failed', () => {
+    expect(flagViewerState({ ...waiting, listFailed: true })).toBe('error');
+  });
+
+  it('keeps a loaded photo on screen when a later load fails', () => {
+    expect(
+      flagViewerState({ ...waiting, hasPhoto: true, listFailed: true, eventFailed: true }),
+    ).toBe('ready');
+  });
+
+  it.each(['gone', 'closed'] as const)('says %s before anything else', (lost) => {
+    expect(flagViewerState({ ...waiting, lost, hasPhoto: true, eventFailed: true })).toBe(lost);
   });
 });
