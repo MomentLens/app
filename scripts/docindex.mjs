@@ -126,13 +126,13 @@ const slug = (t) =>
     .trim()
     .replace(/\s/g, '-');
 
-// An agent decides what to read from these numbers, so a biased estimate has a cost.
-// length/4 ran 7.4% high overall and put only 38% of chunks within 10% of the truth: it
-// over-counts prose by up to a third and under-counts tables by 40%. Fitted against
-// cl100k_base over the 300 chunks the corpus had on 2026-09-21, word and punctuation counts land 85%
-// within 10% and the corpus total within 0.1%. Still an estimate, still no dependency.
+// An agent decides what to read from these numbers, so a biased estimate has a cost. Words and
+// punctuation counted apart follow the mix of prose and tables: fitted against cl100k_base over the
+// 300 chunks the corpus had on 2026-09-21, that landed 85% within 10%, where length/4 managed 38%.
+// The Claude models agents run here cut the same text finer, 2.67 characters a token against 4.28 on
+// 2026-12-22 (session logs), so both weights are 1.6 times that fit. An estimate, with no dependency.
 export const tokens = (t) =>
-  Math.ceil(1.18 * (t.match(/\S+/g)?.length ?? 0) + 0.59 * (t.match(/[^\w\s]/g)?.length ?? 0));
+  Math.ceil(1.89 * (t.match(/\S+/g)?.length ?? 0) + 0.94 * (t.match(/[^\w\s]/g)?.length ?? 0));
 const posix = (p) => p.split('\\').join('/');
 const plain = (t) =>
   t
@@ -516,7 +516,7 @@ const NUMREF = new RegExp(`\\b(${LABELS.map(([n]) => n).join('|')}):(\\d+(?:\\.\
 
 // A Decision line names what it changes with a verb, then a list that runs to the next verb,
 // semicolon or sentence end.
-const VERB_CLAUSE =
+export const VERB_CLAUSE =
   /\b(amends|supersedes|voids)\b(.*?)(?=;|\b(?:amends|supersedes|voids|keeps|replaces|specifies|settles)\b|$)/gi;
 // The ids an entry's "Amended (see D-nn)" lines name. doc.mjs prints these lines first.
 export const AMENDED = /^\*\*Amended \(see ([^)]*)\)\.?\*\*/;
