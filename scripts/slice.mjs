@@ -964,9 +964,7 @@ verbs.cleanup = async (id, rest) => {
   }
   const serverSide = /^(apps\/api|worker|supabase\/migrations)\//;
   if (all.some((p) => p.files.some((f) => serverSide.test(f.path))))
-    say(
-      "The dev server does not run this yet. If it is up: ssh momentlens 'sudo bash /srv/momentlens/scripts/deploy.sh --branch main'",
-    );
+    say('The dev server does not run this yet. If it is up: node scripts/server.mjs deploy');
 };
 
 const USAGE = `usage: node scripts/slice.mjs <command> <id> ...

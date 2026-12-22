@@ -41,6 +41,9 @@ const vmStart = (tokens) => {
   const lower = tokens.map((t) => t.toLowerCase());
   // Azure PowerShell, which the Windows machines may have.
   if (lower.some((t) => t === 'start-azvm' || t === 'restart-azvm')) return true;
+  // scripts/server.mjs up starts it too.
+  const server = lower.findIndex((t) => /(^|\/)server\.mjs$/.test(t));
+  if (server !== -1 && lower.slice(server + 1).includes('up')) return true;
   const az = lower.findIndex((t) => /(^|[\\/])az(\.cmd|\.exe)?$/.test(t));
   if (az === -1) return false;
   const rest = lower.slice(az + 1);

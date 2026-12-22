@@ -28,6 +28,8 @@ const asks = [
   'az --subscription momentlens vm start -g momentlens -n dubai',
   'az rest --method post --url https://management.azure.com/subscriptions/x/resourceGroups/y/providers/Microsoft.Compute/virtualMachines/dubai/start?api-version=2024-07-01',
   'Start-AzVM -ResourceGroupName momentlens -Name dubai',
+  'node scripts/server.mjs up',
+  'cd /repo && node ./scripts/server.mjs up',
 ];
 
 const passes = [
@@ -45,6 +47,10 @@ const passes = [
   'az vm show -g momentlens -n dubai',
   'az vm deallocate -g momentlens -n dubai',
   'rm -f build.log',
+  'node scripts/server.mjs status',
+  'node scripts/server.mjs down',
+  'node scripts/server.mjs deploy feat/s-12',
+  'node bench/server.mjs',
   '',
 ];
 
