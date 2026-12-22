@@ -1,6 +1,13 @@
 # Load test
 
-A k6 test that measures how many wedding guests the dev server (`api.momentlens.me`) holds at once, over HTTP and over Supabase Realtime, and which part of the server fails first. Each step of a ladder is one run: guests join, everyone stays connected for 5 minutes, and the run passes only if every endpoint stays inside its limits for all 5 minutes.
+Two k6 tests of the dev server (`api.momentlens.me`), over HTTP and over Supabase Realtime.
+
+| Test | Question it answers | Run it with |
+|---|---|---|
+| Ladder, `guests.js` | Does the server hold N guests inside its limits for 5 minutes? Pass or fail | `k6 run -e GUESTS=150 guests.js` |
+| Stress, `stress.js` | With up to N phones, what breaks first, and at how many phones? | `node loadtest/run-stress.mjs --phones 25000` |
+
+Everything down to "Stress mode" is about the ladder. Each step of a ladder is one run: guests join, everyone stays connected for 5 minutes, and the run passes only if every endpoint stays inside its limits for all 5 minutes.
 
 Nothing here has a ceiling on load. `GUESTS` sets the number of guests, the seeder makes as many accounts and events as that needs, and a run larger than one machine can drive splits across several machines (see "Above one machine"). The one fixed number is spec §4.17's 150 Guests per event: more guests means more events, never fuller ones.
 
@@ -31,7 +38,7 @@ What the model leaves out:
 - Admin and Photographer phones. There is one Admin per 150 Guests, and the Admin's status card call (`GET /events/{eventId}/album`) is not simulated.
 - Full-size photo views. The app asks for thumbnails only so far.
 - GPS and QR check-ins. The seeder checks every guest in as the Admin (D-157), so pre-flight accepts their uploads.
-- The fixture photo has no faces, so the worker spends less time on it than on a real wedding photo. This test measures the API, Auth and Realtime. The worker needs its own measurement.
+- The ladder's fixture photo has no faces, so the worker spends less time on it than on a real wedding photo. The ladder measures the API, Auth and Realtime. The stress mode uploads photos with faces, and `bench/worker.mjs` measures the worker alone.
 - Every guest signs in at the start of each run. Real phones keep a session for weeks, so sign-ins here are more frequent than at a wedding. They are judged over the whole run, apart from the other endpoints.
 
 ## Setup
@@ -167,12 +174,78 @@ Each machine judges its own thresholds. The step passes only if every machine pa
 
 `RAMP_PER_SEC` is per machine. Realtime accepts 100 joins a second in all, so keep the sum under that.
 
+## Stress mode
+
+```bash
+node loadtest/run-stress.mjs --phones 25000
+```
+
+`--phones` is the one number to change. 25,000 phones stay connected and use the app as the ladder's guests do, and 5% of them, 1,250, also upload photos with faces. The run never stops at a failure. It brings the phones in ten steps of 30 s, holds them all for 60 s, and writes a table of how many phones each part held and where it broke. "Broke" means the ladder's limits (P95 of 500 ms, 1% errors, live updates within 2 s) failed in two steps in a row.
+
+The command does everything but start the server, which needs Ukasha's yes (hb §13.4):
+
+1. Checks that this machine has enough open files, local ports and memory, and prints the commands that raise them.
+2. Downloads 40 photos of 1 to 39 faces each into `.photos/` (5 MB, once).
+3. Creates the accounts and events that are missing and signs every account in.
+4. Samples the server's CPU over SSH while k6 runs, then writes `results/<run>-stress.md`.
+
+`--check` does the first step alone and changes nothing.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--phones` | required | Phones connected at the end, over all machines |
+| `--upload-share` | 0.05 | Share of the phones that upload |
+| `--max-uploads` | 2000 | Photos in the whole run, spread evenly over it. 0 means every uploading phone sends its next photo the moment the last one finishes |
+| `--steps`, `--step-seconds`, `--hold` | 10, 30, 60 | Number of steps, seconds in each, and seconds at full load |
+| `--machine` | `1/1` | This machine's part of a split run, such as `2/4` |
+| `--photos-per-event` | 0 | Photos in each album before the run |
+| `--no-realtime` | off | Leaves the live connections out |
+| `--phones-per-user` | 50 | Phones in one k6 user. 1 gives each phone its own HTTP connection and needs almost four times the memory |
+| `--skip-seed` | off | Skips step 3 when the last run was under half an hour ago |
+| `--force` | off | Runs on a machine step 1 calls too small |
+
+How it differs from the ladder:
+
+- **One account is ten phones**, one in each of ten events, so 25,000 phones need 2,550 accounts and 167 events. Every event still holds 150 Guests.
+- **Nobody signs in during the run.** Real phones keep a session for weeks, and thousands of password checks at once would stop Auth before anything else was measured. The ladder measures sign-in.
+- **50 phones share a k6 user** and a few HTTP connections. Each phone keeps its own WebSocket, so 25,000 phones are 25,000 live connections.
+- **A photo counts against R2 and the worker.** 1,250 phones sending a 120 KB photo every second is 1.2 Gbit/s, more than a home connection carries. `--max-uploads` keeps the default run to about 6 photos a second. At 0.54 photos a second (D-196's bench), the worker still needs about an hour for 2,000 photos, so run the cleanup below as soon as the result is in.
+
+**Machines.** On the 8 GB M1, k6 used 0.33 MB a phone at 50 phones to a user, against 1.2 MB at one. A phone also opens about three connections in all. macOS lets one program open 10,240 files, which stops this Mac at about 3,000 phones. With the limits raised as the command prints, its memory is enough for about 14,000. A run also goes through the router of whatever network it is on, and a home router can run out of its own connection table long before 25,000. The result says when the load machine ran out of room or fell behind, so its limits are never read as the server's. For 25,000 use rented machines near the server (S-61, D-194) with `--machine 1/4` to `4/4`, a copy of `.seed/` and `.photos/` on each, and `--skip-seed` on all but the first. Each machine reports its own part, and the phone counts in every table are the whole run's.
+
+**Clean up after every run.** This prints what it would delete. With `--yes` it deletes the run's photos through the app's delete endpoint, which also takes waiting photos off the worker's queue, and that cannot be undone. `--events` deletes the events as well.
+
+```bash
+node loadtest/cleanup.mjs
+```
+
+**The photos** are from WIDER FACE's validation set (`CUHK-CSE/wider_face` on Hugging Face), which is for research use. They show real people, so they stay out of git, go only to the dev bucket, and are deleted after the run. `face-photos.json` lists each one with its face count and SHA-256.
+
+**Checking the scripts with the VM off.** `mock-server.mjs` answers every call both tests make, and can refuse live connections or slow down above a number you choose:
+
+```bash
+node loadtest/mock-server.mjs --max-sockets 200 --slow-above 300
+```
+
+```bash
+SUPABASE_PUBLISHABLE_KEY=mock node loadtest/run-stress.mjs --phones 900 --base-url http://127.0.0.1:8787 --steps 6 --step-seconds 6 --hold 2
+```
+
 ## Files
 
 | File | What it does |
 |---|---|
-| `guests.js` | The k6 entry: scenarios, thresholds, sign-in, the summary |
-| `lib/config.js` | Settings, and the app's timings in one place |
+| `guests.js` | The ladder's k6 script: scenarios, thresholds, sign-in, the summary |
+| `stress.js` | The stress run's k6 script |
+| `run-stress.mjs` | Prepares, runs and reports a stress run |
+| `cleanup.mjs` | Deletes a stress run's photos and events |
+| `photos.mjs`, `face-photos.json` | The face photos: the download, and the list of them |
+| `mock-server.mjs` | Stands in for the server, to check the scripts |
+| `stress.test.mjs` | Tests of the plan, the break points and the cleanup, run by `verify.mjs bench` |
+| `lib/config.js` | Settings both tests share, and the app's timings in one place |
+| `lib/ladder.js` | The ladder's own settings |
+| `lib/plan.mjs` | The stress run's phones, accounts, events and steps |
+| `lib/breaks.mjs` | Reads where each part broke, and writes the result |
 | `lib/api.js` | Every call, tagged with the endpoint's name |
 | `lib/phone.js` | One guest's phone: browsing, Realtime, refetches |
 | `lib/upload.js` | One upload, and the unique JPEG |

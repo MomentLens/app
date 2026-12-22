@@ -1,13 +1,16 @@
 import { Counter, Rate, Trend } from 'k6/metrics';
 import { WebSocket } from 'k6/websockets';
 
-import { phoneApi, refreshSession } from './api.js';
-import { APP, config, phaseAt, pick, randomBetween } from './config.js';
+import { noteLoadMachine, phoneApi, refreshSession } from './api.js';
+import { APP, config, pick, randomBetween } from './config.js';
 
 export const realtimeMetrics = {
   joinOk: new Rate('realtime_join_ok'),
   joinTime: new Trend('realtime_join_duration', true),
+  // Every close the phone did not ask for, a refused connection included.
   serverCloses: new Counter('realtime_server_closes'),
+  socketsOpened: new Counter('realtime_sockets_opened'),
+  socketsRefused: new Counter('realtime_sockets_refused'),
   channelErrors: new Counter('realtime_channel_errors'),
   mediaMessages: new Counter('realtime_media_messages'),
   deliveryLag: new Trend('realtime_delivery_lag', true),
@@ -30,15 +33,15 @@ function parseTimestamp(text) {
 // One guest's phone with one event open, from sign-in to the end of the run. It makes the calls
 // the event shell and Home tab make (src/app/(app)/event/[id]/), holds the Realtime channel from
 // use-media-realtime.ts, and refetches the album on each change the way the app does. Resolves
-// when the run's hold ends.
-export function runPhone({ t0, session, event }) {
-  const phone = new Phone(t0, session, event);
-  return phone.run();
+// at endAt, in ms. phaseNow names the part of the run each request is counted under.
+export function runPhone(options) {
+  return new Phone(options).run();
 }
 
 class Phone {
-  constructor(t0, session, event) {
-    this.t0 = t0;
+  constructor({ phaseNow, endAt, session, event }) {
+    this.phaseNow = phaseNow;
+    this.endAt = endAt;
     this.session = session;
     this.eventId = event.id;
     this.subEventIds = event.subEventIds;
@@ -63,7 +66,7 @@ class Phone {
   }
 
   phase() {
-    return phaseAt(this.t0);
+    return this.phaseNow();
   }
 
   later(fn, ms) {
@@ -99,7 +102,6 @@ class Phone {
 
   run() {
     return new Promise((resolve) => {
-      const endAt = this.t0 + config.endSeconds * 1000;
       this.later(
         () => {
           this.stopping = true;
@@ -111,7 +113,7 @@ class Phone {
           if (this.ws) this.ws.close(1000);
           resolve();
         },
-        Math.max(0, endAt - Date.now()),
+        Math.max(0, this.endAt - Date.now()),
       );
       if (config.realtime) this.connect();
       this.guard(() => this.openEvent());
@@ -253,6 +255,8 @@ class Phone {
   }
 
   async refreshToken() {
+    // stress.js's phones share an account's token, and a refresh by one would revoke the others'.
+    if (!this.session.refreshToken) return;
     if (Date.now() - this.session.signedInAt < APP.refreshTokenMs) return;
     const next = await refreshSession(this.session.refreshToken, this.phase());
     if (!next) return;
@@ -333,7 +337,11 @@ class Phone {
     this.joined = false;
     let heartbeat = null;
 
+    let opened = false;
+
     ws.addEventListener('open', () => {
+      opened = true;
+      realtimeMetrics.socketsOpened.add(1, { phase: this.phase() });
       this.join();
       heartbeat = setInterval(() => {
         this.send([null, this.nextRef(), 'phoenix', 'heartbeat', {}]);
@@ -347,6 +355,7 @@ class Phone {
     });
 
     // A socket error always ends in a close, which is counted below, so the error itself is not.
+    ws.addEventListener('error', (event) => noteLoadMachine(event && event.error));
 
     ws.addEventListener('close', (event) => {
       if (heartbeat !== null) {
@@ -354,6 +363,7 @@ class Phone {
         this.timers.delete(heartbeat);
       }
       if (this.stopping || this.ws !== ws) return;
+      if (!opened) realtimeMetrics.socketsRefused.add(1, { phase: this.phase() });
       realtimeMetrics.serverCloses.add(1, {
         phase: this.phase(),
         code: String(event && event.code !== undefined ? event.code : 'none'),

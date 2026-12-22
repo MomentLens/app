@@ -1,0 +1,285 @@
+{
+  "source": "https://huggingface.co/datasets/CUHK-CSE/wider_face/resolve/db171f1b7fedf4d3453e81297ff02f9915356d19/data/WIDER_val.zip",
+  "photos": [
+    {
+      "name": "16_Award_Ceremony_Awards_Ceremony_16_84.jpg",
+      "faces": 1,
+      "offset": 67683051,
+      "size": 135660,
+      "sha256": "3bcea6df9f3a71849aeef13840985c4b3fb99abe2b81afe76e6b2dfb28247a9b"
+    },
+    {
+      "name": "17_Ceremony_Ceremony_17_1009.jpg",
+      "faces": 1,
+      "offset": 68429820,
+      "size": 77012,
+      "sha256": "99d39efdab42627bf8ca02667cc3012a02748f8bba866b7ef0a7641a678c8dab"
+    },
+    {
+      "name": "4_Dancing_Dancing_4_517.jpg",
+      "faces": 1,
+      "offset": 224468884,
+      "size": 76244,
+      "sha256": "169929be4492bbf3601ecad367674fcc32e43f762c9c89f6c27f53e1c8040cb7"
+    },
+    {
+      "name": "7_Cheering_Cheering_7_739.jpg",
+      "faces": 1,
+      "offset": 349550317,
+      "size": 111949,
+      "sha256": "f928609d4011c10583ea24fb4cfb24ab454eb4170968e9d13deef91819be719a"
+    },
+    {
+      "name": "11_Meeting_Meeting_11_Meeting_Meeting_11_108.jpg",
+      "faces": 2,
+      "offset": 25688392,
+      "size": 82326,
+      "sha256": "629713daa4c2077bdb92583a9b7a7ac19ea7e3dc8afe8c691486eb4d2052b130"
+    },
+    {
+      "name": "29_Students_Schoolkids_Students_Schoolkids_29_432.jpg",
+      "faces": 2,
+      "offset": 157971131,
+      "size": 130911,
+      "sha256": "d48cbad652f5b13c4ec554db96b9a13eb9dc7121967b2fa5d14352226ba64ede"
+    },
+    {
+      "name": "49_Greeting_peoplegreeting_49_302.jpg",
+      "faces": 2,
+      "offset": 270516309,
+      "size": 235433,
+      "sha256": "f9103cc8a03ef967fa6c3dba5975ed4c3456578be47f5e3be07960c5e21453a5"
+    },
+    {
+      "name": "50_Celebration_Or_Party_birthdayparty_50_170.jpg",
+      "faces": 2,
+      "offset": 279683201,
+      "size": 91826,
+      "sha256": "8d873eeea45f1d154f884d903edba6380d36ad6af994cc7891e474f33fbfa27d"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_849.jpg",
+      "faces": 3,
+      "offset": 38841468,
+      "size": 163615,
+      "sha256": "0a4f6665cf72c287a4c87bbdff69da25e7720bde335a4b988fc12a3570ea8142"
+    },
+    {
+      "name": "12_Group_Team_Organized_Group_12_Group_Team_Organized_Group_12_504.jpg",
+      "faces": 3,
+      "offset": 42912064,
+      "size": 124276,
+      "sha256": "8d9ed01d9e3eb4b0f9ea01e34b8b09b6d0c04f119263e14b54680b1643c4383a"
+    },
+    {
+      "name": "29_Students_Schoolkids_Students_Schoolkids_29_525.jpg",
+      "faces": 3,
+      "offset": 159205973,
+      "size": 103278,
+      "sha256": "0c5bb32f8b7672c7bcce7c5a89a6ffda5d0389b564aa7990d53f6f3967ad9114"
+    },
+    {
+      "name": "12_Group_Group_12_Group_Group_12_411.jpg",
+      "faces": 4,
+      "offset": 32152659,
+      "size": 112175,
+      "sha256": "e3e44975587a18742ed743ff226c31dbde0ba7a48d5fed11b8c9452fb93d18a2"
+    },
+    {
+      "name": "49_Greeting_peoplegreeting_49_266.jpg",
+      "faces": 4,
+      "offset": 270408286,
+      "size": 107926,
+      "sha256": "c7ca6378faad57977246bdd9dc8495a104ddf94fd619d97b1411cb3c28ffd077"
+    },
+    {
+      "name": "51_Dresses_wearingdress_51_549.jpg",
+      "faces": 4,
+      "offset": 291503489,
+      "size": 164216,
+      "sha256": "9312aeeb558c6a14e07a7562acc7f1b204fc31993cbab7e8af7a9ffbf4cf256c"
+    },
+    {
+      "name": "12_Group_Team_Organized_Group_12_Group_Team_Organized_Group_12_274.jpg",
+      "faces": 5,
+      "offset": 41148511,
+      "size": 128620,
+      "sha256": "fbe221f357caa7ff8233155939242ba8f31abf7719ea7e9bf9c992b480a59ae0"
+    },
+    {
+      "name": "20_Family_Group_Family_Group_20_87.jpg",
+      "faces": 5,
+      "offset": 119240915,
+      "size": 218526,
+      "sha256": "e56706fc0ba289611ee0e3a52b34480db1bb21563c15c7d56f2060c74841aa08"
+    },
+    {
+      "name": "29_Students_Schoolkids_Students_Schoolkids_29_902.jpg",
+      "faces": 5,
+      "offset": 160498764,
+      "size": 81247,
+      "sha256": "17a514d0581a89c7ea15092f91d4acefc32ca01179f4e6785dcd3c02a61722d7"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_613.jpg",
+      "faces": 6,
+      "offset": 38270843,
+      "size": 92748,
+      "sha256": "cf64e7e6f7dfad53528381fa36a8bacb1d4b8396a3083d2bd42e12eb9ce9ace7"
+    },
+    {
+      "name": "17_Ceremony_Ceremony_17_944.jpg",
+      "faces": 6,
+      "offset": 72660310,
+      "size": 109034,
+      "sha256": "01c68935a2d7a10a39b4ac2385c36de5d4702fb1ce0c237f7753b32e8ca7959f"
+    },
+    {
+      "name": "20_Family_Group_Family_Group_20_775.jpg",
+      "faces": 6,
+      "offset": 118501657,
+      "size": 139244,
+      "sha256": "b253962c2c0a33ba7fb467125060db11423bad0032417f76101c72ae246854f6"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_354.jpg",
+      "faces": 7,
+      "offset": 36782710,
+      "size": 101177,
+      "sha256": "6238f0bc795af410ae6928a07a8c34aa3a3f651db83f3db0c6fda11421ec2d57"
+    },
+    {
+      "name": "12_Group_Team_Organized_Group_12_Group_Team_Organized_Group_12_403.jpg",
+      "faces": 8,
+      "offset": 42073230,
+      "size": 148726,
+      "sha256": "588338423f7fe7a42884dacad5d5540b4197b2a42a959334e0e677d9d4565272"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_72.jpg",
+      "faces": 10,
+      "offset": 38553685,
+      "size": 71065,
+      "sha256": "9fd98547406a01f038e4f3575338afc16d2e0b30e6cbc8a406c3ab7703ecd943"
+    },
+    {
+      "name": "29_Students_Schoolkids_Students_Schoolkids_29_626.jpg",
+      "faces": 10,
+      "offset": 159582472,
+      "size": 91627,
+      "sha256": "3c6d71480016ed79e4697c038533339784f9969719d77b0783ef10ba274543ef"
+    },
+    {
+      "name": "7_Cheering_Cheering_7_462.jpg",
+      "faces": 10,
+      "offset": 347867813,
+      "size": 91101,
+      "sha256": "e32933e49c6ffb39b19e86fd49cd9437f66c0076454b068093a5cb0b04df2d28"
+    },
+    {
+      "name": "12_Group_Team_Organized_Group_12_Group_Team_Organized_Group_12_171.jpg",
+      "faces": 11,
+      "offset": 40369264,
+      "size": 93673,
+      "sha256": "0b7f0295c6250d0acd98bd9a7bad652dc798ddebaa137e7b3e94bcf99d2c1afb"
+    },
+    {
+      "name": "16_Award_Ceremony_Awards_Ceremony_16_25.jpg",
+      "faces": 11,
+      "offset": 64103783,
+      "size": 89061,
+      "sha256": "39b42909e67ef4af1437286ab79f283fd750f12dc16d85192d27f31b48d7966c"
+    },
+    {
+      "name": "20_Family_Group_Family_Group_20_759.jpg",
+      "faces": 12,
+      "offset": 118311569,
+      "size": 129111,
+      "sha256": "7fe13a0d111539b436008d3ca3abed98297137c18f165916ba7b41f1a456a0e9"
+    },
+    {
+      "name": "49_Greeting_peoplegreeting_49_894.jpg",
+      "faces": 12,
+      "offset": 272738417,
+      "size": 126466,
+      "sha256": "13eb866773945bcddd811e9919a952827c762e5c22303e755b1f1158c5abc087"
+    },
+    {
+      "name": "12_Group_Group_12_Group_Group_12_522.jpg",
+      "faces": 16,
+      "offset": 32617152,
+      "size": 139008,
+      "sha256": "e09ad678bd6cb9799b341a2dc873dedb232cf832a8ec6d6d89b59c6f581b0f49"
+    },
+    {
+      "name": "12_Group_Team_Organized_Group_12_Group_Team_Organized_Group_12_60.jpg",
+      "faces": 16,
+      "offset": 43395243,
+      "size": 89207,
+      "sha256": "bfdf149c98fe613992bede937da5d4e5ab4d4f85eaeea57bd890f8e11a5cd565"
+    },
+    {
+      "name": "49_Greeting_peoplegreeting_49_53.jpg",
+      "faces": 19,
+      "offset": 271683990,
+      "size": 214174,
+      "sha256": "e4061220a17777e9ba97cdd11bfc66ae683b33e69480301313ad9cb6075dc2ce"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_15.jpg",
+      "faces": 20,
+      "offset": 35406984,
+      "size": 124438,
+      "sha256": "d017905163b7baff9f7204a76a6af229c1b3330fd05b5dc724008130c79d3f5b"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_276.jpg",
+      "faces": 21,
+      "offset": 36273680,
+      "size": 69181,
+      "sha256": "2f2ce4d19d955db600767ed387b014d8a8838425be23e98df0db3a0a8d4a6ee0"
+    },
+    {
+      "name": "12_Group_Large_Group_12_Group_Large_Group_12_107.jpg",
+      "faces": 23,
+      "offset": 34695801,
+      "size": 111960,
+      "sha256": "5351b2ae9ac3f40cc4c55d917e9d713063438c3b6c94f9e2c47669acb1f257aa"
+    },
+    {
+      "name": "20_Family_Group_Family_Group_20_64.jpg",
+      "faces": 23,
+      "offset": 116898901,
+      "size": 99456,
+      "sha256": "32455e74d45302d2bcf1f57cb09d71ca5812b39a564af7c1c10fa7381ed672b4"
+    },
+    {
+      "name": "20_Family_Group_Family_Group_20_294.jpg",
+      "faces": 24,
+      "offset": 114157878,
+      "size": 140723,
+      "sha256": "3abdd0f5979b3da93d6fe16b4311603efa3bd59c74ac6cbc83571f514d0fab24"
+    },
+    {
+      "name": "12_Group_Group_12_Group_Group_12_379.jpg",
+      "faces": 31,
+      "offset": 31825277,
+      "size": 96613,
+      "sha256": "57575bfb116b810e6fbaccfdd73aa241939541028788b78f783b5a9fd38a427f"
+    },
+    {
+      "name": "12_Group_Team_Organized_Group_12_Group_Team_Organized_Group_12_927.jpg",
+      "faces": 35,
+      "offset": 45346384,
+      "size": 75367,
+      "sha256": "32a9a38173b96189825596f7772bd6b65396e71c92d8f8ee66bfb7140be4fe15"
+    },
+    {
+      "name": "17_Ceremony_Ceremony_17_218.jpg",
+      "faces": 39,
+      "offset": 69198740,
+      "size": 106268,
+      "sha256": "5264a44c70032179875d0ee38647b76a626722c3d67b29298620d7ae7a42f5fd"
+    }
+  ]
+}
