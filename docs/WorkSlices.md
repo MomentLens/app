@@ -522,7 +522,7 @@ item in docs/WorkSlices.md its result, the head commit and the evidence.
 
 **Use `node scripts/doc.mjs slice <id>`.** `doc toc slices` lists every slice with what its brief costs, so you can see the price before you pay it.
 
-Measured on 2026-09-21 over the 41 slices there were then, with `cl100k_base`, counting the tool-call framing as well as the text: a Bash call costs 90 to 112 tokens of envelope before any output (D-80). The briefs have changed since, and no brief holds a menu now; `doc toc slices` prints what each one costs today.
+Measured on 2026-09-21 over the 41 slices there were then, with `cl100k_base`, counting the tool-call framing as well as the text: a Bash call costs 90 to 112 tokens of envelope before any output (D-80). The briefs have changed since, and no brief holds a menu now; `doc toc slices` prints what each one costs today, in the current models' tokens, which come out 1.6 times higher than `cl100k_base` (D-206).
 
 | Loading all 41 slices | Tokens | Tool calls |
 |---|---|---|

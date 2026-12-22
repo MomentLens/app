@@ -8,7 +8,7 @@ One package per session, in the card's build order: `/slice S-12 build api`, `/c
 
 **The api build owns the card's migration**, if it has one. Create it with `pnpm exec supabase migration new <name>` and push it to the dev project when the tests or the phone need it, following Handbook §13.4. Once pushed it is frozen: a change is a new migration.
 
-1. Write each negative test the card lists for this package before the code it tests, run it, and watch it fail. Then write the code and watch it pass.
+1. Write each negative test the card lists for this package before the code it tests, run it, and watch it fail. Then write the code and watch it pass. While you write, `node scripts/verify.mjs --file <path>...` runs only those files' lint, types and tests, in seconds, and `--name "<title>"` runs one test.
 2. Verify with the command `start` printed. It runs what CI runs, saves full logs in `.slices/<id>/` and prints a table. Then do the checks in `.claude/skills/slice/stages/checks.md`.
 3. Fix verification failures and rerun the affected checks. After two failed rounds on the same failure, stop, name the cause (missing information, a wrong assumption, the environment, or a flaky test) and ask the user; a third attempt means context is missing (Handbook §18.2).
 4. When verification is clean and every required check has evidence, commit this package's work in small conventional commits.

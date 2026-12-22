@@ -8,7 +8,7 @@ It prints the phase's instructions where that phase has any, then the slice row 
 
 **Read the phase paragraph first** when there is one. It carries what applies to every slice in the phase and to none of them in particular, which is where "build this with the verification check disabled, Phase 4 adds the gate" lives. It overrides the spec sections below it on purpose.
 
-A section over 800 tokens with two or more subsections comes back as a menu of them with their sizes and the command to read one. `doc toc slices` marks a slice whose brief holds a menu with `+`. When a brief holds one, run the second command; the menu is not the content.
+A section over 1,300 tokens with two or more subsections comes back as a menu of them with their sizes and the command to read one. `doc toc slices` marks a slice whose brief holds a menu with `+`. When a brief holds one, run the second command; the menu is not the content.
 
 A long `docs/ARCHITECTURE.md` section prints only the bullets and rows that name this slice or a decision it cites, then the names of the rest. When one of those names is about what the slice builds, read it: `doc arch §5 --only <word>`.
 
