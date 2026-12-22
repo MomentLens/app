@@ -26,12 +26,12 @@ Every checklist uses the same check IDs in the same order (`AUTO`, `FLOW`, `JOIN
 
 ## App variant matrix (hb §13.1, D-196, D-198, D-201)
 
-Switch variants cleanly: `android/` and `ios/` hold one generated variant at a time, so changing `APP_VARIANT` requires `expo prebuild --clean` with the new variables (hb §13.1). The `android:test` and `ios:test` scripts run it for you.
+`android/` and `ios/` hold one generated variant at a time. The commands below generate them again when the variant or the native code changed, and install a saved build when neither did (hb §13.1).
 
 | Variant | App ID / scheme | How to build | Firebase | Use for |
 |---|---|---|---|---|
 | `test` | `me.momentlens.app.test` / `momentlens-test` | `pnpm --filter mobile android:test` or `pnpm --filter mobile ios:test` (serves JS from Metro) | Off | `e2e/setup.mjs` Maestro smoke, `e2e/capture.mjs` screen catalog (54 entries in `apps/mobile/src/features/catalog/entries.ts`), and manual live flows that do not need Android push |
-| `bench` | `me.momentlens.app.bench` | `cd apps/mobile && APP_VARIANT=bench EXPO_PUBLIC_BENCH=1 SENTRY_DISABLE_AUTO_UPLOAD=true pnpm exec expo run:android --variant release` | Off | `bench/app-android.mjs` Perfetto runs on Pixel 7 Pro and Redmi Note 10 Pro (D-196) |
+| `bench` | `me.momentlens.app.bench` | `pnpm --filter mobile android:bench` | Off | `bench/app-android.mjs` Perfetto runs on Pixel 7 Pro and Redmi Note 10 Pro (D-196) |
 | `real` | `me.momentlens.app` / `momentlens` | `pnpm --filter mobile android` or `pnpm --filter mobile ios` (dev build), or `eas build --profile preview --platform android` (phase-gate APK, D-201) | On (Android) | Android push notification checks (`EVT-01`, `EVT-02`, `EVT-04`), phase-gate preview APK install (`DOD-10`), and any live check requiring Firebase |
 
 Notes on prerequisites:
