@@ -4,11 +4,13 @@
 node scripts/doc.mjs slice <id>
 ```
 
-It prints the phase's instructions where that phase has any, then the slice row with any warning paragraph written about it, then every section and decision the row cites, then the rows of the slices it depends on. A superseded or void decision is never expanded, only flagged.
+It prints the phase's instructions where that phase has any, then the slice row with any warning paragraph written about it, then every section and decision the row cites, then the rows of the slices it depends on. A superseded or void decision is never expanded, only flagged. A brief over 28,000 characters prints in parts. Read every part: each one ends with the command for the next.
 
 **Read the phase paragraph first** when there is one. It carries what applies to every slice in the phase and to none of them in particular, which is where "build this with the verification check disabled, Phase 4 adds the gate" lives. It overrides the spec sections below it on purpose.
 
 A section over 800 tokens with two or more subsections comes back as a menu of them with their sizes and the command to read one. `doc toc slices` marks a slice whose brief holds a menu with `+`. When a brief holds one, run the second command; the menu is not the content.
+
+A long `docs/ARCHITECTURE.md` section prints only the bullets and rows that name this slice or a decision it cites, then the names of the rest. When one of those names is about what the slice builds, read it: `doc arch §5 --only <word>`.
 
 The brief ends with a line of ids one hop further out. Fetch one only when the brief says it matters: `doc D-55`.
 

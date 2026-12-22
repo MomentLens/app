@@ -4,14 +4,20 @@
 //   doc slice S-21                  everything that slice cites, plus its warning paragraph
 //   doc why D-57 [D-60...]          what breaks if this decision is reopened
 //   doc why D-57 --refs             the same, with its amendment lines instead of its body
+//   doc arch §5 --only reprocess    a section's opening, and its bullets and rows that mention a word
+//   doc for apps/api/src/app.ts     which AGENTS.md files, sections and decisions govern a file
 //   doc grep variant_version        which sections mention a term
 //   doc toc idea|hb|dlog|arch|slices
 //   doc check                       the gate: dangling citations, fences, duplicate ids, stack pins
 //
+// An answer longer than PAGE characters prints in parts, and each part ends with the command for the
+// next one: an agent's shell tool cuts a longer answer, or moves it to a file, without saying
+// what was lost. `--part <n>` prints one part and `--all` prints everything at once.
+//
 // Retrieval never throws and never exits non-zero. A miss prints a diagnostic, because the
 // first time this crashes an agent falls back to grep and stays there. Only `check` exits 1.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, FILES, tokens, AMENDED } from './docindex.mjs';
 import { stackErrors } from './stackdocs.mjs';
@@ -21,14 +27,25 @@ import { stackErrors } from './stackdocs.mjs';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // Past this a parent prints its own preamble and a menu of children instead of the subtree.
 const MENU_OVER = 800;
+// Claude Code cuts a command's output at 30,000 characters. This leaves room for the last line.
+const PAGE = 28_000;
 
 // Only the `--` a package runner inserts is dropped. Dropping every word that starts with a
 // dash also dropped the term in `doc grep --skip-worker` and reported that no term was given.
-const argv = process.argv.slice(2).filter((a) => a !== '--');
+const typed = process.argv.slice(2).filter((a) => a !== '--');
+// `--part <n>` and `--all` say how to print an answer, so no verb sees them. `doc grep --all` with
+// no other word still searches for it.
+const paging = { part: 1, all: false };
+const argv = [];
+for (let i = 0; i < typed.length; i++) {
+  if (typed[i] === '--part' && /^\d+$/.test(typed[i + 1] ?? '')) paging.part = Number(typed[++i]);
+  else if (typed[i] === '--all' && typed.length > 2) paging.all = true;
+  else argv.push(typed[i]);
+}
 let index;
 try {
-  // Only `why` reports the blast radius, so only `why` pays for the code backlink walk.
-  index = buildIndex({ wide: argv[0] === 'why' });
+  // Only `why` and `for` report what the code cites, so only they pay for the walk over it.
+  index = buildIndex({ wide: argv[0] === 'why' || argv[0] === 'for' });
 } catch (e) {
   // A missing or unreadable doc cannot be recovered from. Say which, never stack-trace.
   // Retrieval exits 0 so a broken doc never fails the caller; the gate exits 1, because
@@ -144,9 +161,38 @@ const amendedFirst = (c, text) => {
 const out = [];
 const say = (l = '') => out.push(l);
 
+// ARCHITECTURE.md's long sections are lists of bullets and table rows, each about one function,
+// column or job, and a slice needs a few of them. This splits a section's text into those items
+// and what stands between them.
+const isItem = (l) => /^[-*+] /.test(l) || /^\|/.test(l);
+const isTableHead = (lines, i) =>
+  /^\|/.test(lines[i]) &&
+  (/^\|[\s|:-]+$/.test(lines[i]) || /^\|[\s|:-]+$/.test(lines[i + 1] ?? ''));
+// What an item is called in a list of the ones left out: its bold opening, its first cell, or its
+// first words.
+const itemName = (l) => {
+  const cell = l.match(/^\|\s*(.+?)\s*\|/)?.[1];
+  const bold = l.match(/^[-*+] \*\*(.+?)\*\*/)?.[1];
+  const name = (cell ?? bold ?? l.replace(/^[-*+] /, '')).replace(/[`*]/g, '').trim();
+  return name.length > 60 ? `${name.slice(0, 57).trimEnd()}...` : name.replace(/\.$/, '');
+};
+// The section's text with only the items `keep` accepts, and the names of the rest.
+const trimmed = (text, keep) => {
+  const lines = text.split('\n');
+  const left = [];
+  const kept = lines.filter((l, i) => {
+    if (!isItem(l) || isTableHead(lines, i) || keep(l)) return true;
+    left.push(itemName(l));
+    return false;
+  });
+  return { text: kept.join('\n').replace(/\n{3,}/g, '\n\n'), left };
+};
+
 // Prints a chunk. A large parent gives its preamble and a menu, so nobody pays 3,600 tokens
 // for an answer that lives in 300.
-const emit = (c, put = say) => {
+//
+// `keep` prints only some of a section's bullets and rows, and names the others after them.
+const emit = (c, put = say, keep = null) => {
   const id = c.display || c.slug;
   const flags = c.flags.includes('risk') ? ' · risk accepted' : '';
   put(`--- ${id} · ${c.path}:${c.span.start}-${c.span.end} · ~${c.tokens} tok${flags}`);
@@ -167,7 +213,13 @@ const emit = (c, put = say) => {
     put('');
     return;
   }
-  put(amendedFirst(c, body(c)));
+  const whole = amendedFirst(c, body(c));
+  const part = keep ? trimmed(whole, keep) : { text: whole, left: [] };
+  put(part.text.trimEnd());
+  put('');
+  if (!part.left.length) return;
+  put(`    ${part.left.length} more here, not printed: ${part.left.join(' · ')}`);
+  put(`    To read them: doc ${id}   or some: doc ${id} --only <word>`);
   put('');
 };
 
@@ -207,6 +259,16 @@ const gist = (c) =>
 // only the parent's own body left both out of S-01's brief and its one-hop list.
 const subtreeCites = (c) => [...c.cites, ...c.children.flatMap((k) => subtreeCites(C[k]))];
 const citesIn = (c) => (menued(c) ? c.cites : subtreeCites(c));
+
+// In a brief, a long architecture section prints the bullets and rows that name the slice or a
+// decision its row or note cites. The section is written per function and per column, so most of
+// it is other slices' work: S-77 needed the job table and was handed all of §5.
+const trimFor = (slice, c) => {
+  if (c.file !== 'arch' || menued(c) || c.tokens <= MENU_OVER) return null;
+  const ids = [slice.key, ...slice.cites.map((id) => C[id].key).filter((k) => /^D-/.test(k ?? ''))];
+  const re = new RegExp(`\\b(${ids.join('|')})\\b`);
+  return (line) => re.test(line);
+};
 
 const plan = (slice) => {
   const expand = [slice.slug];
@@ -248,7 +310,7 @@ const render = (slice) => {
     put(prose);
     put('');
   }
-  for (const s of expand) emit(C[s], put);
+  for (const s of expand) emit(C[s], put, trimFor(slice, C[s]));
   for (const s of next.filter((x) => C[x].flags.includes('superseded'))) {
     put(`--- ${C[s].display} NOT EXPANDED`);
     put(`    ${C[s].abstract}`);
@@ -268,7 +330,14 @@ const render = (slice) => {
 
 const verbs = {};
 
-verbs.print = (list) => {
+verbs.print = (words) => {
+  // `--only a,b` or `--only a b`: every word after it is a word to look for.
+  const at = words.indexOf('--only');
+  const only = (at === -1 ? [] : words.slice(at + 1))
+    .flatMap((w) => w.toLowerCase().split(','))
+    .filter(Boolean);
+  const list = at === -1 ? words : words.slice(0, at);
+  const keep = only.length ? (l) => only.some((w) => l.toLowerCase().includes(w)) : null;
   for (const t of list) {
     const r = resolve(t);
     if (r?.ambiguous) {
@@ -280,11 +349,60 @@ verbs.print = (list) => {
       say(`no chunk matches "${show(t)}".`);
       if (n.length) out.push(...n);
       else if (/^[a-z]+$/i.test(t) && list.length > 1)
-        say(`  "${t}" is not a command either. Commands: slice, brief, why, grep, toc, check`);
+        say(`  "${t}" is not a command either. Commands: slice, brief, why, for, grep, toc, check`);
       else say(`  ids look like: spec §4.11 · hb §7 · arch §3 · D-57 · S-21`);
       say('');
-    } else emit(C[r]);
+    } else emit(C[r], say, keep);
   }
+};
+
+// Which rules govern a file: the AGENTS.md files above it, the sections that name it, and the ids
+// its own comments cite. One line each, so an agent picks what to read. A folder answers for
+// everything under it.
+verbs.for = (paths) => {
+  if (!paths.length) return say('which file? e.g. doc for apps/api/src/app.ts');
+  paths.forEach((given, i) => {
+    if (i) say('');
+    const rel = relative(root, resolvePath(process.cwd(), given)).split('\\').join('/');
+    // A path typed from the repo root while standing in a package.
+    const path = existsSync(join(root, rel)) ? rel : given.replace(/^\.\//, '');
+    if (!path || path.startsWith('..') || !existsSync(join(root, path)))
+      return say(`no file or folder at "${show(given)}".`);
+    say(`=== for ${path} ===`);
+    say('');
+    const parts = path.split('/');
+    const agents = parts
+      .map((_, n) => [...parts.slice(0, n), 'AGENTS.md'].join('/'))
+      .filter((f) => existsSync(join(root, f)));
+    say(`instructions: ${agents.join(' ')}`);
+    say('');
+    // Docs name a file by its path, or by its end with the package left off. A bare name is enough
+    // only when it is distinctive, or `index.ts` would match every package.
+    const ends = parts.map((_, n) => parts.slice(n).join('/')).filter((e) => e.includes('/'));
+    const base = parts.at(-1);
+    if (/[-_].*\.|\d/.test(base) || parts.length === 1) ends.push(base);
+    // Or by its name in one place and its folder in another: "`runner.ts` in `apps/mobile/...`".
+    const folder = parts.slice(0, -1).join('/');
+    const named = (c) => {
+      const text = c.segments.map((s) => s.text).join('\n');
+      if (ends.some((e) => text.includes(e))) return true;
+      return parts.length > 2 && text.includes(folder) && text.includes(`\`${base}\``);
+    };
+    const inside = (by) => by === path || by.startsWith(`${path}/`);
+    const all = Object.values(C).filter((c) => !c.flags.includes('superseded'));
+    const line = (c) =>
+      say(
+        // A decision's first sentence is usually "Amends D-nn", so its title says more.
+        `  ~${String(cost(c)).padStart(5)} tok  ${(c.display || c.slug).padEnd(16)} ${c.file === 'dlog' ? c.title : gist(c)}`,
+      );
+    const naming = all.filter(named);
+    say(`sections that name it: ${naming.length || 'none'}`);
+    naming.forEach(line);
+    say('');
+    const cited = all.filter((c) => !naming.includes(c) && c.citedBy.some(inside));
+    say(`cited in its code: ${cited.length || 'none'}`);
+    cited.forEach(line);
+  });
 };
 
 // Every id given gets a brief. `doc slice S-01 S-02` used to build S-01 and drop S-02 in
@@ -599,8 +717,45 @@ verbs.check = () => {
 const [head, ...rest] = args;
 if (!head || head === '--help' || head === '-h')
   console.log(
-    'usage: doc <id|§n|D-nn>... | slice S-nn | why D-nn... [--refs] | grep <term> | toc <file> | check',
+    'usage: doc <id|§n|D-nn>... [--only <word>...] | slice S-nn | why D-nn... [--refs] | for <file>... | grep <term> | toc <file> | check   [--part <n>] [--all]',
   );
 else if (Object.hasOwn(verbs, head)) verbs[head](rest);
 else verbs.print(args);
-if (out.length) console.log(out.join('\n'));
+
+// Cuts an answer into parts of at most PAGE characters. A part ends where a section ends when one
+// does in its second half, and at a line otherwise.
+const pages = (lines) => {
+  const parts = [];
+  let from = 0;
+  while (from < lines.length) {
+    let to = from;
+    let size = 0;
+    while (to < lines.length && (to === from || size + lines[to].length + 1 <= PAGE))
+      size += lines[to++].length + 1;
+    if (to < lines.length)
+      for (let cut = to, tail = 0; cut > from + 1 && tail < PAGE / 2; cut--) {
+        if (lines[cut].startsWith('--- ')) {
+          to = cut;
+          break;
+        }
+        tail += lines[cut - 1].length + 1;
+      }
+    parts.push(lines.slice(from, to).join('\n').trimEnd());
+    from = to;
+  }
+  return parts;
+};
+const text = out.join('\n');
+if (paging.all || text.length <= PAGE) {
+  if (out.length) console.log(text);
+} else {
+  const parts = pages(text.split('\n'));
+  const n = Math.min(Math.max(paging.part, 1), parts.length);
+  const words = argv.map((a) => (/[^\w./:=,-]/.test(a) ? `'${a}'` : a)).join(' ');
+  console.log(parts[n - 1]);
+  console.log(
+    n < parts.length
+      ? `\n=== part ${n} of ${parts.length}, ${text.length} characters in all. Next: node scripts/doc.mjs ${words} --part ${n + 1} ===`
+      : `\n=== part ${n} of ${parts.length}, the last ===`,
+  );
+}
