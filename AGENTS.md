@@ -117,7 +117,7 @@ worker/          Python worker   → see worker/AGENTS.md
 packages/shared-types/           zod schemas, the app↔API contract, and the sub-event status function (TS only)
 supabase/migrations/
 e2e/             Maestro flows
-loadtest/        k6 load test of the dev server: guests over HTTP and Realtime → see loadtest/README.md
+loadtest/        k6 tests of the dev server: a pass-or-fail ladder, and a stress run to 25,000 phones → see loadtest/README.md
 docs/            spec, handbook, decision log, work slices, ARCHITECTURE.md
 audits/          one folder per audit run: its synthesis, and the briefs and script to run it again
 .claude/skills/  /slice, which runs a work slice: SKILL.md routes to one file per stage in stages/; .agents/skills/slice is Codex's copy, which the gate keeps identical

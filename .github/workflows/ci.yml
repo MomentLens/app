@@ -115,17 +115,16 @@ jobs:
 
   bundle:
     # The release bundle, exported once for two checks: it fails when its JavaScript grew more than
-    # 10% over the newest committed result (D-196) or holds the screen catalog (D-198). Then bench/'s
-    # tests and the API microbenchmarks, which only report. bench/ci.mjs writes the numbers to the
-    # job summary.
-    name: Release bundle and bench
+    # 10% over the newest committed result (D-196) or holds the screen catalog (D-198). bench/ci.mjs
+    # writes the numbers to the job summary.
+    name: Release bundle
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - *checkout
       - *node
       - id: plan
-        run: node scripts/verify.mjs --plan $SCOPE mobile:bundle bench
+        run: node scripts/verify.mjs --plan $SCOPE mobile:bundle
       - if: steps.plan.outputs.any == 'true'
         uses: pnpm/action-setup@v6
       - if: steps.plan.outputs.any == 'true'
@@ -135,9 +134,31 @@ jobs:
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - if: steps.plan.outputs.any == 'true'
         run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
-      # One at a time, so the microbenchmarks do not share the machine with the export.
       - if: steps.plan.outputs.any == 'true'
-        run: node scripts/verify.mjs --strict $SCOPE mobile:bundle bench --jobs 1
+        run: node scripts/verify.mjs --strict $SCOPE mobile:bundle
+
+  bench:
+    # bench/'s and loadtest/'s tests, then the API microbenchmarks, which only report. In a job of
+    # its own because the export above would share the machine and change the numbers.
+    name: Bench and load test scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - id: plan
+        run: node scripts/verify.mjs --plan $SCOPE bench
+      - if: steps.plan.outputs.any == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.plan.outputs.any == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: steps.plan.outputs.any == 'true'
+        run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store --filter api...
+      - if: steps.plan.outputs.any == 'true'
+        run: node scripts/verify.mjs --strict $SCOPE bench --jobs 1
 
   worker:
     # Ruff and pytest with Postgres and R2 faked. tests/test_dev_sql.py skips here, because this job
@@ -170,7 +191,7 @@ jobs:
     # the ruleset. `always()` matters: without it a failed job would leave this one skipped, and
     # GitHub counts a skipped required check as passed.
     name: Lint, typecheck, test, build
-    needs: [checks, mobile-tests, bundle, worker]
+    needs: [checks, mobile-tests, bundle, bench, worker]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -178,7 +199,7 @@ jobs:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "checks, app tests, bundle, worker: $RESULTS"
+          echo "checks, app tests, bundle, bench, worker: $RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   dev-project:
