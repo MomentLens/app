@@ -20,8 +20,10 @@ node e2e/capture.mjs --platform android --screen events --screen photo --theme l
 The app says when a screen has drawn: one line in the phone's log that names the screen, the state, the role, the theme and the route in focus (`apps/mobile/src/features/catalog/drawn.ts`). The script opens one link, waits for that line, and saves the screen once its picture has stopped changing. Nothing waits a fixed time. All light screens come first, then all dark ones, because a change of theme reaches the app late. A run exits 1, and `summary.md` says why, when:
 
 - **A screen did not open.** Its line did not come within 10 s, or named another route, on two tries. Its tap targets are not audited.
-- **Two states of a screen look the same.** One is missing its fixture, or was saved too early. A pair that should look alike is listed in its entry's `sameLook` in `entries.ts`.
-- **A screen's buttons are not in the same places in light and dark.** A theme changes only colours, so one of the two was saved before its header or keyboard had arrived. Capture that screen again with `--screen`.
+- **Two states of a screen look the same.** One is missing its fixture, was saved too early, or the app itself is wrong: an error state that shows the loading spinner forever. A spinner that stopped at another angle does not hide this. A pair that should look alike is listed in its entry's `sameLook` in `entries.ts`.
+- **A screen's buttons are not in the same places in light and dark.** A theme changes only colours, so one of the two was saved before its header or keyboard had arrived. A row hidden behind the tab bar does not count.
+
+A screen that looks wrong in one of the last two ways, or never held still, is captured a second time at the end of the run, and only the second picture counts. A slow moment on the Mac or the phone can leave one blank picture.
 
 `summary.md` also lists screens that opened but never held still, to check by eye. A spinner or a text cursor does not count as moving.
 
