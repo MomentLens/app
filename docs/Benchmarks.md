@@ -312,7 +312,7 @@ The VM may use 1.2 of its 4 vCPUs all the time. Anything above that spends credi
 
 ## 7. Builds, CI and tools
 
-### 7.1 Builds on the 8 GB M1 Air, 2026-12-22 (D-204)
+### 7.1 Builds on the 8 GB M1 Air, 2026-12-22 and 23 (D-204)
 
 | Build | Before | After |
 |---|---:|---:|
@@ -320,7 +320,10 @@ The VM may use 1.2 of its 4 vCPUs all the time. Anything above that spends credi
 | Android test build, new checkout, full compiler cache | 10 to 20 min | 35 s |
 | Android test build that was saved earlier | 10 to 20 min | 1.3 s |
 | Installing the test app on the Pixel, nothing native changed | 10 to 20 min | 6.8 s |
-| iOS test build | 7 to 10 min | not measured |
+| iOS test build, new checkout, empty compiler cache | 7 to 10 min | 7 min 18 s |
+| iOS test build, same checkout with its build files deleted, full compiler cache | 7 to 10 min | 2 min 6 s |
+
+Installing the pods took 2 min 5 s of the first iOS build and 42 s of the second. Xcode took 5 min 2 s and 1 min 16 s, and the second took all 726 C, C++ and Objective-C files from the cache. Neither time includes installing the app on the simulator. An iOS build in another worktree gets nothing from the compiler cache, because Xcode names its output folder after the checkout's path and that path is in every compile command.
 
 ### 7.2 Screen capture (D-204)
 
@@ -369,7 +372,6 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | 25,000 phones | S-82, on the machines S-61 rents |
 | Live updates lost under load | No slice owns it (D-196) |
 | Faces found on photos a person has labelled | No slice owns it |
-| iOS build time after D-204 | The next `pnpm --filter mobile ios:test` |
 | Cold start and frames on a real iPhone | The team has no iPhone |
 | Video encoding time | S-68 (D-193) |
 

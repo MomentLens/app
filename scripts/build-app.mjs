@@ -101,6 +101,10 @@ export function buildEnv(variant, env = process.env, ccache = null) {
       // when it configures a library, which covers the libraries React Native's own ccache
       // support does not.
       USE_CCACHE: '1',
+      // On iOS, React Native's compiler script runs `$CCACHE_BINARY clang`. The Podfile sets that
+      // variable as a build setting, which Xcode does not pass to a compile step, and while it is
+      // empty the script runs plain clang with no error.
+      CCACHE_BINARY: ccache,
       CMAKE_C_COMPILER_LAUNCHER: ccache,
       CMAKE_CXX_COMPILER_LAUNCHER: ccache,
       CCACHE_MAXSIZE: CCACHE_MAX,
