@@ -412,3 +412,87 @@ test("the issue template's readiness rows match the Definition of done", () => {
     (doc) => failsWith(doc, 'readiness-rows'),
   );
 });
+
+test('a long answer prints in parts that add up to the whole', () => {
+  const para = `${'A line about the upload. '.repeat(40)}\n\n`;
+  const sections = Array.from({ length: 60 }, (_, i) => `### 2.${i + 1} Part ${i + 1}\n\n${para}`);
+  const spec = `# Spec\n\n## 1. Intro\n\nWhat the app is.\n\n## 2. Upload\n\n${sections.join('')}`;
+  withCorpus({ 'docs/Idea.md': spec }, (doc) => {
+    const ids = sections.map((_, i) => `§2.${i + 1}`);
+    const whole = doc(...ids, '--all').out;
+    assert.ok(whole.length > 60_000);
+    const first = doc(...ids).out;
+    assert.ok(first.length < 30_000, `part 1 has ${first.length} characters`);
+    const n = Number(first.match(/=== part 1 of (\d+)/)[1]);
+    assert.match(first, /Next: node scripts\/doc\.mjs '§2\.1' .* --part 2 ===\n$/);
+    const seen = [];
+    for (let i = 1; i <= n; i++) {
+      const part = doc(...ids, '--part', String(i)).out;
+      assert.ok(part.length < 30_000);
+      assert.match(part, /^--- spec §2\.\d+ · /, 'each part opens on a section');
+      seen.push(...part.match(/^--- spec §2\.\d+/gm));
+    }
+    assert.deepEqual(seen, whole.match(/^--- spec §2\.\d+/gm));
+    assert.match(doc(...ids, '--part', '99').out, /the last ===/);
+  });
+});
+
+// A section past the size a brief prints whole, with items about different slices.
+const LONG = (() => {
+  const pad = 'It says more about itself here, in some detail. '.repeat(20);
+  return (
+    '# Architecture\n\n## 1. Data\n\nThe tables.\n\n' +
+    '| Job | Does |\n|---|---|\n' +
+    `| \`resize\` | D-01 set it. ${pad}|\n| \`remove\` | D-02 set it. ${pad}|\n\n` +
+    `- **Failures.** S-02 builds this. ${pad}\n- **Cleanup.** Nobody named. ${pad}\n` +
+    `- **S-020 only.** ${pad}\n\nThe closing line.\n`
+  );
+})();
+
+test('a brief trims a long architecture section to its own items and names the rest', () => {
+  const slices = SLICES_HEAD + TABLE.replace('spec §2, arch §1 | U', 'spec §2, arch §1, D-01 | U');
+  withCorpus({ 'docs/ARCHITECTURE.md': LONG, 'docs/WorkSlices.md': slices }, (doc) => {
+    const brief = doc('slice', 'S-02').out;
+    assert.match(
+      brief,
+      /^\| Job \| Does \|\n\|---\|---\|\n\| `resize`/m,
+      'the table keeps its head',
+    );
+    assert.match(brief, /^- \*\*Failures/m);
+    assert.doesNotMatch(brief, /^\| `remove`/m);
+    assert.doesNotMatch(brief, /^- \*\*Cleanup/m);
+    assert.match(brief, /3 more here, not printed: remove · Cleanup · S-020 only/);
+    assert.match(brief, /To read them: doc arch §1/);
+    assert.match(brief, /The closing line\./);
+    const whole = doc('arch', '§1').out;
+    for (const word of ['remove', 'Cleanup', 'resize']) assert.ok(whole.includes(word));
+  });
+});
+
+test('--only prints the items that mention a word', () =>
+  withCorpus({ 'docs/ARCHITECTURE.md': LONG }, (doc) => {
+    const r = doc('arch', '§1', '--only', 'cleanup').out;
+    assert.match(r, /^- \*\*Cleanup/m);
+    assert.doesNotMatch(r, /^- \*\*Failures/m);
+    assert.match(r, /not printed: resize · remove · Failures/);
+  }));
+
+test('for: the instructions, the sections that name a file and the ids it cites', () =>
+  withCorpus(
+    {
+      'AGENTS.md': '# Rules\n',
+      'apps/api/AGENTS.md': '# API rules\n',
+      'apps/api/src/queue/runner.ts': '// Built for D-02.\nexport {};\n',
+      'docs/ARCHITECTURE.md': BASE['docs/ARCHITECTURE.md'].replace(
+        'The tables.',
+        'The loop is `runner.ts` in `apps/api/src/queue/`.',
+      ),
+    },
+    (doc) => {
+      const r = doc('for', 'apps/api/src/queue/runner.ts').out;
+      assert.match(r, /^instructions: AGENTS\.md apps\/api\/AGENTS\.md$/m);
+      assert.match(r, /sections that name it: 1\n.*arch §1 /);
+      assert.match(r, /cited in its code: 1\n.*D-02 +Second decision/);
+      assert.match(doc('for', 'apps/api/src/none.ts').out, /no file or folder/);
+    },
+  ));
