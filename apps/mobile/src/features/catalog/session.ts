@@ -66,10 +66,11 @@ export function enterCatalog(next: CatalogSession): void {
     void supabase.auth.stopAutoRefresh();
   }
   // Each catalog entry starts from an empty cache, so no state shows another's data, and an error
-  // shows at once rather than after the usual retries.
+  // shows at once rather than after the usual retries. Most queries here decide for themselves
+  // whether to retry, so those retry with no wait.
   queryClient.clear();
   queryClient.setDefaultOptions({
-    queries: { networkMode: 'always', retry: false },
+    queries: { networkMode: 'always', retry: false, retryDelay: 0 },
     mutations: { networkMode: 'always', retry: false },
   });
   colorScheme.set(next.theme);
