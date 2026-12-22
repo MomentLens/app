@@ -2206,6 +2206,7 @@ Changed since. These lines override the entry below:
 **Rejected.** A release build for the test app, which needs a rebuild for each change an agent wants to see. Seeding TanStack Query's cache directly, which skips the schema parse and lets fixtures drift from the contract without a failure. A catalog for the five D-196 screens only. Building the second-viewer Do Not Publish flow in Maestro, which needs a real face and an accepted reference on every run.
 **Cost.** A third install on the Pixel and the simulator. Fixtures for about 55 routes, the largest part of S-33. The bench build carries catalog code that the production app does not; CI's bundle metric measures the production bundle. Each smoke run needs the dev server and the worker running.
 **Reopen if.** The catalog's fixtures fall out of step with the screens faster than slices update them, or Maestro runs prove too slow for S-34's before-and-after check.
+**Amended (see D-204).** `android:test` and `ios:test` run `scripts/build-app.mjs`, which runs `expo prebuild --clean` only when the variant or the native code changed, and installs a saved build when neither did.
 
 ### D-200: Rulings from the review of 238 agent sessions
 **Decision.** Amends D-117. Ukasha ruled on 2026-12-08, after four agents read every Claude Code session on the project from 2026-09-13 to 2026-12-08 and listed each correction, interrupt and mistake.
@@ -2268,6 +2269,15 @@ Changed since. These lines override the entry below:
 **Rejected.** Issues only, with the run's files left in one clone. A skeptic for every thread, which about doubles the Opus runs. No skeptic, which sends privacy findings to S-40 unchecked.
 **Cost.** A new top-level folder, `audits/`, and its line in root `AGENTS.md`. About 15 to 30 issues. About three extra Opus runs.
 **Reopen if.** The issue count passes 40, which says findings should be grouped further before filing.
+
+### D-204: Builds, captures, CI and the load test get faster, and `scripts/` keeps every script
+**Decision.** Amends D-198 on how the test app is built. Ukasha approved this on 2026-12-22.
+- `scripts/build-app.mjs` builds all three app variants. It installs a saved build of `real` or `test` when nothing native changed, and generates `android/` or `ios/` again only when the variant or the native code changed (hb §13.1).
+- ccache is an optional tool on a Mac. `pnpm check:machine` warns when it is missing and never fails on it.
+**Why.** The old `android:test` and `ios:test` deleted the generated folder and compiled everything on every run, 10 to 20 minutes, even when only JavaScript had changed, which a development build loads from Metro anyway. On the M1 on 2026-12-22, `android:test` in a new worktree took 4 min 33 s with an empty ccache and 35 s with a full one, and 1.3 s when the saved build matched.
+**Rejected.** Expo's `buildCacheProvider`, which does the same lookup but runs only after the native folder has been generated, and whose fingerprint does not see a pnpm patch. Reusing a saved `bench` build with new JavaScript put into it, which would measure an app no build made.
+**Cost.** Up to 12 saved builds on disk. A native input that the hash does not know about would install an old build; `--rebuild` is the way out.
+**Reopen if.** A saved build is installed after a native change.
 
 ## Open items that are not decisions yet
 

@@ -91,6 +91,13 @@ if (process.platform === 'darwin') {
   report(ok, 'xcode', x?.[0], '27.x', 'xcodes install 27.2 --select');
 }
 
+// Without it every generated folder compiles React Native's C++ again (hb §13.1).
+if (process.platform === 'darwin' && run('ccache --version') === null)
+  warn(
+    'ccache',
+    'not installed, so a native build compiles all its C++ again: brew install ccache',
+  );
+
 if (process.platform === 'win32') {
   const crlf = run('git config --get core.autocrlf');
   report(

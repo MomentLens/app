@@ -54,14 +54,13 @@ The VM is a burstable B-series machine. When its CPU credits run out it slows do
 
    Each bench event has one sub-event, live for 14 days from an hour before setup made it, the most spec §4.17 allows. Setup replaces any event with less than 2 days left by the next numbered one ("Bench album 2", "Bench capture 2"), and a capture or worker event also when 200 more uploads would pass its cap of 2,000. A new album means 200 fresh uploads to the dev server, so a week of runs costs one setup at most. The run scripts refuse an event that ends within 3 hours.
 
-4. **The bench app**, a release build with its own app id, `me.momentlens.app.bench`, so a run never touches the real install (D-189). The two variables go together; `app.config.ts` refuses either alone.
+4. **The bench app**, a release build with its own app id, `me.momentlens.app.bench`, so a run never touches the real install (D-189).
 
    ```bash
-   cd apps/mobile
-   APP_VARIANT=bench EXPO_PUBLIC_BENCH=1 SENTRY_DISABLE_AUTO_UPLOAD=true pnpm exec expo run:android --variant release
+   pnpm --filter mobile android:bench
    ```
 
-   `android/` is generated, so switching it between the real app and the bench app needs `pnpm exec expo prebuild --clean` with the same variables. Open the bench app once, sign in as `bench-guest@momentlens.me` with the password from the state file, and allow the camera.
+   It always builds, because the app's JavaScript is inside it (hb §13.1). Open the bench app once, sign in as `bench-guest@momentlens.me` with the password from the state file, and allow the camera.
 
 ## Running
 
