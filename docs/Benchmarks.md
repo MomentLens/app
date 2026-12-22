@@ -1,0 +1,376 @@
+# Benchmarks
+
+Every number the project has measured, in one place, with its date, its device and where it came from. Collected on 2026-12-23.
+
+- **This file holds results. It decides nothing.** What a number led to is in the `D-nn` entry beside it.
+- **The raw app, API and bundle results are `bench/results/*.json`**, and `node bench/report.mjs` compares each with the one before it. When a file there and this page disagree, the file is right.
+- **Clean** means the run was made on a committed tree. **Dirty** means it had uncommitted changes, so it is never a baseline (D-196).
+- P50 is the median. P95 is the time that 95% of the requests stayed under.
+- **Adding a run:** add a column or a row with its date and commit, and keep the old ones. Section 9 lists what has no number yet.
+
+## 1. Where the project stands
+
+| What | Latest result | Target | Met |
+|---|---|---|---|
+| Touch to destination, P90, Redmi Note 10 Pro | 301 ms (2026-12-21) | 200 ms (D-191) | No. Each Phase 10 screen slice has to reach it |
+| Touch acknowledgement, P90, Redmi Note 10 Pro | 53.5 ms (2026-12-21) | One frame (D-191) | No |
+| API P95 with 150 guests | 196 to 458 ms on the reads (2026-12-08) | Under 300 ms at 25,000 users (D-192) | No. The album page and the uploaders list are over it already |
+| Phones with live updates at once | 200 (2026-12-23) | 25,000 (D-192) | No. 200 is Realtime's default limit |
+| Phones the API answered, only 200 of them with live updates | 3,000 (2026-12-23) | 25,000 (D-192) | No. One laptop cannot open more |
+| Median photo through the face models, on the server | 0.552 s (2026-11-18) | 0.86 s or less (D-78) | Yes, with CPU credits |
+| 40-face photo through the face models, on the server | 3.2 s (2026-11-18) | 4.0 s or less (D-78) | Yes, with CPU credits |
+| Android JS bundle | 10.27 MB (2026-12-23) | At most 10% over the newest committed result (D-196) | Yes |
+
+## 2. The app
+
+`bench/app-android.mjs` and `bench/app-ios-sim.mjs` against the dev server. Ten cold starts, and ten rounds of the five transitions. Photo upload times are one shot and one burst of 5 each, so they vary a lot between runs.
+
+### 2.1 Android phones
+
+| Metric | Pixel 7 Pro `54370c3` | Pixel `b7844f2` (v1) | Pixel `2dbc3e9` | Pixel `2dbc3e9`, again | Pixel `93f23f8` | Redmi Note 10 Pro `e4f5bf7` |
+|---|---:|---:|---:|---:|---:|---:|
+| Date | 2026-12-07 | 2026-12-07 | 2026-12-08 | 2026-12-08 | 2026-12-19 | 2026-12-21 |
+| Tree | clean | clean | dirty | dirty | dirty | clean |
+| Cold start P50, ms | 1,778 | 1,821 | 1,615 | 1,801 | 1,701 | 2,315 |
+| Cold start P90, ms | 1,789 | 1,850 | 1,649 | 1,818 | 1,786 | 2,594 |
+| Touch acknowledgement P50, ms | 15.6 | 16.1 | 17.1 | 14.9 | 16.6 | 30.3 |
+| Touch acknowledgement P90, ms | 23.8 | 24.8 | 23.3 | 22.1 | 22.0 | 53.5 |
+| Touch to destination P50, ms | 128.6 | 132.4 | 151.5 | 143.4 | 175.2 | 165.2 |
+| Touch to destination P90, ms | 176.6 | 182.1 | 220.4 | 219.3 | 224.7 | 301.0 |
+| Shutter to album, one photo, s | 18.4 | 7.9 | 11.7 | 18.5 | 9.3 | 11.8 |
+| Shutter to album, burst of 5, s | 20.7 | 16.6 | 25.7 | 19.9 | 18.5 | 26.1 |
+| Memory (PSS), MB | 412 | 411 | 405 | 405 | 401 | 305 |
+| APK, MB | 66.5 | 67.5 | 71.0 | 71.0 | 71.0 | 71.0 |
+
+The two `2dbc3e9` runs are the app after the move to Expo SDK 58 (S-34). Touch to destination has been about 40 ms slower on the Pixel since then.
+
+### 2.2 Dropped frames
+
+Dropped frames, then frames drawn, summed over ten rounds.
+
+| Transition | Pixel `54370c3` | Pixel `b7844f2` | Pixel `2dbc3e9` | Pixel `2dbc3e9`, again | Pixel `93f23f8` | Redmi `e4f5bf7` |
+|---|---:|---:|---:|---:|---:|---:|
+| Launch to Events | 16 of 1,514 | 18 of 1,536 | 19 of 1,382 | 23 of 1,570 | 41 of 1,503 | 38 of 699 |
+| Events to Home | 126 of 1,138 | 98 of 1,128 | 100 of 1,197 | 108 of 1,210 | 122 of 1,195 | 147 of 711 |
+| Album tile to viewer | 13 of 608 | 16 of 593 | 8 of 590 | 13 of 593 | 11 of 593 | 42 of 321 |
+| Home to My Media | 22 of 1,448 | 19 of 1,452 | 23 of 1,462 | 17 of 1,471 | 21 of 1,471 | 13 of 729 |
+| My Media to Capture | 144 of 1,731 | 151 of 1,713 | 181 of 1,650 | 164 of 1,634 | 183 of 1,711 | 95 of 552 |
+
+### 2.3 iOS simulator
+
+Indicative only. It never gates a phase (D-196).
+
+| Date | Commit | Simulator | Cold start P50 | P90 |
+|---|---|---|---:|---:|
+| 2026-12-07 | `54370c3`, dirty | iPhone 17, iOS 26.5 | 4,530 ms | 4,787 ms |
+| 2026-12-08 | `2dbc3e9`, dirty | iPhone 17, iOS 27.2 | 4,102 ms | 4,208 ms |
+
+### 2.4 Pixel 7 Pro before the bench existed
+
+From the November audit, 2026-11-13: a development build with its JavaScript served by Metro, against the real server. Do not compare these with section 2.1, which measures a release build.
+
+| What | Result | Runs |
+|---|---|---:|
+| Cold launch to Home with data | 4.66 s median | 6 |
+| Launch with the app in the background | 37 to 41 ms | 3 |
+| Home to album, nothing cached | first tile 1.01 s, all nine 2.11 s | 1 |
+| Home to album, from memory | 0.15 to 0.32 s | 2 |
+| Shutter locked after a tap | 0.80 s median | 5 |
+| Shutter to album, one photo | 10.2 s | 1 |
+| Shutter to album, burst of 5 | 10.2 to 15.1 s | 5 |
+| API's "complete" to the worker's publish | 0.84 to 1.89 s | 5 |
+| One 4 to 6 KB thumbnail from R2 | 719 ms mean | 5 |
+
+## 3. The API
+
+### 3.1 On the dev server, 150 guests
+
+`bench/server.mjs`: one event of 150 guests, held for 5 minutes from this Mac, about ten uploads a minute. Both runs are from 2026-12-08.
+
+| Call | `b7844f2`, clean: P50 / P95 | `7575568`, dirty: P50 / P95 |
+|---|---:|---:|
+| Event | 49 / 290 ms | 49 / 207 ms |
+| Sub-events | 50 / 273 ms | 49 / 196 ms |
+| Album page | 189 / 458 ms | 180 / 458 ms |
+| Image links | 107 / 249 ms | 86 / 249 ms |
+| Uploaders | 232 / 428 ms | 233 / 426 ms |
+| Upload pre-flight | 155 / 338 ms | 120 / 342 ms |
+| Upload complete | 318 / 331 ms | 317 / 339 ms |
+| Requests a second, per core | 32.6 | 36.6 |
+| Requests measured | 39,169 | 43,970 |
+| Live update delivery, P95 | 467 ms | 506 ms |
+| Live updates received | 7,550 | 7,550 |
+| Connections closed or failed | 0 | 0 |
+| CPU credits, before and after | 122, 125 | 126, 130 |
+
+### 3.2 On one Mac, no network
+
+`node bench/ci.mjs --record` on the M1 Air. GitHub's runners give other numbers, so CI reports these and never fails on them (D-196).
+
+| Metric | `54370c3` 2026-12-07 | `b7844f2` 2026-12-07 | `7575568` 2026-12-08, dirty |
+|---|---:|---:|---:|
+| Health, P50 / P95 | 1.6 / 3.2 ms | 2.1 / 9.3 ms | 1.5 / 3.6 ms |
+| Health, requests a second | 8,493 | 5,128 | 8,725 |
+| Album page, P50 / P95 | 3.8 / 5.7 ms | 4.0 / 6.4 ms | 3.7 / 5.1 ms |
+| Album page, requests a second | 4,136 | 3,731 | 4,244 |
+| Image links, P50 / P95 | 101 / 136 ms | 101 / 130 ms | 86 / 122 ms |
+| Image links, requests a second | 150 | 154 | 180 |
+
+Image links are the slowest because the AWS SDK signs each link in JavaScript. One link took 0.20 ms on the M1 and 0.34 ms on the server on 2026-11-12. A signer written by hand took 0.02 ms on both.
+
+### 3.3 The app's JavaScript bundle
+
+| Date | Commit | Android bundle | Assets |
+|---|---|---:|---:|
+| 2026-12-07 | `54370c3` | 9,534,810 bytes | 1,062,176 bytes |
+| 2026-12-07 | `b7844f2` (v1) | 9,551,136 bytes | 1,062,176 bytes |
+| 2026-12-08 | `7575568`, dirty | 10,268,608 bytes | 1,062,176 bytes |
+| 2026-12-23 | `10f8dff`, from CI's log | 10,269,392 bytes | not noted |
+
+## 4. Stress runs
+
+### 4.1 1,000 and 3,000 phones, 2026-12-23
+
+`loadtest/run-stress.mjs` (D-204) against the dev server, from one M1 Air on home Wi-Fi. 5% of the phones uploaded photos with faces. Each run took 360 s and ran once. The output does not record which commit the server ran.
+
+**Live updates broke first in both runs, at 300 phones.** Realtime holds 200 connections by default (D-163) and refused the rest.
+
+| | 1,000 phones | 3,000 phones |
+|---|---:|---:|
+| Live connections open | 201 | 200 |
+| Requests a second at the end | 136 | 292 |
+| HTTP requests in all | 42,316 | 73,164 |
+| Photos uploaded / failed | 198 / 0 | 491 / 10 |
+| Refused live connections, counted by the phones | 14,156 | 34,654 |
+| Album loads caused by a live update | 6,606 | 3,555 |
+| Live update delivery, P95 | 508 ms | 497 ms |
+| Busiest program at the end | worker, 173% of a core | worker, 139% of a core |
+| CPU credits, before and after | 122, 119 | 119, 115 |
+
+P95 in the last step, or where the part broke. The limit is 500 ms.
+
+| Call | 1,000 phones | 3,000 phones |
+|---|---:|---:|
+| Event | 178 ms | 124 ms |
+| Sub-events | 158 ms | 123 ms |
+| Album page | 419 ms | 238 ms |
+| Image links | 423 ms | 307 ms |
+| Uploaders | 500 ms | 409 ms |
+| Upload pre-flight | 286 ms | 164 ms |
+| Upload complete | **broke at 700 phones**, 733 ms | 348 ms |
+| Photo to R2 | 1,465 ms | **broke at 2,700 phones**, 2.2% errors |
+
+The steps:
+
+| Phones | Requests a second | Photos uploaded | Busiest program |
+|---:|---:|---:|---|
+| **1,000 run** | | | |
+| 100 | 47 | 4 | worker, 20% of a core |
+| 200 | 64 | 5 | Postgres, 29% |
+| 300 | 122 | 10 | worker, 122% |
+| 400 | 88 | 9 | worker, 81% |
+| 500 | 116 | 16 | worker, 140% |
+| 600 | 143 | 14 | worker, 103% |
+| 700 | 133 | 20 | worker, 145% |
+| 800 | 149 | 20 | worker, 121% |
+| 900 | 142 | 26 | worker, 123% |
+| 1,000 | 136 | 74 | worker, 173% |
+| **3,000 run** | | | |
+| 300 | 52 | 7 | Postgres, 27% |
+| 600 | 73 | 14 | API, 16% |
+| 900 | 98 | 22 | Postgres, 24% |
+| 1,200 | 115 | 23 | Postgres, 29% |
+| 1,500 | 199 | 37 | worker, 94% |
+| 1,800 | 222 | 38 | worker, 126% |
+| 2,100 | 262 | 46 | worker, 125% |
+| 2,400 | 250 | 47 | worker, 119% |
+| 2,700 | 292 | 66 | worker, 126% |
+| 3,000 | 292 | 191 | worker, 139% |
+
+What these runs do not show:
+
+- **The API's 3,000 is an easy version of the test.** A phone that gets a live update loads the album again, and only 200 phones got any. The number to trust comes from S-82, after S-66 and S-67 replace Realtime.
+- **The 1,000 run was slower than the 3,000 run on every API call.** The server had started one minute before it. One run each is too few to say why.
+- 23 album and uploaders calls timed out after 10 s, in one burst at 1,800 phones. The server logged no error. Cause not found.
+- The 10 failed photos failed between the Mac and R2. Cause not found.
+- nginx has room for 768 connections in each of 4 processes, and never ran out.
+
+### 4.2 150 watchers and 105 uploaders, 2026-11-13
+
+From the November audit, with k6 on the server itself, so these times leave the home network out. The worker then made only thumbnails and found no faces. The run uploaded 206 photos and no request failed.
+
+| Call | Requests | P50 | P95 |
+|---|---:|---:|---:|
+| Album page, first open | 332 | 12 ms | 105 ms |
+| Album page, after a live update | 25,211 | 380 ms | 766 ms |
+| Uploaders, after a live update | 25,211 | 364 ms | 656 ms |
+| Image links, 50 photos | 332 | 23 ms | 66 ms |
+| Upload pre-flight | 206 | 6 ms | 522 ms |
+| Upload complete | 206 | 275 ms | 755 ms |
+| 4.1 MB photo to R2 | 206 | 1,160 ms | 4,249 ms |
+
+- The worker published 0.54 photos a second. A photo waited 199 s at the median and 324 s at worst.
+- Each published photo caused 245 album and uploaders calls.
+- Realtime dropped 1,583 of 31,106 changes with no error. It allows 100 messages a second by default. Its Broadcast channel closed all 150 phones' channels after 41 s above that limit.
+- nginx and the API's `/health` alone answered 2,495 requests a second at 150 connections, P95 63.5 ms from the home network, with the server's CPU 52 to 55% busy (2026-11-12).
+
+### 4.3 What the load machine can hold
+
+On the 8 GB M1 Air, 2026-12-22, against `loadtest/mock-server.mjs`.
+
+| What | Result |
+|---|---|
+| k6 memory a phone, 50 phones to a k6 user | 0.33 MB |
+| k6 memory a phone, one phone to a user | 1.2 MB |
+| Phones with macOS's default limits | about 3,000 |
+| Phones with the limits raised | about 14,000, worked out from memory and not run |
+
+## 5. The worker
+
+### 5.1 Face models on the server
+
+`Standard_B4als_v2` in Dubai: AMD EPYC 7763, 2 cores with 2 threads each, 8 GB. InsightFace `buffalo_l` on 17 wedding and group photos of at most 4096px, 2026-11-18 (D-165). The worker runs on 2 threads because of this table.
+
+| | 2 threads | 4 threads | 2 threads, no credits | 4 threads, no credits |
+|---|---:|---:|---:|---:|
+| All 17 photos | 27.83 s | 27.79 s | 124.08 s | 141.21 s |
+| Median photo | 0.552 s | 0.577 s | 2.009 s | 2.470 s |
+| 40-face photo, from the fitted line | 3.213 s | 3.182 s | 13.884 s | 15.615 s |
+| One real photo of 45 faces | 3.613 s | 3.485 s | not noted | not noted |
+| Cost of a photo, then of each face | 178 ms + 75.9 ms | 202 ms + 74.5 ms | not noted | not noted |
+
+On 2 threads, the server without CPU credits is 3.6 to 4.5 times slower on these photos.
+
+### 5.2 Other machines
+
+| Machine | Result | Date | Source |
+|---|---|---|---|
+| M1 Air, 1 thread | 71.9 s for the set | 2026-09-16 | D-78 |
+| Oracle A1, 1 thread | 170.7 s for the set | 2026-09-16 | D-78 |
+| Oracle A1, 2 threads | 0.40 s a photo + 201 ms a face | 2026-09-16 | D-78 |
+| Oracle A1, 2 and 4 threads against 1 | 1.84 and 3.11 times as fast | 2026-09-16 | D-78 |
+| Recognising faces in batches | 1 to 2% faster, same embeddings | 2026-09-16 | D-78 |
+| OpenCV 4.14 against 5.0 on the M1 | 2.4 s on both, same 327 faces | 2026-11-18 | D-169 |
+
+### 5.3 One step at a time
+
+Milliseconds on 2026-11-12, from the November audit. The photo is 12 megapixels.
+
+| Step | Server | M1 Air |
+|---|---:|---:|
+| Find faces at 640px, 1 / 2 / 4 threads | 299 / 154 / 154 | 335 / 172 / 103 |
+| Embed one face, 1 / 2 / 4 threads | 147 / 77 / 71 | 155 / 88 / 60 |
+| Decode the JPEG | 90 | 63 |
+| Shrink to a 300px thumbnail | 40 | 64 |
+| Blur one large face (1400 x 1800) | 35 | 37 |
+| Encode as JPEG, quality 90 | 42 | 33 |
+| Encode as WebP, quality 85 | 1,217 | 1,007 |
+| Encode as AVIF, quality 70 | 4,260 | 2,746 |
+| Encode a WebP thumbnail | 7.5 | 6.4 |
+| SHA-256 of 5.4 MB | 3.4 | 2.4 |
+
+With Core ML and a fixed input size, the M1 found faces in 12 to 21 ms and embedded one in 3 to 14 ms (2026-11-11). Nobody has checked that those embeddings match the CPU's.
+
+### 5.4 Faces found, by detector size
+
+Local run on 17 wedding photos, 2026-11-13. The 474 faces are every face that any tested size found, not a count by a person.
+
+| Detector size | Faces found | Share | M1 Air, 4 threads |
+|---|---:|---:|---:|
+| 640 | 326 | 68.8% | 148 ms |
+| 960 | 423 | 89.2% | 321 ms |
+| 1280 | 452 | 95.4% | 589 ms |
+| 1600 | 470 | 99.2% | 901 ms |
+| 640 and 1600 | 472 | 99.6% | 1,049 ms |
+
+At 640 the detector found 0 of 27 faces in a wide shot and 135 of 206 in a crowd. A face it misses is not blurred.
+
+### 5.5 R2 from the server and from home
+
+Median for one request, 2026-11-12, bucket `momentlens-dev-apac`.
+
+| Object | Server: upload / download | Home Wi-Fi in Pakistan: upload / download |
+|---|---:|---:|
+| 4.75 MB | 1,060 / 1,684 ms | 1,957 / 1,931 ms |
+| 1.14 MB | 1,037 / 1,624 ms | 1,150 / 1,126 ms |
+| 15 KB | 882 / 420 ms | 1,141 / 702 ms |
+
+Requests that Cloudflare answered in Dubai were 1.6 to 5.8 times slower than those it answered in Mumbai.
+
+## 6. The server's CPU credits
+
+The VM may use 1.2 of its 4 vCPUs all the time. Anything above that spends credits.
+
+| What | Result | Date | Source |
+|---|---|---|---|
+| Credits after a start | about 117 to 122 | 2026-11-13, 2026-11-18 | D-165, D-196 |
+| Credits before that restart | 171.89, so stopping the VM loses the saved ones | 2026-11-18 | D-165 |
+| All 4 vCPUs busy, from a fresh start | 43 minutes until it slows down | 2026-11-13 | November audit |
+| A busy thread once the credits are gone | 3.1 to 3.6 times slower | 2026-11-13 | November audit |
+| Steal time while slowed down | 0 in all 387 samples, so it never shows the problem | 2026-11-13 | November audit |
+| A client that goes silent | held its database lock for 480 s, through the SSH tunnel | 2026-11-12 | D-194 |
+
+## 7. Builds, CI and tools
+
+### 7.1 Builds on the 8 GB M1 Air, 2026-12-22 (D-204)
+
+| Build | Before | After |
+|---|---:|---:|
+| Android test build, new checkout, empty compiler cache | 10 to 20 min | 4 min 33 s |
+| Android test build, new checkout, full compiler cache | 10 to 20 min | 35 s |
+| Android test build that was saved earlier | 10 to 20 min | 1.3 s |
+| Installing the test app on the Pixel, nothing native changed | 10 to 20 min | 6.8 s |
+| iOS test build | 7 to 10 min | not measured |
+
+### 7.2 Screen capture (D-204)
+
+| Platform | Before | After, 2026-12-22 |
+|---|---:|---:|
+| iOS simulator | 318 screens in about 8 min, 73 of them copies | 294 in 6 min 10 s |
+| Pixel 7 Pro | 318 screens in 48 min 37 s | 294 in 7 min 37 s |
+
+### 7.3 CI
+
+A whole run took 116 to 180 s before D-204, and 107 to 115 s after it with empty caches. These are the jobs of the run on `main` for `10f8dff`, 2026-12-23:
+
+| Job | Time | Tests passed |
+|---|---:|---:|
+| Release bundle | 80 s | - |
+| RLS and worker SQL | 77 s | 206 and 54 |
+| Docs, lint, typecheck, API tests | 54 s | 1,590 API, 94 script, 46 capture |
+| App tests, part 1 | 50 s | 668 |
+| App tests, part 2 | 45 s | 716 |
+| Bench and load test scripts | 35 s | 66 |
+| Worker | 25 s | 282 |
+
+### 7.4 Bench tools on the Pixel
+
+Reading the screen with `uiautomator dump` takes about 2.3 s, so no measured step does it. A tap through Maestro takes about 7.5 s, so the bench taps with `adb shell input`.
+
+## 8. Agents and the docs tool
+
+| What | Result | Date | Source |
+|---|---|---|---|
+| Fetching the docs for all 41 slices with `doc slice` | 91,000 tokens, 43 calls | 2026-09-21 | D-80 |
+| The same, fetching only the cited sections by hand | 89,000 tokens, 105 calls | 2026-09-21 | D-80 |
+| The same, by listing headings first | 180,000 tokens, 313 calls | 2026-09-21 | D-80 |
+| Runs of `doc.mjs` by agents | 542 | 20 November to 22 December 2026 | D-204 |
+| Longest open slice briefs, before and after trimming | 31,000 to 39,000, then 18,000 to 28,000 characters | 2026-12-22 | D-204 |
+| Median length of an agent's reply | 481 words | December 2026 | D-200 |
+
+The token counts for the slice auditor and verifier are in hb §18.8. They were taken before the scripts they measure changed.
+
+## 9. Not measured yet
+
+| What | Who measures it |
+|---|---|
+| Match and Unknown thresholds. The values in arch §6 are provisional and must not be quoted as measured (D-182) | S-26, on the team's photos |
+| Photos a second with the face models running. The 0.54 in section 4.2 is the older worker | `node bench/worker.mjs`, which has no saved result |
+| 25,000 phones | S-82, on the machines S-61 rents |
+| Live updates lost under load | No slice owns it (D-196) |
+| Faces found on photos a person has labelled | No slice owns it |
+| iOS build time after D-204 | The next `pnpm --filter mobile ios:test` |
+| Cold start and frames on a real iPhone | The team has no iPhone |
+| Video encoding time | S-68 (D-193) |
+
+**The November audit** is `report-2026-11.md` with one report per topic. It is on Ukasha's Mac and not in git, so this page holds the only copy the team can read of its numbers.
