@@ -9,7 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { fullImageQuery } from '@/features/album/full-image';
 import { blurRegionsQueryKey } from '@/features/blur-regions/use-blur-regions';
-import { recheckEvent, retryUnlessRefused, useEvent } from '@/features/event-shell/use-event';
+import {
+  lostAccess,
+  recheckEvent,
+  retryUnlessRefused,
+  useEvent,
+} from '@/features/event-shell/use-event';
 import {
   nextAnchor,
   pagerWindow,
@@ -33,6 +38,7 @@ import {
   canReview,
   flaggedPhotos,
   flaggedPhotosQueryKey,
+  flagViewerState,
   reviewBlurRegionsQueryKey,
   reviewQueueKey,
   withoutFlaggedPhoto,
@@ -217,14 +223,13 @@ export async function removeRegion(
 
 // --- The moderation viewer ------------------------------------------------------------------
 
-export type FlagViewerState = 'loading' | 'ready' | 'gone' | 'closed' | 'error';
-
 // The flagged-photo viewer's data (D-181). It pages through the loaded flagged photos in the
 // queue's order, anchored on the photo's id as S-22's viewer is, so a Keep or Delete moves it to
 // the next photo, and it closes when none are left. Each full image is signed under the album's
 // key, which carries `variant_version` (root invariant 2).
 export function useFlaggedViewer(eventId: string, openedId: string) {
-  const role = useEvent(eventId).data?.event.role;
+  const event = useEvent(eventId);
+  const role = event.data?.event.role;
   const query = useFlaggedPhotos(eventId);
   const list = useMemo(() => flaggedPhotos(query.data), [query.data]);
   const ids = useMemo(() => list.map((entry) => entry.media.id), [list]);
@@ -289,11 +294,13 @@ export function useFlaggedViewer(eventId: string, openedId: string) {
     retry: retryUnlessRefused,
   });
 
-  let state: FlagViewerState;
-  if (lost) state = lost;
-  else if (current) state = 'ready';
-  else if (query.isError && !query.data) state = 'error';
-  else state = 'loading';
+  const state = flagViewerState({
+    lost,
+    hasPhoto: current !== undefined,
+    listFailed: query.isError && !query.data,
+    // Losing the event closes the viewer, so it is no error to try again.
+    eventFailed: event.isError && !event.data && lostAccess(event.error) === null,
+  });
 
   return {
     state,
@@ -303,7 +310,9 @@ export function useFlaggedViewer(eventId: string, openedId: string) {
     count: ids.length,
     slots,
     retryImage,
-    retryList: () => void query.refetch(),
+    // The list waits for the role, so with no event it is the event that loads again, and the list
+    // follows it.
+    retryList: () => void (event.data ? query.refetch() : event.refetch()),
     goTo: setCurrentId,
     detail: detail.data,
   };
