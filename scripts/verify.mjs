@@ -43,6 +43,8 @@ import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hashFiles } from './gitstate.mjs';
+
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2).filter((a) => a !== '--');
 const flag = (name) => argv.includes(name);
@@ -390,6 +392,8 @@ const execute = async ({ c, d }) => {
     log: log.slice(root.length + 1),
   };
 };
+// The content of each changed file, so scripts/slice.mjs can tell whether this run covered a commit.
+const files = changed().error ? null : hashFiles(root, changed().files);
 const results = new Map();
 const pooled = [
   ...plan.filter((p) => !p.c.gate && p.c.slow),
@@ -426,7 +430,10 @@ const report = {
       ...(r.result === 'failed' ? { log: r.log, tail: tail(r.log) } : {}),
     })),
 };
-writeFileSync(join(logs, 'summary.json'), `${JSON.stringify({ ...report, rows }, null, 2)}\n`);
+writeFileSync(
+  join(logs, 'summary.json'),
+  `${JSON.stringify({ ...report, base, files, rows }, null, 2)}\n`,
+);
 if (flag('--json')) {
   console.log(JSON.stringify(report, null, 1));
   process.exit(failed.length ? 1 : 0);
