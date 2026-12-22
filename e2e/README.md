@@ -17,7 +17,21 @@ node e2e/capture.mjs --platform ios
 node e2e/capture.mjs --platform android --screen events --screen photo --theme light
 ```
 
-On Android the script never waits a fixed time. It checks Metro answers at `http://localhost:8081` (and stops at once if not), stops the app, forwards port 8081 to the phone with `adb reverse`, and loads the app from Metro through Expo's dev-client link, because after a stop a development build opens Expo's launcher, which ignores catalog links. Then for each screen opens the catalog index, waits until the phone shows it, opens the screen, and saves the screenshot taken between two identical reads of the accessibility tree that show neither the index nor the catalog's `catalog-pending` view. One link is in flight at a time, so nothing is left queued on the phone when the script exits. A screen still on the waiting view after 20 s, or covered by React Native's red error screen, gets one retry after a restart (the same Metro check, stop and reload); if it fails again, `summary.md` lists it under "Screens that did not open", its tap targets are not audited, and the script exits 1. The tap-target audit counts clickable views and views with an app testID, and skips native views such as the parts inside a bottom-nav item. `--settle-ms` applies to iOS only.
+The app says when a screen has drawn: one line in the phone's log that names the screen, the state, the role, the theme and the route in focus (`apps/mobile/src/features/catalog/drawn.ts`). The script opens one link, waits for that line, and saves the screen once its picture has stopped changing. Nothing waits a fixed time. All light screens come first, then all dark ones, because a change of theme reaches the app late. A run exits 1, and `summary.md` says why, when:
+
+- **A screen did not open.** Its line did not come within 10 s, or named another route, on two tries. Its tap targets are not audited.
+- **Two states of a screen look the same.** One is missing its fixture, or was saved too early. A pair that should look alike is listed in its entry's `sameLook` in `entries.ts`.
+- **A screen's buttons are not in the same places in light and dark.** A theme changes only colours, so one of the two was saved before its header or keyboard had arrived. Capture that screen again with `--screen`.
+
+`summary.md` also lists screens that opened but never held still, to check by eye. A spinner or a text cursor does not count as moving.
+
+**Android.** The script checks that Metro answers at `http://localhost:8081`, stops the app, forwards the port with `adb reverse` and loads the app through Expo's dev-client link, because a stopped development build opens Expo's launcher, which ignores catalog links. It reads the screen through a small program it compiles from `e2e/reader/Reader.java` and runs on the phone as the `shell` user, with nothing installed. That needs the Android SDK and a JDK. Without them, or on a phone that refuses it, the script says so and uses `uiautomator dump` and `screencap`, which take seconds a screen. It turns the phone's three animation settings off for the run and puts them back at the end; if a run is killed, the next one puts them back.
+
+**iOS.** Maestro reads the buttons, which takes about 25 s to start, once a run. The status bar shows 9:41 with full signal during the run, so that two runs give the same picture.
+
+The tap-target audit counts clickable views and views with an app testID. It skips the parts inside an Android bottom-nav item, the iOS status bar and Apple's own symbols. It measures what is drawn and does not see a `hitSlop`.
+
+`--out <name>` names the folder inside `.capture/`.
 
 Output is staged in a hidden temp directory inside `.capture/` and moved to `.capture/<platform>-<timestamp>/` only once every screen succeeds. An interrupted run or `Ctrl-C` deletes the staging directory and leaves nothing behind. `.capture/` is gitignored.
 
