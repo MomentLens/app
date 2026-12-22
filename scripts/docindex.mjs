@@ -75,8 +75,7 @@ const walk = (rel, out = []) => {
 };
 
 // Every file an agent follows as instructions. A dangling citation in any of them sends the
-// agent to a section that is not there. Codex reads its own copies of the two slice agents,
-// and those had drifted from Claude Code's with nothing checking them.
+// agent to a section that is not there.
 const listed = (dir, ext) => {
   try {
     return readdirSync(join(root, ...dir.split('/')))
@@ -95,8 +94,6 @@ const GATED = new Set([
   ...listed('.claude/skills/slice/stages', '.md'),
   '.github/ISSUE_TEMPLATE/slice.md',
   '.github/pull_request_template.md',
-  ...listed('.claude/agents', '.md'),
-  ...listed('.codex/agents', '.toml'),
 ]);
 // The two retrieval scripts and their tests cite D-57 and §4.11 as usage examples or
 // fixtures, so scanning them puts this tool in the blast radius of decisions it does not

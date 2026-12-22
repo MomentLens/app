@@ -497,9 +497,9 @@ issue before the stage ends.
 4. Make the last edits, verify the whole stack, answer the explanation
    in the issue again with evidence, write the readiness record, and
    list the stack for review.
-5. After the review, and only while the readiness record is current:
-   merge the stack from the top down with Rebase and merge, then clean
-   up, as stages/cleanup.md describes.
+5. After the review: `node scripts/slice.mjs cleanup S-XX`, which merges
+   only while the readiness record is current, as stages/cleanup.md
+   describes.
 
 The docs are a draft, not a contract. If two sections disagree or one cannot
 work, say so instead of picking one. The numbered invariants in AGENTS.md and

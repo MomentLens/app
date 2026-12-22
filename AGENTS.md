@@ -4,7 +4,7 @@ MomentLens: event photography and media management for South Asian weddings. Rea
 
 **Read every session, so it holds only what is needed every session.** There is an `AGENTS.md` in `apps/mobile/`, `apps/api/` and `worker/` with the rules for that surface. Everything else is behind a pointer, and pointers are meant to be followed before writing code in that area.
 
-**This is the only instruction file, for every agent tool.** Claude Code 2.1.277 or later and Codex both load it at session start. A package's `AGENTS.md` loads in Claude Code when a file there is opened with Read, and in Codex only when Codex started in that folder or below it, so read it yourself before working in a package. **Never create a `CLAUDE.md` or `CLAUDE.local.md` in this repo or in any folder above it.** Claude Code reads `AGENTS.md` only where no `CLAUDE.md` exists, so one stray file switches every rule here off without a warning. `pnpm docs:check` and `pnpm check:machine` both fail on one (D-116).
+**This is the only instruction file, for every agent tool.** Claude Code 2.1.295 or later and Codex both load it at session start. A package's `AGENTS.md` loads in Claude Code when a file there is opened with Read, and in Codex only when Codex started in that folder or below it, so read it yourself before working in a package. **Never create a `CLAUDE.md` or `CLAUDE.local.md` in this repo or in any folder above it.** Claude Code reads `AGENTS.md` only where no `CLAUDE.md` exists, so one stray file switches every rule here off without a warning. `pnpm docs:check` and `pnpm check:machine` both fail on one (D-116).
 
 ---
 
@@ -32,7 +32,7 @@ MomentLens: event photography and media management for South Asian weddings. Rea
 | Merging a slice's PR or stack of PRs | Handbook §12 |
 | Any error path: failed upload, lost connectivity, revoked access, a missed face match | Spec §5 |
 | Editing anything in `docs/` | Handbook §18.7 |
-| Running a slice's stages and subagents | `.claude/skills/slice/SKILL.md` + Handbook §18.8 |
+| Running a slice's stages | `.claude/skills/slice/SKILL.md` + Handbook §18.8 |
 
 **Read sections, never whole docs, and address them by id.** The spec alone is 21K tokens.
 
@@ -122,8 +122,7 @@ loadtest/        k6 tests of the dev server: a pass-or-fail ladder, and a stress
 docs/            spec, handbook, decision log, work slices, ARCHITECTURE.md, Benchmarks.md (every measured number)
 audits/          one folder per audit run: its synthesis, and the briefs and script to run it again
 .claude/skills/  /slice, which runs a work slice: SKILL.md routes to one file per stage in stages/; .agents/skills/slice is Codex's copy, which the gate keeps identical
-.claude/agents/  slice-auditor and slice-verifier, the subagents /slice calls; .codex/agents holds Codex's copies, which the gate checks
-scripts/         doc.mjs (the docs by id), verify.mjs (CI's checks), readiness.mjs, doctor.mjs (check:machine), provision.sh, deploy.sh
+scripts/         doc.mjs (the docs by id), slice.mjs (a slice's git and GitHub steps), verify.mjs (CI's checks), readiness.mjs, doctor.mjs (check:machine), provision.sh, deploy.sh
 .env.example     every variable, no values, committed
 ```
 

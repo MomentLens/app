@@ -358,7 +358,7 @@ Reading the screen with `uiautomator dump` takes about 2.3 s, so no measured ste
 | Longest open slice briefs, before and after trimming | 31,000 to 39,000, then 18,000 to 28,000 characters | 2026-12-22 | D-204 |
 | Median length of an agent's reply | 481 words | December 2026 | D-200 |
 
-The token counts for the slice auditor and verifier are in hb §18.8. They were taken before the scripts they measure changed.
+The token counts for the slice auditor and verifier, two agents D-205 removed, are in git history: `git show 4768579:docs/EngineeringHandbook.md`, §18.8.
 
 ## 9. Not measured yet
 
