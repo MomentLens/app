@@ -19,6 +19,7 @@ import {
   findTwins,
   loadCatalogEntries,
   loadTestIdPrefixes,
+  looksAlike,
   pauseAnimations,
   runCapture,
   settleIos,
@@ -733,6 +734,7 @@ test('settleIos takes a spinner after two equal trees while loading, and three o
       gapMs: 0,
     });
     assert.equal(result.settled, true);
+    assert.equal(result.moving, true);
     assert.equal(reads, trees);
   }
 });
@@ -813,6 +815,10 @@ test('findShifted reports a screen whose buttons sit elsewhere in dark, or are m
     0,
   );
   assert.equal(findShifted([at('light', header)], (capture) => capture.buttons).length, 0);
+  // A row behind the tab bar, which only one theme's taller page lists.
+  const tabs = [...header, ['tab', 700]];
+  assert.equal(shifted(tabs, [...tabs, ['hidden-row', 710]]), 0);
+  assert.equal(shifted(tabs, [...tabs, ['new-row', 400]]), 1);
 });
 
 test('findTwins reports two states with one picture, unless the entry says they look alike', () => {
@@ -839,6 +845,16 @@ test('findTwins reports two states with one picture, unless the entry says they 
   assert.deepEqual(states([capture('loading', 'a', lost), capture('error', 'a', lost)]), []);
 });
 
+test('negative: looksAlike sees through a spinner that stopped at another angle', () => {
+  // A load that failed and still shows the loading spinner.
+  assert.equal(looksAlike({ moving: true }, { moving: true }, 0.0004), true);
+  // Where one of them stands still, the same small difference is a changed word.
+  assert.equal(looksAlike({}, { moving: true }, 0.0004), false);
+  assert.equal(looksAlike({}, {}, 0.0004), false);
+  assert.equal(looksAlike({}, {}, 0), true);
+  assert.equal(looksAlike({ moving: true }, { moving: true }, 0.01), false);
+});
+
 test('negative: runCapture counts look-alike states and lists them in the summary', async () => {
   const outDir = makeTempOutDir();
   const items = expandTargets([{ screen: 'photo', states: ['loading', 'error', 'loaded'] }], {
@@ -854,6 +870,44 @@ test('negative: runCapture counts look-alike states and lists them in the summar
   assert.equal(result.twinCount, 1);
   const md = readFileSync(join(result.outDir, 'summary.md'), 'utf8');
   assert.match(md, /- photo, admin, light: loading and error/);
+});
+
+test('runCapture captures a screen that looks wrong once more, and reports it only if it still does', async () => {
+  const items = expandTargets([{ screen: 'events', states: ['loaded', 'error'] }]);
+  const run = async (blanks) => {
+    const seen = [];
+    const driver = {
+      async capture({ state, theme }) {
+        seen.push(`${state} ${theme}`);
+        // The first pictures of the light error screen are blank, as when the Mac stops drawing.
+        const blank = state === 'error' && theme === 'light' && blanks-- > 0;
+        const button = { id: 'events.retry', label: '', bounds: [0, 100, 90, 130], flagged: true };
+        return {
+          picture: Promise.resolve({ png: Buffer.from(`${blank} ${state} ${theme}`) }),
+          targets: blank ? [] : [button],
+        };
+      },
+    };
+    const outDir = makeTempOutDir();
+    const result = await runCapture({ platform: 'ios', outDir, runName: 'run', items, driver });
+    return { ...result, seen };
+  };
+
+  const once = await run(1);
+  assert.deepEqual(once.seen.slice(4), ['error light', 'error dark']);
+  assert.equal(once.shiftedCount, 0);
+  assert.equal(once.count, 4);
+  // The second picture replaces the first, and its buttons are the ones audited.
+  assert.equal(
+    readFileSync(join(once.outDir, 'events/error-admin-light.png'), 'utf8'),
+    'false error light',
+  );
+  assert.equal(once.flaggedCount, 4);
+
+  const twice = await run(2);
+  assert.equal(twice.seen.length, 6);
+  assert.equal(twice.shiftedCount, 1);
+  assert.equal(twice.flaggedCount, 3);
 });
 
 test('negative: --out with a path is refused before the first screen', () => {
