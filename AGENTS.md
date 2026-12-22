@@ -34,7 +34,7 @@ MomentLens: event photography and media management for South Asian weddings. Rea
 | Editing anything in `docs/` | Handbook §18.7 |
 | Running a slice's stages | `.claude/skills/slice/SKILL.md` + Handbook §18.8 |
 
-**Read sections, never whole docs, and address them by id.** The spec alone is 21K tokens.
+**Read sections, never whole docs, and address them by id.** The spec alone is 46,000 tokens.
 
 | Want | Run |
 |---|---|
@@ -47,6 +47,7 @@ MomentLens: event photography and media management for South Asian weddings. Rea
 | Which sections mention a term | `node scripts/doc.mjs grep variant_version` |
 | What is in a doc at all | `node scripts/doc.mjs toc spec` (or `hb`, `dlog`, `arch`, `slices`) |
 | Every slice and what its brief costs | `node scripts/doc.mjs toc slices` |
+| To add a decision, or change a section by its id | `node scripts/doc.mjs decide`, `amend` or `set` (hb §18.7) |
 
 Ids are `spec §4.11.4`, `hb §13.3`, `arch §3`, `arch:venue`, `D-57`, `S-21`. `§` is optional: `doc 4.11.4`, `doc hb 7` and `doc arch:3` all work. A bare `§7` is a section in three of the five docs, so the tool refuses it and names the three rather than guessing. Citing a large parent gets its children as summaries with their token costs, so you take the one you need; `doc toc slices` marks with `+` any slice whose brief needs that second command.
 
@@ -138,6 +139,7 @@ pnpm check:machine                # scripts/doctor.mjs: toolchain pins, git hook
 pnpm --filter mobile android      # build and install the development build; `ios` on the Mac
 pnpm --filter mobile start        # Metro, serving JS to the installed development build
 pnpm --filter api dev
+node scripts/verify.mjs --file <path>  # one file's lint, types and tests, while you write it
 node scripts/verify.mjs api mobile # what CI runs, for those packages; also docs format packages worker rls worker-sql all
 pnpm docs:check                   # the docs gate, also run by the pre-commit hook and CI
 pnpm --filter api test:rls        # RLS negative tests against the dev project
