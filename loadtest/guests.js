@@ -6,7 +6,8 @@ import encoding from 'k6/encoding';
 import exec from 'k6/execution';
 
 import { signIn } from './lib/api.js';
-import { config, GUESTS_PER_EVENT, phaseAt, pick } from './lib/config.js';
+import { pick } from './lib/config.js';
+import { config, GUESTS_PER_EVENT, phaseAt } from './lib/ladder.js';
 import { runPhone, scriptErrors } from './lib/phone.js';
 import { summaryMarkdown } from './lib/summary.js';
 import { uploadOne } from './lib/upload.js';
@@ -147,7 +148,12 @@ export async function guest(data) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
     return;
   }
-  await runPhone({ t0: data.t0, session, event });
+  await runPhone({
+    phaseNow: () => phaseAt(data.t0),
+    endAt: data.t0 + config.endSeconds * 1000,
+    session,
+    event,
+  });
 }
 
 // Sessions this upload VU has signed in, by account index, so it signs each guest in once.
@@ -155,7 +161,7 @@ const uploadSessions = new Map();
 let photo = null;
 let thumbnail = null;
 
-export function upload(data) {
+export async function upload(data) {
   if (photo === null) {
     photo = new Uint8Array(encoding.b64decode(fixtures[0], 'std'));
     thumbnail = encoding.b64decode(fixtures[1], 'std');
@@ -174,7 +180,7 @@ export function upload(data) {
     uploadSessions.set(index, session);
   }
   try {
-    uploadOne({
+    await uploadOne({
       token: session.accessToken,
       eventId: event.id,
       subEventId: pick(event.subEventIds),

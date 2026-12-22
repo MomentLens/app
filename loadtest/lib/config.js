@@ -1,10 +1,5 @@
-// Settings for one k6 run, read from environment variables (`k6 run -e NAME=value`). The README
-// lists each one. Nothing here has a ceiling on load: GUESTS is limited only by how many accounts
-// the seed file holds and by what one load machine can drive.
-
-// Spec §4.17: 150 active Guests per event. The API refuses a 151st, so a larger run uses more
-// events, never fuller ones.
-export const GUESTS_PER_EVENT = 150;
+// Settings both k6 scripts share, read from environment variables (`k6 run -e NAME=value`). The
+// README lists each one. ladder.js adds guests.js's own, and plan.mjs holds stress.js's.
 
 // What the app does, from apps/mobile. Kept in one place so a change in the app has one place to
 // change here.
@@ -24,7 +19,7 @@ export const APP = {
   refreshTokenMs: 50 * 60 * 1000,
 };
 
-function number(name, fallback) {
+export function number(name, fallback) {
   const raw = __ENV[name];
   if (raw === undefined || raw === '') {
     if (fallback === undefined) throw new Error(`Set ${name} with -e ${name}=...`);
@@ -52,16 +47,6 @@ export const config = {
     .replace(/\/.*$/, '')
     .replace(':', '_'),
   publishableKey: __ENV.SUPABASE_PUBLISHABLE_KEY || '',
-  // Guests this machine drives, and the index of its first account in the seed file. Several
-  // machines split a large run by giving each its own ACCOUNT_OFFSET (README, "Above one machine").
-  guests: number('GUESTS'),
-  accountOffset: number('ACCOUNT_OFFSET', 0),
-  // Guests that join a second. Realtime allows 100 joins a second in all (arch §7).
-  rampPerSecond: number('RAMP_PER_SEC', 2),
-  settleSeconds: number('SETTLE', 30),
-  holdSeconds: number('HOLD', 300),
-  // Photos a minute in each event this machine drives.
-  uploadsPerMinute: number('UPLOADS_PER_MIN', 10),
   thinkMinSeconds: number('THINK_MIN', 10),
   thinkMaxSeconds: number('THINK_MAX', 30),
   // Share of those actions that are a return to the app after the phone was locked. At the
@@ -71,26 +56,8 @@ export const config = {
   uploads: flag('UPLOADS', true),
 };
 
-config.rampSeconds = Math.ceil(config.guests / config.rampPerSecond);
-// Guests are connected and browsing from here on. Uploads start here too.
-config.holdStartSeconds = config.rampSeconds + config.settleSeconds;
-config.endSeconds = config.holdStartSeconds + config.holdSeconds;
-
-if (config.accountOffset % GUESTS_PER_EVENT !== 0) {
-  // Each machine must own whole events, or two machines would each upload to one event at the
-  // full rate.
-  throw new Error(`ACCOUNT_OFFSET must be a multiple of ${GUESTS_PER_EVENT}`);
-}
 if (config.thinkMaxSeconds < config.thinkMinSeconds) {
   throw new Error('THINK_MAX must be at least THINK_MIN');
-}
-
-// "ramp", "hold" or "end", from the run's start time in ms. Thresholds read only "hold".
-export function phaseAt(t0, now = Date.now()) {
-  const seconds = (now - t0) / 1000;
-  if (seconds < config.holdStartSeconds) return 'ramp';
-  if (seconds < config.endSeconds) return 'hold';
-  return 'end';
 }
 
 export function randomBetween(min, max) {

@@ -1,4 +1,5 @@
 import http from 'k6/http';
+import { Counter } from 'k6/metrics';
 
 import { config } from './config.js';
 
@@ -29,12 +30,33 @@ export const SERVER_ENDPOINTS = [
   'complete',
 ];
 
+// apps/mobile/src/lib/api.ts, REQUEST_TIMEOUT_MS. The app gives up on a call after this long.
+const APP_TIMEOUT = '10s';
+
+// Errors that mean this machine ran out of ports, open files or buffers. They say nothing about the
+// server, so the result names them apart from its failures.
+export const loadMachineErrors = new Counter('load_machine_errors');
+const OUT_OF_ROOM = /assign requested address|too many open files|no buffer space/i;
+export function noteLoadMachine(error) {
+  if (error && OUT_OF_ROOM.test(String(error))) loadMachineErrors.add(1);
+}
+
+async function call(method, url, body, params) {
+  const res = await http.asyncRequest(method, url, body, params);
+  noteLoadMachine(res.error);
+  return res;
+}
+
 function tags(ep, phase) {
   return { ep, name: ROUTES[ep], phase };
 }
 
-function authParams(token, ep, phase) {
+// `none` drops the body of an answer nobody reads once it has arrived, which saves this machine
+// memory. The server's work is the same.
+function authParams(token, ep, phase, responseType = 'text') {
   return {
+    timeout: APP_TIMEOUT,
+    responseType,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     tags: tags(ep, phase),
   };
@@ -88,49 +110,49 @@ function albumQuery(cursor, subEventId) {
 // The phone's calls. Each returns the k6 response; callers read `status` and `json()`.
 export const phoneApi = {
   event: (token, eventId, phase) =>
-    http.asyncRequest('GET', path(eventId), null, authParams(token, 'event', phase)),
+    call('GET', path(eventId), null, authParams(token, 'event', phase, 'none')),
   subEvents: (token, eventId, phase) =>
-    http.asyncRequest(
-      'GET',
-      path(eventId, '/sub-events'),
-      null,
-      authParams(token, 'sub_events', phase),
-    ),
+    call('GET', path(eventId, '/sub-events'), null, authParams(token, 'sub_events', phase, 'none')),
   albumPage: (token, eventId, { cursor, subEventId }, phase) =>
-    http.asyncRequest(
+    call(
       'GET',
       path(eventId, `/media${albumQuery(cursor, subEventId)}`),
       null,
       authParams(token, 'album_page', phase),
     ),
   images: (token, eventId, mediaIds, phase) =>
-    http.asyncRequest(
+    call(
       'POST',
       path(eventId, '/media/images'),
       JSON.stringify({ mediaIds, size: 'thumbnail' }),
-      authParams(token, 'images', phase),
+      authParams(token, 'images', phase, 'none'),
     ),
   uploaders: (token, eventId, phase) =>
-    http.asyncRequest(
+    call(
       'GET',
       path(eventId, '/media/uploaders'),
       null,
-      authParams(token, 'uploaders', phase),
+      authParams(token, 'uploaders', phase, 'none'),
     ),
 };
 
-// The upload calls. These run in their own scenario, one photo per iteration, so they block.
+// The upload queue's calls.
 export const uploadApi = {
   preflight: (token, eventId, body, phase) =>
-    http.post(
+    call(
+      'POST',
       path(eventId, '/media/preflight'),
       JSON.stringify(body),
       authParams(token, 'preflight', phase),
     ),
   put: (url, bytes, contentType, phase) =>
-    http.put(url, bytes, { headers: { 'Content-Type': contentType }, tags: tags('r2_put', phase) }),
+    call('PUT', url, bytes, {
+      headers: { 'Content-Type': contentType },
+      tags: tags('r2_put', phase),
+    }),
   complete: (token, mediaId, phase) =>
-    http.post(
+    call(
+      'POST',
       `${config.baseUrl}/media/${mediaId}/complete`,
       null,
       authParams(token, 'complete', phase),

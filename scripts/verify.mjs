@@ -8,8 +8,8 @@
 // (api, mobile, shared-types), packages for all of those, or all. A target and a check's name, such
 // as mobile:test or api:lint, names one check, and --except takes one out of a target. mobile's
 // bundle check exports the release bundle and fails when it grew over 10% (D-196) or holds the
-// screen catalog (D-198). bench runs bench/'s tests and the API microbenchmarks. Each check prints
-// one row: passed, failed, skipped with its reason, or unavailable with what is missing, and how
+// screen catalog (D-198). bench runs bench/'s and loadtest/'s tests and the API microbenchmarks.
+// Each check prints one row: passed, failed, skipped with its reason, or unavailable with what is missing, and how
 // long it took. Full output goes to .slices/<slice>/, or .slices/verify/ without --slice, and CI
 // prints it too. The rows go to summary.json there. --json prints that in place of the table: the
 // result, then each check that did not pass with the end of its output, so an agent reads one
@@ -227,7 +227,12 @@ const add = (target, name, cmd, args, opts = {}) =>
 add('docs', 'docs check', 'node', ['scripts/doc.mjs', 'check']);
 add('docs', 'docs tests', 'node', ['--test', 'scripts/*.test.mjs', 'scripts/hooks/*.test.mjs']);
 const pnpmNeed = () => (has('pnpm') ? null : 'pnpm');
-add('bench', 'bench tests', 'node', ['--test', 'bench/*.test.mjs', 'bench/lib/*.test.mjs']);
+add('bench', 'bench tests', 'node', [
+  '--test',
+  'bench/*.test.mjs',
+  'bench/lib/*.test.mjs',
+  'loadtest/*.test.mjs',
+]);
 add('bench', 'bench api', 'node', ['bench/ci.mjs', 'api'], { need: pnpmNeed });
 add('mobile', 'mobile bundle', 'node', ['bench/ci.mjs', 'bundle'], { need: pnpmNeed, slow: true });
 add('e2e', 'e2e tests', 'node', ['--test', 'e2e/*.test.mjs']);
