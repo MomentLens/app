@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { PassThrough } from 'node:stream';
 import { afterEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   auditAndroidTargets,
   auditIosTargets,
   classifyAndroidScreen,
   createAndroidDriver,
+  createMarkStream,
   expandTargets,
   extractMcpHierarchy,
+  findShifted,
+  findTwins,
   loadCatalogEntries,
+  loadTestIdPrefixes,
+  pauseAnimations,
   runCapture,
+  settleIos,
   waitForAndroidScreen,
-  waitForStableIosHierarchy,
+  wrongScreen,
 } from './capture.mjs';
 import { parseUiDump } from '../bench/lib/ui.mjs';
 
@@ -51,7 +60,7 @@ test('negative: an interrupted or failing capture writes no folder', async () =>
         async capture(_item, { pngPath }) {
           calls += 1;
           if (calls === 1) {
-            return { png: Buffer.from('fake-png'), targets: [] };
+            return { picture: { png: Buffer.from('fake-png') }, targets: [] };
           }
           throw new Error(`device disconnected before ${pngPath}`);
         },
@@ -82,7 +91,7 @@ test('negative: an aborted capture leaves no folder or staging directory', async
       driver: {
         async capture() {
           controller.abort(new Error('SIGINT'));
-          return { png: Buffer.from('fake-png'), targets: [] };
+          return { picture: { png: Buffer.from('fake-png') }, targets: [] };
         },
       },
     }),
@@ -257,30 +266,33 @@ test('negative: waitForAndroidScreen reports a waiting view that never opens, an
   assert.equal(moving.settled, false);
 });
 
-// A phone that takes `lag` dumps to act on each link, as the Pixel did when links piled up. After a
-// stop it shows Expo's launcher and drops app links until the dev-client link loads the app (unless
-// `metroReachable` is false). A screen in `stuck` shows only the catalog's waiting view until the
-// app has started that many times; the driver's first stop is start number one.
-function fakePhone({ lag = 2, screens, stuck = {}, metroReachable = true } = {}) {
+const mark = (item, route = item.route) =>
+  `MLCATALOG ${JSON.stringify({ screen: item.screen, state: item.state, role: item.role, theme: item.theme, route })}\n`;
+
+// A phone that opens each link a moment after it is sent, and whose app then says in the log which
+// screen has drawn. After a stop it shows Expo's launcher and drops app links until the dev-client
+// link loads the app (unless `metroReachable` is false). A screen in `silent` never says it has
+// drawn until the app has started that many times. `opens` sends a screen's link to another route.
+function fakePhone({ screens, silent = {}, opens = {}, metroReachable = true } = {}) {
   const log = [];
+  const settings = new Map([['window_animation_scale', '1.0']]);
+  const logcat = new PassThrough();
   let showing = screenXml('stale.previous-run');
-  const queue = [];
   let starts = 0;
   let onLauncher = false;
-  const target = (url) => {
-    if (url === DEV_CLIENT) return metroReachable ? HOME : LAUNCHER;
-    if (url === 'momentlens-test://catalog') return INDEX;
-    const screen = decodeURIComponent(url.match(/catalog\/([^?]+)/)[1]);
-    if (starts < (stuck[screen] ?? 0)) return PENDING;
-    return screens[screen];
-  };
   const adbRun = (args) => {
     const cmd = args.join(' ');
     if (cmd.includes('pm path')) return 'package:/data/app/base.apk\n';
     if (cmd.includes('wm density')) return 'Physical density: 480\n';
+    if (cmd.includes('settings')) {
+      const [, , verb, , name, value] = args;
+      if (verb === 'get') return `${settings.get(name) ?? 'null'}\n`;
+      if (verb === 'put') settings.set(name, value);
+      if (verb === 'delete') settings.delete(name);
+      return '';
+    }
     if (cmd.includes('force-stop')) {
       starts += 1;
-      queue.length = 0;
       showing = LAUNCHER;
       onLauncher = true;
       log.push('force-stop');
@@ -290,101 +302,139 @@ function fakePhone({ lag = 2, screens, stuck = {}, metroReachable = true } = {})
     if (cmd.includes('am start')) {
       const url = args[args.indexOf('-d') + 1].slice(1, -1);
       log.push(url);
-      if (url === DEV_CLIENT) onLauncher = !metroReachable;
-      else if (onLauncher) return 'Status: ok\n';
-      queue.push({ xml: target(url), wait: lag });
+      if (url === DEV_CLIENT) {
+        onLauncher = !metroReachable;
+        showing = metroReachable ? HOME : LAUNCHER;
+        return 'Status: ok\n';
+      }
+      if (onLauncher) return 'Status: ok\n';
+      const link = new URL(url);
+      const item = { screen: decodeURIComponent(link.pathname.slice(1)) };
+      for (const key of ['state', 'role', 'theme']) item[key] = link.searchParams.get(key);
+      if (starts < (silent[item.screen] ?? 0)) {
+        showing = PENDING;
+        return 'Status: ok\n';
+      }
+      setTimeout(() => {
+        showing = screens[item.screen];
+        logcat.write(mark(item, opens[item.screen] ?? `(app)/${item.screen}`));
+      }, 5);
       return 'Status: ok\n';
     }
-    if (cmd.includes('uiautomator')) {
-      const next = queue[0];
-      if (next && next.wait-- <= 0) {
-        queue.shift();
-        showing = next.xml;
-      } else if (next && ![INDEX, HOME, LAUNCHER].includes(next.xml) && next.wait === 0) {
-        showing = PENDING;
-      }
-      return showing;
-    }
+    if (cmd.includes('uiautomator')) return showing;
     if (cmd.includes('screencap')) return Buffer.from(showing);
     throw new Error(`unexpected adb ${cmd}`);
   };
-  return { adbRun, log };
+  // The program on the phone. It stops answering after `answers` snapshots.
+  const openReader =
+    (answers = Infinity) =>
+    async () => ({
+      async snapshot() {
+        if (answers-- <= 0) throw new Error("the phone's reader stopped (137)");
+        const png = Buffer.from(showing);
+        return { xml: showing, still: true, picture: Promise.resolve({ png }) };
+      },
+      close() {},
+    });
+  const openLog = () => ({ stdout: logcat, kill: () => log.push('log closed') });
+  return { adbRun, log, settings, openLog, openReader };
 }
 
-test('negative: the Android driver saves each screen it asked for, even on a slow phone', async () => {
-  const screens = { login: screenXml('login.email'), events: screenXml('events.join-with-code') };
-  const phone = fakePhone({ lag: 3, screens });
-  const driver = createAndroidDriver({
+function androidDriver(phone, { said = [], answers, ...options } = {}) {
+  return createAndroidDriver({
     adbRun: phone.adbRun,
-    timeouts: { coldStart: 2_000, open: 2_000 },
-    pollMs: 0,
+    timeouts: { coldStart: 200, open: 60 },
+    pollMs: 1,
     metroStatus: metroUp,
+    openLog: phone.openLog,
+    openReader: phone.openReader(answers),
+    keepFile: join(makeTempOutDir(), 'animations.json'),
+    say: (line) => said.push(line),
+    ...options,
   });
-  const items = expandTargets(
-    [
-      { screen: 'login', states: ['loaded'] },
-      { screen: 'events', states: ['loaded'] },
-    ],
-    { themes: ['light', 'dark'] },
-  );
+}
+
+const target = (screen, themes = ['light']) =>
+  expandTargets([{ screen, route: `(app)/${screen}`, states: ['loaded'] }], { themes });
+
+test('negative: the Android driver saves each screen it asked for, with one link for each', async () => {
+  const screens = { login: screenXml('login.email'), events: screenXml('events.join-with-code') };
+  const phone = fakePhone({ screens });
+  const driver = androidDriver(phone);
+  const items = [...target('login', ['light', 'dark']), ...target('events', ['light', 'dark'])];
   const ids = { login: 'login.email', events: 'events.join-with-code' };
   for (const item of items) {
     const result = await driver.capture(item);
     assert.equal(result.status, 'ok', item.url);
-    assert.equal(result.png.toString(), screens[item.screen], item.url);
+    assert.equal((await result.picture).png.toString(), screens[item.screen], item.url);
     assert.equal(result.targets.at(-1).id, ids[item.screen], item.url);
   }
-  // A stop, the dev-client link, then the index before every target link, one link in flight.
-  assert.deepEqual(phone.log.slice(0, 2), ['force-stop', DEV_CLIENT]);
-  const links = phone.log.slice(2);
-  assert.equal(links.length, items.length * 2);
-  links.forEach((url, i) => {
-    assert.equal(url === 'momentlens-test://catalog', i % 2 === 0, url);
-  });
+  await driver.close();
+  const links = items.map((item) => item.url);
+  assert.deepEqual(phone.log, ['force-stop', DEV_CLIENT, ...links, 'log closed']);
 });
 
-test('negative: a screen that never opens is retried after a restart, then reported, never audited', async () => {
-  const screens = { photo: screenXml('photo.back'), venue: screenXml('venue-qr.share') };
-  const timeouts = { coldStart: 200, open: 100 };
+test('the Android driver goes on with uiautomator when the reader is missing or stops, and says so', async () => {
+  const screens = { login: screenXml('login.email'), events: screenXml('events.join-with-code') };
 
-  // Opens only after a second start: the driver's retry restarts the app and gets it.
-  const recovers = fakePhone({ lag: 1, screens, stuck: { photo: 2 } });
-  const driver = createAndroidDriver({
-    adbRun: recovers.adbRun,
-    timeouts,
-    pollMs: 1,
-    metroStatus: metroUp,
+  const said = [];
+  const phone = fakePhone({ screens });
+  const driver = androidDriver(phone, {
+    said,
+    openReader: async () => {
+      throw new Error('no Android SDK found (ANDROID_HOME)');
+    },
   });
-  const [photo] = expandTargets([{ screen: 'photo', states: ['loaded'] }], { themes: ['light'] });
-  const retried = await driver.capture(photo);
+  const [login] = target('login');
+  const [events] = target('events');
+  const slow = await driver.capture(login);
+  assert.equal(slow.status, 'ok');
+  assert.equal((await slow.picture).png.toString(), screens.login);
+  assert.match(said.join('\n'), /uiautomator, which is slower: no Android SDK/);
+
+  const later = [];
+  const stops = androidDriver(fakePhone({ screens }), { said: later, answers: 1 });
+  assert.equal((await stops.capture(login)).status, 'ok');
+  assert.deepEqual(later, []);
+  const after = await stops.capture(events);
+  assert.equal(after.status, 'ok');
+  assert.equal((await after.picture).png.toString(), screens.events);
+  assert.match(later.join('\n'), /uiautomator from here on: the phone's reader stopped \(137\)/);
+});
+
+test('negative: a screen that never draws, or opens another route, is retried after a restart, then reported, never audited', async () => {
+  const screens = { photo: screenXml('photo.back'), venue: screenXml('venue-qr.share') };
+  const [photo] = target('photo');
+  const [venue] = target('venue');
+
+  // Draws only after a second start: the driver's retry restarts the app and gets it.
+  const recovers = fakePhone({ screens, silent: { photo: 2 } });
+  const retried = await androidDriver(recovers).capture(photo);
   assert.equal(retried.status, 'ok');
-  assert.equal(retried.png.toString(), screens.photo);
+  assert.equal((await retried.picture).png.toString(), screens.photo);
   assert.equal(recovers.log.filter((l) => l === 'force-stop').length, 2);
 
-  const never = fakePhone({ lag: 1, screens, stuck: { venue: Infinity } });
-  const stuckDriver = createAndroidDriver({
-    adbRun: never.adbRun,
-    timeouts,
-    pollMs: 1,
-    metroStatus: metroUp,
-  });
-  const [venue] = expandTargets([{ screen: 'venue', states: ['loaded'] }], { themes: ['light'] });
-  const failed = await stuckDriver.capture(venue);
+  const never = fakePhone({ screens, silent: { venue: Infinity } });
+  const failed = await androidDriver(never).capture(venue);
   assert.equal(failed.status, 'not-rendered');
   assert.deepEqual(failed.targets, []);
-  assert.match(failed.detail, /waiting view after/);
-  assert.equal(failed.png.toString(), PENDING);
+  assert.match(failed.detail, /never said this screen had drawn/);
+  assert.equal((await failed.picture).png.toString(), PENDING);
   assert.equal(never.log.filter((l) => l === 'force-stop').length, 2);
+
+  const elsewhere = fakePhone({ screens, opens: { venue: '(app)/(tabs)/(events)/index' } });
+  const redirected = await androidDriver(elsewhere).capture(venue);
+  assert.equal(redirected.status, 'not-rendered');
+  assert.deepEqual(redirected.targets, []);
+  assert.equal(redirected.detail, 'the app opened (app)/(tabs)/(events)/index instead');
 });
 
 test('negative: the Android driver stops at once when Metro is down, and reports a launcher it never leaves', async () => {
   const screens = { login: screenXml('login.email') };
-  const [login] = expandTargets([{ screen: 'login', states: ['loaded'] }], { themes: ['light'] });
+  const [login] = target('login');
 
   const noMetro = fakePhone({ screens });
-  const down = createAndroidDriver({
-    adbRun: noMetro.adbRun,
-    pollMs: 1,
+  const down = androidDriver(noMetro, {
     metroStatus: async () => {
       throw new Error('fetch failed');
     },
@@ -393,16 +443,53 @@ test('negative: the Android driver stops at once when Metro is down, and reports
   assert.deepEqual(noMetro.log, []);
 
   const unreachable = fakePhone({ screens, metroReachable: false });
-  const driver = createAndroidDriver({
-    adbRun: unreachable.adbRun,
+  const result = await androidDriver(unreachable, {
     timeouts: { coldStart: 30, open: 30 },
-    pollMs: 1,
-    metroStatus: metroUp,
-  });
-  const result = await driver.capture(login);
+  }).capture(login);
   assert.equal(result.status, 'not-rendered');
   assert.match(result.detail, /stayed on Expo's launcher/);
-  assert.equal(unreachable.log.includes('momentlens-test://catalog'), false);
+  assert.equal(unreachable.log.includes(login.url), false);
+});
+
+test('negative: a phone gets its own animation settings back, even after a run that was killed', async () => {
+  const phone = fakePhone({ screens: { login: screenXml('login.email') } });
+  const adb = (...args) => phone.adbRun(args);
+  const keepFile = join(makeTempOutDir(), 'animations.json');
+  const own = () => Object.fromEntries(phone.settings);
+  const before = own();
+
+  const driver = androidDriver(phone, { keepFile });
+  await driver.capture(target('login')[0]);
+  assert.equal(phone.settings.get('window_animation_scale'), '0');
+  assert.equal(phone.settings.get('animator_duration_scale'), '0');
+  await driver.close();
+  assert.deepEqual(own(), before);
+  assert.equal(existsSync(keepFile), false);
+
+  // Killed: nothing restored them. The next run must not take the zeros for the phone's own.
+  pauseAnimations(adb, keepFile);
+  pauseAnimations(adb, keepFile)();
+  assert.deepEqual(own(), before);
+});
+
+test('createMarkStream finds the line of the screen it expects, however the log is cut', async () => {
+  const stream = new PassThrough();
+  const marks = createMarkStream(stream);
+  const [light, dark] = target('photo', ['light', 'dark']);
+  const drawn = marks.expect(dark, { timeoutMs: 1_000 });
+  const line = mark(dark, '(app)/photo');
+  stream.write(`I ReactNativeJS: MLCATALOG {not json}\n${mark(light)}12-22 I ReactNativeJS: `);
+  stream.write(line.slice(0, 30));
+  stream.write(`${line.slice(30)}`);
+  assert.equal((await drawn).theme, 'dark');
+  assert.equal(await marks.expect(light, { timeoutMs: 5 }), null);
+});
+
+test('negative: wrongScreen refuses silence and another route, and passes the route that was asked for', () => {
+  const [item] = target('photo');
+  assert.match(wrongScreen(null, item), /never said/);
+  assert.match(wrongScreen({ route: '(app)/index' }, item), /opened \(app\)\/index instead/);
+  assert.equal(wrongScreen({ route: '(app)/photo' }, item), null);
 });
 
 test('runCapture lists screens that did not open in the summary and counts them', async () => {
@@ -418,13 +505,13 @@ test('runCapture lists screens that did not open in the summary and counts them'
     async capture(item) {
       if (item.screen === 'photo') {
         return {
-          png: Buffer.from('p'),
+          picture: { png: Buffer.from('p') },
           targets: [],
           status: 'not-rendered',
-          detail: 'still on the catalog waiting view after 20s',
+          detail: 'the app opened (app)/(tabs)/(events)/index instead',
         };
       }
-      return { png: Buffer.from('l'), targets: [], status: 'ok' };
+      return { picture: { png: Buffer.from('l') }, targets: [], status: 'ok' };
     },
   };
   const result = await runCapture({ platform: 'android', outDir, runName: 'run', items, driver });
@@ -433,7 +520,7 @@ test('runCapture lists screens that did not open in the summary and counts them'
   assert.match(md, /Screens captured: 1 of 2/);
   assert.match(
     md,
-    /## Screens that did not open[\s\S]*photo\/loaded-admin-light\.png: still on the catalog waiting view/,
+    /## Screens that did not open[\s\S]*photo\/loaded-admin-light\.png: the app opened/,
   );
 });
 
@@ -485,7 +572,10 @@ test('loadCatalogEntries parses all routes from apps/mobile/src/features/catalog
   const byScreen = new Map(entries.map((e) => [e.screen, e]));
   assert.deepEqual(byScreen.get('login')?.states, ['loaded']);
   assert.deepEqual(byScreen.get('events')?.states, ['loading', 'empty', 'loaded', 'error']);
-  assert.deepEqual(byScreen.get('event-home')?.roles, ['admin', 'photographer', 'guest']);
+  assert.deepEqual(byScreen.get('event-media')?.roles, ['admin', 'photographer', 'guest']);
+  assert.deepEqual(byScreen.get('event-home')?.sameLook, [['loaded', 'dnp-subject']]);
+  // A link to the Create tab's route goes on to Events, so that is the route to wait for.
+  assert.equal(byScreen.get('create')?.route, '(app)/(tabs)/(events)/index');
   assert.deepEqual(byScreen.get('photo')?.states, [
     'loading',
     'loaded',
@@ -579,75 +669,222 @@ test('extractMcpHierarchy parses single-item, first-call multi-item, and error r
   );
 });
 
-test('waitForStableIosHierarchy resolves early on two matching non-blank frames and ignores status bar', async () => {
-  const makeFrame = (clockText, contentY, contentRid = 'events.list') => ({
+// One iOS screen's tree: a clock in the status bar, and one thing under it unless it is blank.
+const iosTree = (y, clock = '9:41') => ({
+  elements: [
+    {
+      b: '[0,0][402,874]',
+      a11y: 'MomentLens Test',
+      c: [
+        { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: clock }] },
+        { b: '[348,96][374,122]', rid: 'gearshape.fill', a11y: 'gearshape.fill' },
+        ...(y === null ? [] : [{ b: `[16,${y}][386,${y + 60}]`, rid: 'events.list' }]),
+      ],
+    },
+  ],
+});
+// Hands out one value after another, and the last one again after that.
+const inTurn = (values) => {
+  let at = 0;
+  return async () => values[Math.min(at++, values.length - 1)];
+};
+
+test('negative: settleIos never returns a moving or blank screen as settled', async () => {
+  const shots = ['blank', 'blank', 'sliding', 'there', 'there'].map((name) => Buffer.from(name));
+  const settled = await settleIos({
+    shoot: inTurn(shots),
+    inspect: inTurn([iosTree(null), iosTree(null), iosTree(150), iosTree(150, '9:42')]),
+    gapMs: 0,
+  });
+  assert.equal(settled.settled, true);
+  assert.equal(settled.png.toString(), 'there');
+  assert.equal(settled.hierarchy.elements[0].c[2].b, '[16,150][386,210]');
+
+  let frame = 0;
+  const moving = await settleIos({
+    shoot: async () => Buffer.from(`frame-${++frame}`),
+    inspect: async () => iosTree(100 + frame),
+    gapMs: 1,
+    maxMs: 20,
+  });
+  assert.equal(moving.settled, false);
+
+  const blank = await settleIos({
+    shoot: async () => Buffer.from('blank'),
+    inspect: async () => iosTree(null),
+    gapMs: 1,
+    maxMs: 20,
+  });
+  assert.equal(blank.settled, false);
+});
+
+test('settleIos takes a spinner after two equal trees while loading, and three otherwise', async () => {
+  for (const [loading, trees] of [
+    [true, 2],
+    [false, 3],
+  ]) {
+    let shots = 0;
+    let reads = 0;
+    const result = await settleIos({
+      shoot: async () => Buffer.from(`turn-${++shots}`),
+      inspect: async () => (reads++, iosTree(150)),
+      changed: () => 0.001,
+      loading,
+      gapMs: 0,
+    });
+    assert.equal(result.settled, true);
+    assert.equal(reads, trees);
+  }
+});
+
+test('negative: settleIos waits for a photo that fades in under a tree that does not change', async () => {
+  let shots = 0;
+  // Each fade step changes 5% of the screen, far more than a spinner does.
+  const steps = [0.05, 0.05, 0.05, 0.05, 0];
+  const result = await settleIos({
+    shoot: async () => Buffer.from(`step-${++shots}`),
+    inspect: async () => iosTree(150),
+    changed: () => steps.shift(),
+    gapMs: 0,
+  });
+  assert.equal(result.settled, true);
+  assert.equal(result.png.toString(), 'step-6');
+});
+
+test('negative: settleIos takes the second picture only after the tree is read', async () => {
+  const order = [];
+  await settleIos({
+    shoot: async () => (order.push('picture'), Buffer.from('same')),
+    inspect: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      order.push('tree');
+      return iosTree(150);
+    },
+    gapMs: 0,
+  });
+  assert.deepEqual(order, ['picture', 'tree', 'picture']);
+});
+
+test('expandTargets lists every light screen before the first dark one', () => {
+  const items = expandTargets([
+    { screen: 'login', states: ['loaded'] },
+    { screen: 'photo', states: ['loading', 'loaded'], roles: ['guest'] },
+  ]);
+  assert.deepEqual(
+    items.map((item) => `${item.theme} ${item.screen} ${item.role} ${item.state}`),
+    ['light', 'dark'].flatMap((theme) => [
+      `${theme} login admin loaded`,
+      `${theme} photo guest loading`,
+      `${theme} photo guest loaded`,
+    ]),
+  );
+  assert.equal(
+    items[1].url,
+    'momentlens-test://catalog/photo?state=loading&role=guest&theme=light',
+  );
+});
+
+test('findShifted reports a screen whose buttons sit elsewhere in dark, or are missing', () => {
+  const at = (theme, buttons) => ({
+    ...{ screen: 'attendees', state: 'loaded', role: 'admin', theme, status: 'ok' },
+    buttons: buttons.map(([id, y]) => ({ id, label: '', bounds: [17, y, 372, y + 40] })),
+  });
+  const shifted = (light, dark) =>
+    findShifted([at('light', light), at('dark', dark)], (capture) => capture.buttons).length;
+  const header = [
+    ['search', 132],
+    ['all', 172],
+  ];
+  // The native header was missing, so everything sat 52 points higher.
+  assert.equal(
+    shifted(header, [
+      ['search', 80],
+      ['all', 120],
+    ]),
+    1,
+  );
+  assert.equal(shifted(header, header.slice(1)), 1);
+  // The same buttons read in another order, a point apart.
+  assert.equal(
+    shifted(header, [
+      ['all', 173],
+      ['search', 132],
+    ]),
+    0,
+  );
+  assert.equal(findShifted([at('light', header)], (capture) => capture.buttons).length, 0);
+});
+
+test('findTwins reports two states with one picture, unless the entry says they look alike', () => {
+  const capture = (state, hash, over) => ({
+    ...{ screen: 'photo', state, role: 'guest', theme: 'light', status: 'ok', hash },
+    ...over,
+  });
+  const items = [{ screen: 'photo', sameLook: [['loaded', 'dnp-subject']] }];
+  const states = (captures, looksLike) =>
+    findTwins(captures, items, looksLike).map((twin) => twin.states);
+  assert.deepEqual(states([capture('loading', 'a'), capture('error', 'a')]), [
+    ['loading', 'error'],
+  ]);
+  assert.deepEqual(states([capture('loaded', 'a'), capture('dnp-subject', 'a')]), []);
+  assert.deepEqual(states([capture('loading', 'a'), capture('error', 'b')]), []);
+  // A colour level apart: the bytes differ and the picture does not.
+  assert.deepEqual(
+    states([capture('loading', 'a'), capture('error', 'b')], () => true),
+    [['loading', 'error']],
+  );
+  assert.deepEqual(states([capture('loading', 'a'), capture('error', 'a', { theme: 'dark' })]), []);
+  // What the phone showed in place of two screens that never opened says nothing about them.
+  const lost = { status: 'not-rendered' };
+  assert.deepEqual(states([capture('loading', 'a', lost), capture('error', 'a', lost)]), []);
+});
+
+test('negative: runCapture counts look-alike states and lists them in the summary', async () => {
+  const outDir = makeTempOutDir();
+  const items = expandTargets([{ screen: 'photo', states: ['loading', 'error', 'loaded'] }], {
+    themes: ['light'],
+  });
+  const driver = {
+    async capture({ state }) {
+      const png = Buffer.from(state === 'loaded' ? 'photo' : 'spinner');
+      return { picture: Promise.resolve({ png }), targets: [] };
+    },
+  };
+  const result = await runCapture({ platform: 'ios', outDir, runName: 'run', items, driver });
+  assert.equal(result.twinCount, 1);
+  const md = readFileSync(join(result.outDir, 'summary.md'), 'utf8');
+  assert.match(md, /- photo, admin, light: loading and error/);
+});
+
+test('negative: --out with a path is refused before the first screen', () => {
+  const script = fileURLToPath(new URL('capture.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [script, '--platform', 'ios', '--out', 'runs/one'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /--out is a folder name inside \.capture\/, not a path: runs\/one/);
+});
+
+test("iOS tap-target audit skips the status bar and Apple's own symbols", () => {
+  const prefixes = loadTestIdPrefixes();
+  for (const ours of ['album', 'event', 'login', 'photo-viewer'])
+    assert.ok(prefixes.has(ours), ours);
+  const hierarchy = {
     elements: [
       {
         b: '[0,0][402,874]',
-        a11y: 'MomentLens Test',
         c: [
-          { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: clockText }] },
-          contentRid
-            ? { b: `[16,${contentY}][386,${contentY + 60}]`, rid: contentRid, a11y: 'Event' }
-            : { b: '[0,0][402,874]' },
+          { b: '[304,23][327,41]', rid: 'wifi', a11y: 'Wi-Fi' },
+          { b: '[186,800][216,831]', rid: 'photo.stack', a11y: 'Stack of photos' },
+          { b: '[16,223][63,257]', rid: 'album.chip-all', a11y: 'All sub-events' },
         ],
       },
     ],
-  });
-
-  // 1. Blank frame (with Expo dev-menu gearshape.fill) -> moving frame -> two identical content frames (with status bar clock tick).
-  const frames = [
-    {
-      elements: [
-        {
-          b: '[0,0][402,874]',
-          a11y: 'MomentLens Test',
-          c: [
-            { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: '4:49 PM' }] },
-            { b: '[348,96][374,122]', rid: 'gearshape.fill', a11y: 'gearshape.fill' },
-          ],
-        },
-      ],
-    },
-    {
-      elements: [
-        {
-          b: '[0,0][402,874]',
-          a11y: 'MomentLens Test',
-          c: [
-            { b: '[0,0][402,54]', c: [{ b: '[55,22][92,42]', a11y: '4:49 PM' }] },
-            { b: '[348,96][374,122]', rid: 'gearshape.fill', a11y: 'gearshape.fill' },
-          ],
-        },
-      ],
-    },
-    makeFrame('4:49 PM', 120, 'events.list'),
-    makeFrame('4:49 PM', 150, 'events.list'),
-    makeFrame('4:50 PM', 150, 'events.list'),
-  ];
-  let calls = 0;
-  const settled = await waitForStableIosHierarchy({
-    inspect: async () => frames[Math.min(calls++, frames.length - 1)],
-    settleMs: 500,
-    floorMs: 5,
-    pollIntervalMs: 5,
-  });
-  assert.equal(calls, 5);
-  assert.equal(settled.elements[0].c[1].b, '[16,150][386,210]');
-
-  // 2. Continuously changing frames fall back cleanly at the settleMs deadline without throwing.
-  let changingCalls = 0;
-  const fallback = await waitForStableIosHierarchy({
-    inspect: async () => {
-      changingCalls += 1;
-      return makeFrame('4:50 PM', 100 + changingCalls * 10, 'events.list');
-    },
-    settleMs: 35,
-    floorMs: 5,
-    pollIntervalMs: 5,
-  });
-  assert.ok(changingCalls >= 2);
-  assert.ok(Array.isArray(fallback.elements));
+  };
+  assert.deepEqual(
+    auditIosTargets(hierarchy, prefixes).map((found) => [found.id, found.flagged]),
+    [['album.chip-all', true]],
+  );
 });
 
 test('runCapture always invokes driver.close() on success and failure', async () => {
@@ -663,7 +900,7 @@ test('runCapture always invokes driver.close() on success and failure', async ()
     items,
     driver: {
       async capture() {
-        return { png: Buffer.from('fake-png'), targets: [] };
+        return { picture: { png: Buffer.from('fake-png') }, targets: [] };
       },
       async close() {
         closedOnSuccess += 1;
