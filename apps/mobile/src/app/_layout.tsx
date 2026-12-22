@@ -19,6 +19,7 @@ import { LaunchIris } from '@/features/launch/launch-iris';
 import { initializeQueue, startUploads } from '@/features/upload-queue/queue';
 import { startMoveResume } from '@/features/my-media/move-runtime';
 import { useBenchReady } from '@/lib/bench-marks';
+import { catalogFlag } from '@/lib/catalog-flag';
 import { persistOptions, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 import { useServiceStore } from '@/stores/service';
@@ -139,7 +140,13 @@ function RootStack() {
   const open = rootRoute({ status, unavailable, consent });
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    // The screen catalog opens hundreds of screens in a row, and a picture of one waits until it has
+    // stopped sliding in.
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        ...(catalogFlag.active ? { animation: 'none' as const } : null),
+      }}>
       <Stack.Protected guard={reachable && consent === 'accepted'} redirectTo={open}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
