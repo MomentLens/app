@@ -3,20 +3,33 @@
 // simulator, and flags tap targets smaller than 48dp (Android) or 44pt (iOS) (D-198, hb §15).
 //
 //   node e2e/capture.mjs --platform android [--serial <id>] [--screen events] [--theme light]
-//   node e2e/capture.mjs --platform ios [--udid <id>] [--screen photo] [--state dnp-other] [--settle-ms 1800]
+//   node e2e/capture.mjs --platform ios [--udid <id>] [--screen photo] [--state dnp-other]
 //
-// On Android each screen is opened from the catalog index and saved only once the phone shows it
-// (waitForAndroidScreen); a screen that never opens is listed in the summary and the run exits 1.
-// `--settle-ms` applies to iOS only. Writes nothing into .capture/ until every requested screen
-// finishes; an error or Ctrl-C deletes the staging folder before exiting.
+// The app says when a screen has drawn, with a line in the phone's log that names the screen and
+// the route in focus (apps/mobile/src/features/catalog/drawn.ts). A screen is saved only after its
+// own line, and only once its picture has stopped changing. One that never says so, that opened
+// another route, or that looks the same in two states is listed in the summary, and the run exits
+// 1. Writes nothing into .capture/ until every requested screen finishes; an error or Ctrl-C
+// deletes the staging folder before exiting.
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
 
 import { parseUiDump } from '../bench/lib/ui.mjs';
+import { startReader } from './android-reader.mjs';
+import { changedShare, samePicture } from './png.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
@@ -29,14 +42,16 @@ const DEFAULT_ENTRIES_PATH = join(
   'catalog',
   'entries.ts',
 );
+const APP_SOURCE_DIR = join(ROOT, 'apps', 'mobile', 'src');
 const DEFAULT_OUT_DIR = join(ROOT, '.capture');
 const TEST_PACKAGE = 'me.momentlens.app.test';
 const SCHEME = 'momentlens-test';
 
 const ANDROID_MIN_DP = 48;
+// The app's line for a screen that has drawn (DRAWN_MARK in features/catalog/drawn.ts).
+const DRAWN_MARK = 'MLCATALOG';
 // The catalog index (`momentlens-test://catalog`) and the empty view the catalog shows between a
 // link arriving and its screen opening (apps/mobile/src/features/catalog/catalog-screen.tsx).
-const CATALOG_INDEX_URL = `${SCHEME}://catalog`;
 const CATALOG_INDEX_TITLE = 'Screen catalog';
 const CATALOG_PENDING_ID = 'catalog-pending';
 // After a stop, the development build opens Expo's launcher, which ignores app links. Expo's
@@ -50,12 +65,17 @@ const ANDROID_COLD_START_TIMEOUT_MS = 120_000;
 // React Native's full-screen error overlay in a development build: a heading from LogBoxInspector
 // and its two footer buttons. The catalog hides warning toasts, not this.
 const RN_ERROR_HEADINGS = ['Render Error', 'Uncaught Error', 'Syntax Error', 'Console Error'];
-const ANDROID_OPEN_TIMEOUT_MS = 20_000;
 const ANDROID_POLL_MS = 250;
+// How long to wait for the app's line. A screen draws in about a second.
+const OPEN_TIMEOUT_MS = 10_000;
+// How long a picture may keep changing before the screen is reported as one that never held still.
+const STILL_TIMEOUT_MS = 4_000;
+// Between two pictures of a screen, at least. Anything that moves has moved by then.
+const SHOT_GAP_MS = 200;
+// A spinner, or a few of them, changes less of the screen than this. A photo fading in changes more.
+const SPINNER_SHARE = 0.005;
 const IOS_MIN_PT = 44;
 const IOS_STATUS_BAR_MAX_Y = 60;
-const IOS_SETTLE_FLOOR_MS = 550;
-const IOS_SETTLE_POLL_MS = 50;
 
 function sleep(ms, signal) {
   if (signal?.aborted) {
@@ -74,6 +94,58 @@ function sleep(ms, signal) {
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
+
+const markKey = ({ screen, state, role, theme }) => `${screen} ${state} ${role} ${theme}`;
+
+// Reads the app's lines out of a running log. `expect` must be called before the link is opened,
+// so that a fast screen's line is not missed. It resolves to the line's contents, or to null when
+// the time runs out.
+export function createMarkStream(stream) {
+  const waiting = new Map();
+  let rest = '';
+  stream.setEncoding?.('utf8');
+  stream.on('data', (chunk) => {
+    const lines = `${rest}${chunk}`.split('\n');
+    rest = lines.pop();
+    for (const line of lines) {
+      const at = line.indexOf(`${DRAWN_MARK} {`);
+      if (at === -1) continue;
+      let mark;
+      try {
+        mark = JSON.parse(line.slice(at + DRAWN_MARK.length + 1, line.lastIndexOf('}') + 1));
+      } catch {
+        continue;
+      }
+      waiting.get(markKey(mark))?.(mark);
+    }
+  });
+  return {
+    expect(item, { timeoutMs = OPEN_TIMEOUT_MS, signal } = {}) {
+      const key = markKey(item);
+      return new Promise((resolve) => {
+        const finish = (mark) => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', stop);
+          waiting.delete(key);
+          resolve(mark);
+        };
+        const stop = () => finish(null);
+        const timer = setTimeout(stop, timeoutMs);
+        signal?.addEventListener('abort', stop, { once: true });
+        waiting.set(key, finish);
+      });
+    },
+  };
+}
+
+// Why a line is no proof of the screen that was asked for, or null when it is.
+export function wrongScreen(mark, item) {
+  if (!mark) return `the app never said this screen had drawn (${OPEN_TIMEOUT_MS / 1000} s)`;
+  if (item.route && mark.route !== item.route) return `the app opened ${mark.route} instead`;
+  return null;
+}
+
+const sha1 = (bytes) => createHash('sha1').update(bytes).digest('hex');
 
 function unwrap(node) {
   let current = node;
@@ -148,28 +220,39 @@ export function loadCatalogEntries(entriesPath = DEFAULT_ENTRIES_PATH) {
     }
     return {
       screen: entry.screen,
-      route: entry.route ?? '',
+      // Where the link should end up, which for a few entries is another screen by design.
+      route: entry.opens ?? entry.route ?? '',
       states: entry.states,
       roles: Array.isArray(entry.roles) ? entry.roles : undefined,
+      sameLook: Array.isArray(entry.sameLook) ? entry.sameLook : [],
     };
   });
 }
 
+// Every light screen comes before the first dark one. A change of theme reaches the app late, so one
+// change a run is safer than one a screen, and quicker.
 export function expandTargets(
   entries,
   { screens, states, roles, themes = ['light', 'dark'] } = {},
 ) {
   const items = [];
-  for (const entry of entries) {
-    if (screens?.length && !screens.includes(entry.screen)) continue;
-    const entryRoles = entry.roles ?? ['admin'];
-    for (const role of entryRoles) {
-      if (roles?.length && !roles.includes(role)) continue;
-      for (const state of entry.states) {
-        if (states?.length && !states.includes(state)) continue;
-        for (const theme of themes) {
-          const url = `${SCHEME}://catalog/${encodeURIComponent(entry.screen)}?state=${encodeURIComponent(state)}&role=${encodeURIComponent(role)}&theme=${encodeURIComponent(theme)}`;
-          items.push({ screen: entry.screen, state, role, theme, url });
+  for (const theme of themes) {
+    for (const entry of entries) {
+      if (screens?.length && !screens.includes(entry.screen)) continue;
+      for (const role of entry.roles ?? ['admin']) {
+        if (roles?.length && !roles.includes(role)) continue;
+        for (const state of entry.states) {
+          if (states?.length && !states.includes(state)) continue;
+          const query = new URLSearchParams({ state, role, theme });
+          items.push({
+            screen: entry.screen,
+            route: entry.route,
+            sameLook: entry.sameLook,
+            state,
+            role,
+            theme,
+            url: `${SCHEME}://catalog/${encodeURIComponent(entry.screen)}?${query}`,
+          });
         }
       }
     }
@@ -254,8 +337,8 @@ function androidSignature(nodes) {
   );
 }
 
-// Polls the phone's accessibility tree until it shows `want`. For 'index' one read is enough: the
-// next link is handled after this one. For 'screen' it also takes a screenshot after each read
+// Polls the phone's accessibility tree until it shows `want`: 'app' for the app itself with anything
+// drawn, 'screen' for a screen that holds still. For 'screen' it takes a screenshot after each read
 // and returns the first one taken between two identical reads, so the saved picture and the
 // audited tree are the same frame. Returns `landed: false` if the deadline passes first, and
 // `settled: false` if the screen showed but never held still.
@@ -278,7 +361,6 @@ export async function waitForAndroidScreen({
     const kind = classifyAndroidScreen(nodes);
     // The overlay stays until someone dismisses it, so waiting longer cannot help.
     if (kind === 'error') return { xml, kind, landed: false, settled: false };
-    // 'app' is any frame of the app itself with something drawn: the bundle has loaded.
     const matches = want === 'app' ? kind !== 'launcher' && drawsSomething(nodes) : kind === want;
     if (matches) {
       if (want !== 'screen') return { xml, kind, landed: true, settled: true };
@@ -355,7 +437,22 @@ export function extractMcpHierarchy(rpcResult) {
   throw new Error(`Could not parse JSON hierarchy from maestro mcp output: ${preview}`);
 }
 
-export function auditIosTargets(hierarchy) {
+// The first parts of the testIDs in the app's source: "album" for `album.chip-all`. iOS gives its own
+// symbols and bars ids too ("photo.stack", "wifi"), and those are nothing a person taps.
+export function loadTestIdPrefixes(sourceDir = APP_SOURCE_DIR) {
+  const prefixes = new Set();
+  for (const file of readdirSync(sourceDir, { recursive: true })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = readFileSync(join(sourceDir, file), 'utf8');
+    for (const [, prefix] of source.matchAll(/test_?id(?:=\{?|:\s*|\s*=\s*)['"`]([\w-]+)/gi)) {
+      prefixes.add(prefix);
+    }
+  }
+  return prefixes;
+}
+
+export function auditIosTargets(hierarchy, prefixes = null) {
+  const isOurs = (id) => Boolean(id) && (!prefixes || prefixes.has(id.split('.')[0]));
   const targets = [];
   function walk(node) {
     if (!node || typeof node !== 'object') return;
@@ -364,7 +461,7 @@ export function auditIosTargets(hierarchy) {
     const label = attrs.accessibilityText ?? attrs.a11y ?? attrs.text ?? attrs.txt ?? '';
     const clickable = attrs.clickable === true || attrs.clickable === 'true';
     const bounds = parseBoundsString(attrs.bounds ?? attrs.b);
-    if (bounds && (clickable || Boolean(id))) {
+    if (bounds && (clickable || isOurs(id)) && bounds[3] > IOS_STATUS_BAR_MAX_Y) {
       const [x1, y1, x2, y2] = bounds;
       const widthPt = round1(x2 - x1);
       const heightPt = round1(y2 - y1);
@@ -444,36 +541,107 @@ export function iosHierarchySignature(hierarchy) {
   return { signature: JSON.stringify(roots), hasContent };
 }
 
-export async function waitForStableIosHierarchy({
+// Takes pictures until two in a row are the same, reading the tree between them, so the saved
+// picture and the audited tree are the same frame. The tree is read on the app's own main thread, so
+// a picture taken after it also shows everything the app had left to draw.
+//
+// Where only a small part keeps changing while the tree stays the same, that is a spinner or a text
+// cursor, and is good too. That takes two equal trees on a screen whose state is "loading", and
+// three on any other.
+export async function settleIos({
+  shoot,
   inspect,
-  settleMs,
-  floorMs = IOS_SETTLE_FLOOR_MS,
-  pollIntervalMs = IOS_SETTLE_POLL_MS,
+  loading = false,
+  maxMs = STILL_TIMEOUT_MS,
+  gapMs = SHOT_GAP_MS,
+  changed = changedShare,
   signal,
+  now = Date.now,
 }) {
-  if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
-  if (settleMs === 0) return inspect();
-
-  const minWait = Math.min(settleMs, floorMs);
-  const deadline = Date.now() + Math.max(settleMs, minWait);
-  await sleep(minWait, signal);
-
-  let prevSignature = null;
+  const deadline = now() + maxMs;
+  const enough = loading ? 2 : 3;
+  let shot = shoot();
+  let tree = null;
+  let equalTrees = 0;
   while (true) {
+    // The next picture starts as soon as the tree is read, while this one is still being saved.
+    const reading = inspect();
+    const next = Promise.all([reading, sleep(gapMs, signal)]).then(shoot);
+    const [before, hierarchy, after] = await Promise.all([shot, reading, next]);
     if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
-    const hierarchy = await inspect();
     const { signature, hasContent } = iosHierarchySignature(hierarchy);
-    if (hasContent && prevSignature !== null && signature === prevSignature) {
-      return hierarchy;
-    }
-    prevSignature = signature;
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return hierarchy;
-    await sleep(Math.min(pollIntervalMs, remaining), signal);
+    equalTrees = signature === tree ? equalTrees + 1 : 1;
+    tree = signature;
+    const share = changed(before, after);
+    const settled = hasContent && (share === 0 || (equalTrees >= enough && share < SPINNER_SHARE));
+    if (settled || now() >= deadline) return { hierarchy, png: after, settled };
+    shot = next;
   }
 }
 
-function formatSummaryMarkdown({ platform, runName, captures, flagged }) {
+// Two states of one screen that came out as the same picture. One of them is missing its fixture or
+// was saved too early, unless its catalog entry says they look alike (`sameLook` in entries.ts).
+// `looksLike` compares two pictures whose bytes differ.
+export function findTwins(captures, items, looksLike = () => false) {
+  const allowed = new Map(items.map((item) => [item.screen, item.sameLook ?? []]));
+  const groups = [];
+  for (const capture of captures) {
+    if (capture.status === 'not-rendered' || !capture.hash) continue;
+    const group = groups.find(
+      ([first]) =>
+        first.screen === capture.screen &&
+        first.role === capture.role &&
+        first.theme === capture.theme &&
+        (first.hash === capture.hash || looksLike(first, capture)),
+    );
+    if (group) group.push(capture);
+    else groups.push([capture]);
+  }
+  const twins = [];
+  for (const group of groups) {
+    const states = group.map((capture) => capture.state);
+    if (states.length < 2) continue;
+    if (allowed.get(group[0].screen)?.some((set) => states.every((s) => set.includes(s)))) continue;
+    twins.push({ screen: group[0].screen, role: group[0].role, theme: group[0].theme, states });
+  }
+  return twins;
+}
+
+// Screens whose buttons are not the same in light and dark, or not in the same places. A theme only
+// changes colours, so one of the two was saved before its header or keyboard had arrived.
+// `buttonsOf` returns a capture's audited tap targets.
+export function findShifted(captures, buttonsOf) {
+  const places = (capture) =>
+    buttonsOf(capture)
+      .map(({ id, label, bounds }) => ({ name: id || label, bounds }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.bounds[1] - b.bounds[1]);
+  const shifted = [];
+  for (const light of captures) {
+    if (light.theme !== 'light' || light.status !== 'ok') continue;
+    const { screen, state, role } = light;
+    const dark = captures.find(
+      (other) =>
+        other.theme === 'dark' &&
+        other.status === 'ok' &&
+        other.screen === screen &&
+        other.state === state &&
+        other.role === role,
+    );
+    if (!dark) continue;
+    const [one, two] = [places(light), places(dark)];
+    // A point either way is rounding.
+    const same =
+      one.length === two.length &&
+      one.every(
+        ({ name, bounds }, i) =>
+          name === two[i].name && bounds.every((v, k) => Math.abs(v - two[i].bounds[k]) <= 1),
+      );
+    if (!same) shifted.push({ screen, state, role });
+  }
+  return shifted;
+}
+
+function formatSummaryMarkdown({ platform, runName, captures, flagged, twins, shifted }) {
   const notRendered = captures.filter((c) => c.status === 'not-rendered');
   const unsettled = captures.filter((c) => c.status === 'unsettled');
   const lines = [
@@ -500,7 +668,23 @@ function formatSummaryMarkdown({ platform, runName, captures, flagged }) {
     for (const c of unsettled) lines.push(`- ${c.png}`);
     lines.push('');
   }
-  if (notRendered.length || unsettled.length) lines.push('## Tap targets', '');
+  if (twins.length) {
+    lines.push('## States that look the same', '');
+    lines.push('One of each is missing its fixture, or was saved before it had drawn.', '');
+    for (const { screen, role, theme, states } of twins) {
+      lines.push(`- ${screen}, ${role}, ${theme}: ${states.join(' and ')}`);
+    }
+    lines.push('');
+  }
+  if (shifted.length) {
+    lines.push('## Buttons that moved between light and dark', '');
+    lines.push('One of the two was saved before its header or keyboard had arrived.', '');
+    for (const { screen, state, role } of shifted) lines.push(`- ${screen}, ${state}, ${role}`);
+    lines.push('');
+  }
+  if (notRendered.length || unsettled.length || twins.length || shifted.length) {
+    lines.push('## Tap targets', '');
+  }
   if (flagged.length === 0) {
     lines.push('No tap-target size issues flagged.');
   } else {
@@ -538,6 +722,9 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
 
   const captures = [];
   const flagged = [];
+  // Pictures still on their way from the phone. Three at most, so a slow phone is not asked for more
+  // than its memory holds.
+  const saving = [];
 
   try {
     for (let i = 0; i < items.length; i++) {
@@ -554,10 +741,6 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
       const elapsedMs = Date.now() - startedAt;
       if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
 
-      if (result?.png) writeFileSync(pngPath, result.png);
-      if (!existsSync(pngPath)) {
-        throw new Error(`Driver wrote no screenshot at ${pngPath}`);
-      }
       const targets = result?.targets ?? [];
       writeFileSync(targetsPath, `${JSON.stringify(targets, null, 2)}\n`);
 
@@ -572,7 +755,7 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
         });
       }
       const status = result?.status ?? 'ok';
-      captures.push({
+      const capture = {
         screen: item.screen,
         state: item.state,
         role: item.role,
@@ -582,7 +765,17 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
         ...(result?.detail ? { detail: result.detail } : {}),
         targetCount: targets.length,
         flaggedCount: itemFlagged.length,
+      };
+      captures.push(capture);
+      const save = Promise.resolve(result?.picture).then((picture) => {
+        if (!picture?.png) throw new Error(`Driver took no screenshot for ${pngPath}`);
+        writeFileSync(pngPath, picture.png);
+        capture.hash = picture.hash ?? sha1(picture.png);
       });
+      // Reported when it is awaited below, not as an unhandled rejection before that.
+      save.catch(() => {});
+      saving.push(save);
+      if (saving.length >= 3) await saving.shift();
       onProgress?.({
         index: i + 1,
         total: items.length,
@@ -594,6 +787,17 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
       });
     }
 
+    await Promise.all(saving);
+    const file = ({ png }) => readFileSync(join(tmpDir, png));
+    const buttons = ({ png }) => readFileSync(join(tmpDir, png.replace(/png$/, 'targets.json')));
+    // Reading two pictures takes a sixth of a second, so only when the same buttons sit in the same
+    // places.
+    const twins = findTwins(
+      captures,
+      items,
+      (a, b) => buttons(a).equals(buttons(b)) && samePicture(file(a), file(b)),
+    );
+    const shifted = findShifted(captures, (capture) => JSON.parse(buttons(capture)));
     const summary = {
       platform,
       runName,
@@ -601,13 +805,15 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
       count: captures.length,
       notRenderedCount: captures.filter((c) => c.status === 'not-rendered').length,
       flaggedCount: flagged.length,
+      twins,
+      shifted,
       flagged,
       captures,
     };
     writeFileSync(join(tmpDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
     writeFileSync(
       join(tmpDir, 'summary.md'),
-      formatSummaryMarkdown({ platform, runName, captures, flagged }),
+      formatSummaryMarkdown({ platform, runName, captures, flagged, twins, shifted }),
     );
 
     if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
@@ -617,6 +823,8 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
       count: captures.length,
       flaggedCount: flagged.length,
       notRenderedCount: summary.notRenderedCount,
+      twinCount: twins.length,
+      shiftedCount: shifted.length,
       summary,
     };
   } finally {
@@ -661,20 +869,63 @@ function execFileAsync(cmd, cmdArgs, { encoding = 'utf8', maxBuffer = 64e6, sign
   });
 }
 
-// Opens each screen from the catalog index and waits for the phone to show it, never a fixed
-// sleep. A fixed sleep let links pile up while the app was slow: S-38's first Android run saved
-// 174 of 318 screens blank and many others as the screen before, and the phone kept switching
-// screens after the script exited. Here one link is in flight at a time, and proof that it
-// arrived is the index giving way to something other than the catalog's waiting view.
+const ANIMATION_SETTINGS = [
+  'window_animation_scale',
+  'transition_animation_scale',
+  'animator_duration_scale',
+];
+
+// Turns the phone's animations off, and returns how to put its own settings back. The settings are
+// also kept in a file until then, so a run that was killed is undone by the next one.
+export function pauseAnimations(adb, keepFile) {
+  let own = null;
+  try {
+    own = JSON.parse(readFileSync(keepFile, 'utf8'));
+  } catch {
+    // No run was killed on this phone.
+  }
+  own ??= Object.fromEntries(
+    ANIMATION_SETTINGS.map((name) => [
+      name,
+      adb('shell', 'settings', 'get', 'global', name).trim(),
+    ]),
+  );
+  mkdirSync(dirname(keepFile), { recursive: true });
+  writeFileSync(keepFile, JSON.stringify(own));
+  for (const name of ANIMATION_SETTINGS) adb('shell', 'settings', 'put', 'global', name, '0');
+  return () => {
+    for (const [name, value] of Object.entries(own)) {
+      // A setting nobody ever changed reads as "null", and is put back by deleting it.
+      if (value === 'null') adb('shell', 'settings', 'delete', 'global', name);
+      else adb('shell', 'settings', 'put', 'global', name, value);
+    }
+    rmSync(keepFile, { force: true });
+  };
+}
+
+// Opens each screen by its own link and waits for the app to say it has drawn, never a fixed sleep.
+// A fixed sleep let links pile up while the app was slow: S-38's first Android run saved 174 of 318
+// screens blank and many others as the screen before. Here one link is in flight at a time.
+//
+// The picture and the tree come from a small program that stays open on the phone
+// (android-reader.mjs). When it does not start or stops answering, the script says so and reads the
+// phone with `uiautomator dump` and `screencap`, which are about ten times slower.
 export function createAndroidDriver({
   serial,
   adbRun = (args, encoding) => execText('adb', args, encoding),
-  timeouts = { coldStart: ANDROID_COLD_START_TIMEOUT_MS, open: ANDROID_OPEN_TIMEOUT_MS },
+  timeouts = { coldStart: ANDROID_COLD_START_TIMEOUT_MS, open: OPEN_TIMEOUT_MS },
   pollMs = ANDROID_POLL_MS,
   metroStatus = async () => {
     const res = await fetch(`${METRO_URL}/status`, { signal: AbortSignal.timeout(3_000) });
     return res.text();
   },
+  openLog = (args) =>
+    spawn('adb', [...args, 'logcat', '-v', 'raw', '-T', '1', '-s', 'ReactNativeJS:V'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }),
+  openReader = startReader,
+  keepFile = join(HERE, '.state', `animations-${(serial ?? 'phone').replace(/\W/g, '_')}.json`),
+  say = (line) => console.error(line),
 }) {
   const adbArgs = serial ? ['-s', serial] : [];
   const adb = (...a) => adbRun([...adbArgs, ...a], 'utf8');
@@ -698,7 +949,6 @@ export function createAndroidDriver({
       'shell',
       'am',
       'start',
-      '-W',
       '-a',
       'android.intent.action.VIEW',
       '-d',
@@ -707,6 +957,11 @@ export function createAndroidDriver({
     );
   const dump = async () => adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
   const screenshot = async () => adbRun([...adbArgs, 'exec-out', 'screencap', '-p'], null);
+
+  let log = null;
+  let marks = null;
+  let reader = null;
+  let resumeAnimations = null;
   // A stop clears any link a previous run left queued. The app then loads its bundle from Metro.
   let coldStart = true;
 
@@ -717,6 +972,8 @@ export function createAndroidDriver({
         `Metro is not answering at ${METRO_URL} (${status}). Start it with: pnpm --filter mobile start`,
       );
     }
+    // React Native reads the animation settings when the app starts, so they come first.
+    resumeAnimations ??= pauseAnimations(adb, keepFile);
     adb('shell', 'am', 'force-stop', TEST_PACKAGE);
     adb('reverse', `tcp:${METRO_PORT}`, `tcp:${METRO_PORT}`);
     openUrl(DEV_CLIENT_URL);
@@ -730,21 +987,57 @@ export function createAndroidDriver({
     });
   }
 
-  async function showIndex(signal) {
-    if (coldStart) {
-      coldStart = false;
-      const loaded = await restartApp(signal);
-      if (!loaded.landed) return loaded;
+  // `uiautomator dump` and the reader cannot both be connected to the phone, so the reader starts
+  // after the app has loaded and stops before the dump is used again.
+  async function start(signal) {
+    reader?.close();
+    reader = null;
+    const loaded = await restartApp(signal);
+    if (!loaded.landed) return loaded;
+    if (!log) {
+      log = openLog(adbArgs);
+      marks = createMarkStream(log.stdout);
     }
-    openUrl(CATALOG_INDEX_URL);
-    return waitForAndroidScreen({
+    try {
+      reader = await openReader({ adbArgs, adb });
+    } catch (error) {
+      say(`Reading the phone with uiautomator, which is slower: ${error.message}`);
+    }
+    return loaded;
+  }
+
+  async function read(signal) {
+    if (reader) {
+      try {
+        const first = await reader.snapshot({ stillMs: STILL_TIMEOUT_MS });
+        if (first.still) return { ...first, settled: true };
+        // A spinner or a text cursor keeps the picture moving. The screen itself holds still when
+        // its tree reads the same twice.
+        const second = await reader.snapshot({ stillMs: 0 });
+        const signature = ({ xml }) => androidSignature(parseUiDump(xml));
+        return { ...second, settled: signature(first) === signature(second) };
+      } catch (error) {
+        say(`Reading the phone with uiautomator from here on: ${error.message}`);
+        reader.close();
+        reader = null;
+      }
+    }
+    const shown = await waitForAndroidScreen({
       dump,
       screenshot,
-      want: 'index',
+      want: 'screen',
       timeoutMs: timeouts.open,
       pollMs,
       signal,
     });
+    return { ...shown, picture: { png: shown.png ?? (await screenshot()) } };
+  }
+
+  async function whatIsThere() {
+    reader?.close();
+    reader = null;
+    const xml = await dump();
+    return { kind: classifyAndroidScreen(parseUiDump(xml)), xml };
   }
 
   return {
@@ -753,44 +1046,46 @@ export function createAndroidDriver({
       for (let attempt = 1; attempt <= 2; attempt++) {
         // The second attempt restarts the app, which clears a JS thread that stopped drawing.
         if (attempt > 1) coldStart = true;
-        const index = await showIndex(signal);
-        if (!index.landed) {
-          failure = {
-            png: await screenshot(),
-            detail:
-              index.kind === 'error'
-                ? `React Native's error overlay covered the catalog index (${errorHeading(index.xml)})`
-                : index.kind === 'launcher'
-                  ? `the app stayed on Expo's launcher instead of loading from ${METRO_URL}`
-                  : `the catalog index never opened (showed ${index.kind})`,
-          };
-          continue;
+        if (coldStart) {
+          coldStart = false;
+          const loaded = await start(signal);
+          if (!loaded.landed) {
+            failure = {
+              picture: { png: await screenshot() },
+              detail:
+                loaded.kind === 'error'
+                  ? `React Native's error overlay covered the app (${errorHeading(loaded.xml)})`
+                  : `the app stayed on Expo's launcher instead of loading from ${METRO_URL}`,
+            };
+            continue;
+          }
         }
+        const drawn = marks.expect(item, { timeoutMs: timeouts.open, signal });
         openUrl(item.url);
-        const shown = await waitForAndroidScreen({
-          dump,
-          screenshot,
-          want: 'screen',
-          timeoutMs: timeouts.open,
-          pollMs,
-          signal,
-        });
-        if (shown.landed) {
+        const wrong = wrongScreen(await drawn, item);
+        if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
+        if (!wrong) {
+          const { xml, settled, picture } = await read(signal);
           return {
-            png: shown.png,
-            targets: auditAndroidTargets(shown.xml, dpi),
-            status: shown.settled ? 'ok' : 'unsettled',
+            picture,
+            targets: auditAndroidTargets(xml, dpi),
+            status: settled ? 'ok' : 'unsettled',
           };
         }
+        const { kind, xml } = await whatIsThere();
         failure = {
-          png: await screenshot(),
+          picture: { png: await screenshot() },
           detail:
-            shown.kind === 'error'
-              ? `React Native's error overlay opened (${errorHeading(shown.xml)})`
-              : `still on the catalog ${shown.kind === 'pending' ? 'waiting view' : 'index'} after ${timeouts.open / 1000}s`,
+            kind === 'error' ? `React Native's error overlay opened (${errorHeading(xml)})` : wrong,
         };
       }
       return { ...failure, targets: [], status: 'not-rendered' };
+    },
+    async close() {
+      reader?.close();
+      log?.kill();
+      resumeAnimations?.();
+      resumeAnimations = null;
     },
   };
 }
@@ -936,11 +1231,39 @@ function createMaestroMcpClient() {
   };
 }
 
-function createIosDriver({ udid: requestedUdid, settleMs }) {
+function createIosDriver({ udid: requestedUdid }) {
   const udid = resolveIosUdid(requestedUdid);
   execText('xcrun', ['simctl', 'get_app_container', udid, TEST_PACKAGE]);
+  const prefixes = loadTestIdPrefixes();
   let client = null;
   let warmed = false;
+  let log = null;
+  let marks = null;
+
+  // The simulator's log prints one line of its own once it is listening. The clock stands still, so
+  // that two pictures of one screen are the same bytes.
+  async function start(signal) {
+    execText('xcrun', [
+      ...['simctl', 'status_bar', udid, 'override', '--time', '9:41'],
+      ...['--batteryState', 'charged', '--batteryLevel', '100', '--wifiBars', '3'],
+      ...['--cellularMode', 'active', '--cellularBars', '4'],
+    ]);
+    log = spawn(
+      'xcrun',
+      [
+        ...['simctl', 'spawn', udid, 'log', 'stream', '--style', 'compact', '--level', 'debug'],
+        ...['--predicate', `eventMessage CONTAINS "${DRAWN_MARK} {"`],
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    marks = createMarkStream(log.stdout);
+    await new Promise((resolve) => {
+      log.stdout.once('data', resolve);
+      setTimeout(resolve, 5_000).unref();
+    });
+    // Maestro takes about half a minute to start reading a simulator, so not on a screen's time.
+    await getHierarchy(signal);
+  }
 
   async function ensureClient() {
     if (!client) {
@@ -981,19 +1304,54 @@ function createIosDriver({ udid: requestedUdid, settleMs }) {
 
   return {
     async capture(item, { pngPath, signal }) {
-      await execFileAsync('xcrun', ['simctl', 'openurl', udid, item.url], { signal });
-      const hierarchy = await waitForStableIosHierarchy({
-        inspect: () => getHierarchy(signal),
-        settleMs,
-        signal,
-      });
-      await execFileAsync('xcrun', ['simctl', 'io', udid, 'screenshot', pngPath], { signal });
-      return { targets: auditIosTargets(hierarchy) };
+      if (!log) await start(signal);
+      // Two pictures are on their way at once, so each has its own file. The mask cuts the screen's
+      // round corners out. Without one, simctl first waits for the Dynamic Island to hide, which
+      // takes half a second a picture and shows up in the other one.
+      let shots = 0;
+      const shoot = async () => {
+        const file = `${pngPath}.${++shots}.tmp`;
+        await execFileAsync('xcrun', ['simctl', 'io', udid, 'screenshot', '--mask=alpha', file], {
+          signal,
+        });
+        const png = readFileSync(file);
+        rmSync(file);
+        return png;
+      };
+      let wrong = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const drawn = marks.expect(item, { signal });
+        await execFileAsync('xcrun', ['simctl', 'openurl', udid, item.url], { signal });
+        wrong = wrongScreen(await drawn, item);
+        if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
+        if (wrong) continue;
+        const { hierarchy, png, settled } = await settleIos({
+          shoot,
+          inspect: () => getHierarchy(signal),
+          loading: item.state === 'loading',
+          signal,
+        });
+        return {
+          picture: { png },
+          targets: auditIosTargets(hierarchy, prefixes),
+          status: settled ? 'ok' : 'unsettled',
+        };
+      }
+      return {
+        picture: { png: await shoot() },
+        targets: [],
+        status: 'not-rendered',
+        detail: wrong,
+      };
     },
     async close() {
       const active = client;
       client = null;
       warmed = false;
+      if (log) {
+        log.kill();
+        execText('xcrun', ['simctl', 'status_bar', udid, 'clear']);
+      }
       await active?.close();
     },
   };
@@ -1013,7 +1371,6 @@ async function main() {
       state: { type: 'string', multiple: true },
       role: { type: 'string', multiple: true },
       theme: { type: 'string', default: 'both' },
-      'settle-ms': { type: 'string', default: '1800' },
       serial: { type: 'string' },
       udid: { type: 'string' },
     },
@@ -1030,9 +1387,11 @@ async function main() {
         : (() => {
             throw new Error('--theme must be light, dark, or both.');
           })();
-  const settleMs = Number(args['settle-ms']);
-  if (!Number.isFinite(settleMs) || settleMs < 0) {
-    throw new Error('--settle-ms must be a non-negative number.');
+
+  // Checked before the first screen. A path here used to fail at the last step and lose the run.
+  const runName = args.out ?? defaultRunName(args.platform);
+  if (!/^[\w][\w.-]*$/.test(runName)) {
+    throw new Error(`--out is a folder name inside .capture/, not a path: ${runName}`);
   }
 
   const entries = loadCatalogEntries();
@@ -1051,9 +1410,8 @@ async function main() {
   const driver =
     args.platform === 'android'
       ? createAndroidDriver({ serial: args.serial })
-      : createIosDriver({ udid: args.udid, settleMs });
+      : createIosDriver({ udid: args.udid });
 
-  const runName = args.out ?? defaultRunName(args.platform);
   const startedAt = Date.now();
   const formatEta = (seconds) => {
     if (seconds < 60) return `${seconds}s`;
@@ -1083,6 +1441,14 @@ async function main() {
   );
   if (result.notRenderedCount > 0) {
     console.error(`${result.notRenderedCount} screens did not open; see summary.md.`);
+    process.exitCode = 1;
+  }
+  if (result.twinCount > 0) {
+    console.error(`${result.twinCount} screens look the same in two states; see summary.md.`);
+    process.exitCode = 1;
+  }
+  if (result.shiftedCount > 0) {
+    console.error(`${result.shiftedCount} screens differ in light and dark; see summary.md.`);
     process.exitCode = 1;
   }
 }
