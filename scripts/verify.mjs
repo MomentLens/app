@@ -5,10 +5,19 @@
 //   node scripts/verify.mjs --plan rls worker-sql --base origin/main
 //
 // Targets: docs, format, worker, rls, worker-sql, bench, e2e, any workspace package by folder name
-// (api, mobile, shared-types), packages for all of those, or all. bench runs bench/'s tests and
-// its CI metrics: the JS bundle's size, which fails over 10% growth, and API microbenchmarks (D-196). Each check prints one row: passed, failed, skipped with its
-// reason, or unavailable with what is missing. Full output goes to .slices/<slice>/, or
-// .slices/verify/ without --slice, and CI prints it too.
+// (api, mobile, shared-types), packages for all of those, or all. A target and a check's name, such
+// as mobile:test or api:lint, names one check, and --except takes one out of a target. mobile's
+// bundle check exports the release bundle and fails when it grew over 10% (D-196) or holds the
+// screen catalog (D-198). bench runs bench/'s tests and the API microbenchmarks. Each check prints
+// one row: passed, failed, skipped with its reason, or unavailable with what is missing, and how
+// long it took. Full output goes to .slices/<slice>/, or .slices/verify/ without --slice, and CI
+// prints it too. The rows go to summary.json there. --json prints that in place of the table: the
+// result, then each check that did not pass with the end of its output, so an agent reads one
+// answer rather than a table and then a log.
+//
+// --changed skips a check when no file that differs from --base can affect it (AFFECTS below). CI
+// passes it on a pull request, and every push to main runs everything (D-204). --shard <i>/<n>
+// runs one part of the app's tests, which CI splits over two machines.
 //
 // rls and worker-sql need a database: CI's throwaway one from scripts/localdb.mjs, or the dev
 // project through the tunnel (hb §13.4). They run only when a path they test changed against --base
@@ -47,10 +56,11 @@ const strict = flag('--strict');
 const force = flag('--force');
 const ci = Boolean(process.env.GITHUB_ACTIONS);
 const jobs = option('--jobs') === null ? availableParallelism() : Number(option('--jobs'));
-// Targets are every word that is neither a flag nor the value after --base, --slice or --jobs.
-const wanted = argv.filter(
-  (a, i) => !a.startsWith('--') && !['--base', '--slice', '--jobs'].includes(argv[i - 1]),
-);
+// Targets are every word that is neither a flag nor the value after one of these.
+const VALUED = ['--base', '--slice', '--jobs', '--except', '--shard'];
+const wanted = argv.filter((a, i) => !a.startsWith('--') && !VALUED.includes(argv[i - 1]));
+const except = (option('--except') ?? '').split(',').filter(Boolean);
+const shard = option('--shard');
 
 const run = (cmd, args, cwd = root, env = {}) =>
   spawnSync(cmd, args, {
@@ -134,11 +144,11 @@ let changedCache = null;
 const changed = () => {
   if (changedCache) return changedCache;
   const lines = (r) => (r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null);
-  const committed = lines(run('git', ['diff', '--name-only', `${base}...HEAD`]));
+  const committed = lines(run('git', ['diff', '--name-only', '--no-renames', `${base}...HEAD`]));
   if (committed === null)
     return (changedCache = { error: `git cannot compare with ${base}; fetch it first` });
   const local = [
-    ...(lines(run('git', ['diff', '--name-only', 'HEAD'])) ?? []),
+    ...(lines(run('git', ['diff', '--name-only', '--no-renames', 'HEAD'])) ?? []),
     ...(lines(run('git', ['ls-files', '--others', '--exclude-standard'])) ?? []),
   ];
   return (changedCache = { files: [...new Set([...committed, ...local])] });
@@ -163,28 +173,83 @@ const gate = (prefixes) => {
     : { skipped: `nothing under ${prefixes.join(' or ')} changed against ${base}` };
 };
 
+// What each check reads, for --changed: the checks a changed path can affect, by target or by
+// target and check. A path that matches no line here runs every check, so a new folder, the
+// lockfile, a root config file, a patch, scripts/ and CI's own workflow all do. docs and format
+// read the whole repo and are never skipped. A test that starts reading a file outside its own
+// folder needs that file here.
+const AFFECTS = [
+  [/^docs\/ARCHITECTURE\.md$/, ['worker']], // test_matching.py reads §6's thresholds
+  [/\.md$/, []],
+  [/^(docs|audits|tests|\.claude|\.codex|\.agents)\//, []],
+  [/^apps\/mobile\/src\/features\/catalog\//, ['mobile', 'e2e']],
+  [/^apps\/mobile\//, ['mobile']],
+  [/^apps\/api\//, ['api', 'bench']],
+  [/^packages\/shared-types\//, ['shared-types', 'api', 'mobile', 'bench', 'e2e']],
+  [/^supabase\//, ['api']],
+  [/^worker\//, ['worker', 'bench']],
+  [/^bench\//, ['bench', 'e2e', 'mobile:bundle']],
+  [/^loadtest\//, ['bench']],
+  [/^e2e\//, ['e2e']],
+];
+// The files --changed compares, as the set of targets they affect, or null for all of them.
+const affected = () => {
+  const c = changed();
+  if (c.error) return null;
+  const out = new Set();
+  for (const file of c.files) {
+    const line = AFFECTS.find(([pattern]) => pattern.test(file));
+    if (!line) return null;
+    for (const target of line[1]) out.add(target);
+  }
+  return out;
+};
+const unaffected = (c) => {
+  if (!flag('--changed') || force || c.gate || ['docs', 'format'].includes(c.target)) return null;
+  const hit = affected();
+  if (hit === null || hit.has(c.target) || hit.has(c.id)) return null;
+  return { skipped: `no change against ${base} affects it` };
+};
+
 // Every check: a name, the target it belongs to, and how to run it. `need` returns what is
 // missing to run it, or null.
 const checks = [];
 const add = (target, name, cmd, args, opts = {}) =>
-  checks.push({ target, name, cmd, args, ...opts });
+  checks.push({
+    target,
+    name,
+    id: `${target}:${name.split(' ').slice(1).join('-') || name}`,
+    cmd,
+    args,
+    ...opts,
+  });
 
 add('docs', 'docs check', 'node', ['scripts/doc.mjs', 'check']);
 add('docs', 'docs tests', 'node', ['--test', 'scripts/*.test.mjs', 'scripts/hooks/*.test.mjs']);
+const pnpmNeed = () => (has('pnpm') ? null : 'pnpm');
 add('bench', 'bench tests', 'node', ['--test', 'bench/*.test.mjs', 'bench/lib/*.test.mjs']);
-add('bench', 'bench ci', 'node', ['bench/ci.mjs'], {
-  need: () => (has('pnpm') ? null : 'pnpm'),
-  slow: true,
-});
+add('bench', 'bench api', 'node', ['bench/ci.mjs', 'api'], { need: pnpmNeed });
+add('mobile', 'mobile bundle', 'node', ['bench/ci.mjs', 'bundle'], { need: pnpmNeed, slow: true });
 add('e2e', 'e2e tests', 'node', ['--test', 'e2e/*.test.mjs']);
-add('format', 'format', 'pnpm', ['format:check'], { need: () => (has('pnpm') ? null : 'pnpm') });
+add('format', 'format', 'pnpm', ['format:check'], { need: pnpmNeed });
+// In CI the Jest cache lives in the checkout, where the workflow saves it between runs, and the
+// app's tests have the machine to themselves, so they use every core. jest.config.js holds them to
+// two workers for a developer's machine.
+const jestArgs = (folder) => [
+  ...(ci ? [`--cacheDirectory=${join(root, '.slices', 'jest-cache')}`] : []),
+  ...(folder === 'mobile' && ci ? ['--maxWorkers=100%'] : []),
+  ...(folder === 'mobile' && shard ? [`--shard=${shard}`] : []),
+];
 for (const p of packages)
   for (const s of SCRIPTS[p.folder] ?? ['lint', 'typecheck', 'test'])
     if (p.scripts[s])
-      add(p.folder, `${p.folder} ${s}`, 'pnpm', ['--filter', p.name, s], {
-        need: () => (has('pnpm') ? null : 'pnpm'),
-        slow: s === 'test' || s === 'lint',
-      });
+      add(
+        p.folder,
+        `${p.folder} ${s}`,
+        'pnpm',
+        ['--filter', p.name, s, ...(s === 'test' ? jestArgs(p.folder) : [])],
+        { need: pnpmNeed, slow: s === 'test' || s === 'lint' },
+      );
 const py = () => python();
 const pyNeed = () =>
   py() ? null : 'a Python with Ruff and pytest; create worker/.venv as root AGENTS.md says';
@@ -256,18 +321,25 @@ const list = [
     ),
   ),
 ];
-const unknown = list.filter((t) => !targets.has(t));
-if (!list.length || unknown.length || !(Number.isInteger(jobs) && jobs > 0)) {
+const known = (t) => targets.has(t) || checks.some((c) => c.id === t);
+const unknown = [...list, ...except].filter((t) => !known(t));
+if (
+  !list.length ||
+  unknown.length ||
+  !(Number.isInteger(jobs) && jobs > 0) ||
+  (shard !== null && !/^[1-9]\d*\/[1-9]\d*$/.test(shard))
+) {
   console.log(
-    `${unknown.length ? `unknown target: ${unknown.join(' ')}. ` : ''}usage: node scripts/verify.mjs <target...> [--base <ref>] [--slice <id>] [--strict] [--force] [--plan] [--jobs <n>]\ntargets: ${[...targets].join(' ')} packages all`,
+    `${unknown.length ? `unknown target: ${unknown.join(' ')}. ` : ''}usage: node scripts/verify.mjs <target...> [--base <ref>] [--slice <id>] [--strict] [--changed] [--force] [--plan] [--json] [--jobs <n>] [--except <target,...>] [--shard <i>/<n>]\ntargets: ${[...targets].join(' ')} packages all, or one check: ${checks.map((c) => c.id).join(' ')}`,
   );
   process.exit(2);
 }
-const selected = checks.filter((c) => list.includes(c.target));
+const names = (words, c) => words.includes(c.target) || words.includes(c.id);
+const selected = checks.filter((c) => names(list, c) && !names(except, c));
 
 // Decide each check's fate before running any, so --plan and a real run agree.
 const decide = (c) => {
-  const g = c.gate?.();
+  const g = c.gate?.() ?? unaffected(c);
   if (g?.skipped) return { result: 'skipped', note: g.skipped };
   if (g?.unavailable) return { result: 'unavailable', note: g.unavailable };
   const missing = c.need?.();
@@ -282,11 +354,11 @@ if (flag('--plan')) {
     console.log(`${c.name.padEnd(20)} ${d.result === 'run' ? 'runs' : `${d.result}: ${d.note}`}`);
     // A gated target counts as running when its gate opens, even if this machine lacks the
     // secret: the job that installs and runs it is where a missing secret should fail.
-    const g = c.gate?.();
+    const g = c.gate?.() ?? unaffected(c);
     runs.set(c.target, (runs.get(c.target) ?? false) || !g?.skipped);
   }
   if (process.env.GITHUB_OUTPUT)
-    for (const [t, r] of runs)
+    for (const [t, r] of [...runs, ['any', [...runs.values()].some(Boolean)]])
       appendFileSync(process.env.GITHUB_OUTPUT, `${t.replace(/-/g, '_')}=${r}\n`);
   process.exit(0);
 }
@@ -299,6 +371,7 @@ const plan = selected.map((c) => ({ c, d: decide(c) }));
 const execute = async ({ c, d }) => {
   if (d.result !== 'run') return { name: c.name, result: d.result, note: d.note, log: '' };
   const cmd = typeof c.cmd === 'function' ? c.cmd() : c.cmd;
+  const started = Date.now();
   const r = await runCheck(cmd, c.args, join(root, c.cwd ?? ''), c.env);
   const out = `$ ${[cmd, ...c.args].join(' ')}\n${r.stdout}${r.stderr}${r.error ? `\n${r.error.message}` : ''}`;
   const log = join(logs, `${c.name.replace(/\s+/g, '-')}.log`);
@@ -308,6 +381,7 @@ const execute = async ({ c, d }) => {
     name: c.name,
     result: r.status === 0 ? 'passed' : 'failed',
     note: r.status === 0 ? '' : `exit ${r.status ?? r.signal}`,
+    seconds: (Date.now() - started) / 1000,
     log: log.slice(root.length + 1),
   };
 };
@@ -325,8 +399,37 @@ await Promise.all([
 ]);
 const rows = selected.map((c) => results.get(c));
 
-console.log('| Check | Result | Log |\n|---|---|---|');
-for (const r of rows)
-  console.log(`| ${r.name} | ${r.result}${r.note ? `: ${r.note}` : ''} | ${r.log} |`);
 const failed = rows.filter((r) => r.result === 'failed' || (strict && r.result === 'unavailable'));
+// The last lines of a log, with colour codes and blank lines out. Test runners end on their summary
+// and put the failure just above it.
+const tail = (log, lines = 30) =>
+  readFileSync(join(root, log), 'utf8')
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(-lines)
+    .map((l) => l.slice(0, 300));
+const report = {
+  ok: failed.length === 0,
+  passed: rows.filter((r) => r.result === 'passed').map((r) => r.name),
+  other: rows
+    .filter((r) => r.result !== 'passed')
+    .map((r) => ({
+      check: r.name,
+      result: r.result,
+      note: r.note,
+      ...(r.result === 'failed' ? { log: r.log, tail: tail(r.log) } : {}),
+    })),
+};
+writeFileSync(join(logs, 'summary.json'), `${JSON.stringify({ ...report, rows }, null, 2)}\n`);
+if (flag('--json')) {
+  console.log(JSON.stringify(report, null, 1));
+  process.exit(failed.length ? 1 : 0);
+}
+
+console.log('| Check | Result | Time | Log |\n|---|---|---:|---|');
+for (const r of rows)
+  console.log(
+    `| ${r.name} | ${r.result}${r.note ? `: ${r.note}` : ''} | ${r.seconds === undefined ? '' : `${r.seconds.toFixed(1)} s`} | ${r.log} |`,
+  );
 process.exit(failed.length ? 1 : 0);

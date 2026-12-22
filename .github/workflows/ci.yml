@@ -2,15 +2,16 @@
 # runs through scripts/verify.mjs, the same script a developer and slice-verifier run, so CI and
 # local verification cannot drift (D-149). --strict fails a check this job cannot run.
 #
-# The worker's job runs Ruff and pytest with Postgres and R2 faked. The dev-project job runs the
-# RLS negative test (D-106) and the worker's SQL (D-123) against a throwaway Postgres (D-197).
+# The checks are split over jobs that run at the same time, and a PR skips the ones no changed file
+# can affect (D-204). Every push to main runs all of them. The two jobs the "main: CI" ruleset
+# requires report on every PR, whatever was skipped.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-  # Runs the dev-project job whatever changed, as rls.yml and worker-sql.yml could be run by hand.
+  # Runs every job in full whatever changed.
   workflow_dispatch:
 
 # A new push to a PR cancels that PR's older run. Runs on main always finish.
@@ -21,159 +22,205 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The root prepare script installs git hooks, which a CI checkout never uses.
+  HUSKY: 0
+  # A PR's checkout is its merge into the base branch, so HEAD^1 is that branch and the difference
+  # is the whole PR. Every checkout below fetches those two commits.
+  SCOPE: ${{ github.event_name == 'pull_request' && '--changed --base HEAD^1' || '--force' }}
+
 jobs:
-  typescript:
-    # The "main: CI" ruleset requires a check with exactly this name (D-117). Rename it there too.
-    name: Lint, typecheck, test, build
+  checks:
+    # docs is the docs gate and its fixtures: dangling citations, code fences that are unbalanced or
+    # indented out of use, a heading the parser cannot see, a D-nn heading it cannot read, an
+    # amendment the older entry does not record, duplicate slugs, section numbers and ids, a note
+    # naming a slice that does not exist, a spec section nothing points at, a Codex agent copy that
+    # drifted, and a crash in the brief builder. Retrieval never fails the build; only this does.
+    # Then the format check, and lint, typecheck, test and the API build for every workspace
+    # package, except the app's tests and bundle, which have jobs of their own.
+    name: Docs, lint, typecheck, API tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      # The root prepare script installs git hooks, which a CI checkout never uses.
-      HUSKY: 0
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       # The same Node as devEngines.runtime in package.json, which setup-node does not read.
       # scripts/doc.mjs check fails when the two differ (D-199).
-      - uses: actions/setup-node@v7
+      - &node
+        uses: actions/setup-node@v7
         with:
           node-version: 26.13.1
 
       # Installs the pnpm version pinned in package.json's packageManager field.
       - uses: pnpm/action-setup@v6
+
+      # Keyed on the lockfile alone, with no fallback to an older store. The action's own cache falls
+      # back, adds the new packages and saves the sum, which had doubled the download to 750 MB.
+      - uses: actions/cache@v6
         with:
-          cache: true
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
 
-      # docs is the docs gate and its fixtures: dangling citations, code fences that are
-      # unbalanced or indented out of use, a heading the parser cannot see, a D-nn heading it
-      # cannot read, an amendment the older entry does not record, duplicate slugs, section
-      # numbers and ids, a note naming a slice that does not exist, a spec section nothing points
-      # at, a Codex agent copy that drifted, and a crash in the brief builder. Retrieval never
-      # fails the build; only this does. Then the format check, and lint, typecheck, test and the
-      # API build for every workspace package, as many at once as the runner has cores.
-      - run: node scripts/verify.mjs --strict docs format packages
+      - run: node scripts/verify.mjs --strict $SCOPE docs format e2e packages --except mobile:test,mobile:bundle
+
+  mobile-tests:
+    name: App tests ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - *checkout
+      - *node
+
+      # Before anything is installed, so a PR that cannot affect these checks ends here.
+      - id: plan
+        run: node scripts/verify.mjs --plan $SCOPE mobile:test
+
+      - if: steps.plan.outputs.any == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.plan.outputs.any == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: steps.plan.outputs.any == 'true'
+        run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
+
+      # Jest's transformed files. It keys each on the file's bytes and the config, so an old entry is
+      # unused rather than wrong. Only main saves them: a PR's copy would serve that PR alone.
+      - if: steps.plan.outputs.any == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .slices/jest-cache
+          key: jest-${{ strategy.job-index }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: jest-${{ strategy.job-index }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - if: steps.plan.outputs.any == 'true'
+        run: node scripts/verify.mjs --strict $SCOPE mobile:test --shard ${{ matrix.shard }}
+
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: .slices/jest-cache
+          key: jest-${{ strategy.job-index }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+
+  bundle:
+    # The release bundle, exported once for two checks: it fails when its JavaScript grew more than
+    # 10% over the newest committed result (D-196) or holds the screen catalog (D-198). Then bench/'s
+    # tests and the API microbenchmarks, which only report. bench/ci.mjs writes the numbers to the
+    # job summary.
+    name: Release bundle and bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - id: plan
+        run: node scripts/verify.mjs --plan $SCOPE mobile:bundle bench
+      - if: steps.plan.outputs.any == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.plan.outputs.any == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: steps.plan.outputs.any == 'true'
+        run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
+      # One at a time, so the microbenchmarks do not share the machine with the export.
+      - if: steps.plan.outputs.any == 'true'
+        run: node scripts/verify.mjs --strict $SCOPE mobile:bundle bench --jobs 1
 
   worker:
+    # Ruff and pytest with Postgres and R2 faked. tests/test_dev_sql.py skips here, because this job
+    # has no DATABASE_URL.
     name: Worker, Ruff and pytest
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - *checkout
+      - *node
+      - id: plan
+        run: node scripts/verify.mjs --plan $SCOPE worker
+      # uv installs the worker's packages as root AGENTS.md says to on a developer's machine, and
+      # keeps them in its own cache. This action has no moving major tag, so it is pinned by commit.
+      - &uv
+        if: steps.plan.outputs.worker == 'true' || steps.plan.outputs.worker_sql == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          persist-credentials: false
-
-      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
-      # scripts/doc.mjs check fails when the two differ (D-199).
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26.13.1
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version-file: worker/.python-version
-          cache: pip
-          cache-dependency-path: worker/requirements*.txt
-
-      - run: pip install --no-deps --requirement requirements-dev.txt
+          cache-dependency-glob: worker/requirements*.txt
+      - &venv
+        if: steps.plan.outputs.worker == 'true' || steps.plan.outputs.worker_sql == 'true'
+        run: uv venv && uv pip install --no-deps -r requirements-dev.txt
         working-directory: worker
+      - if: steps.plan.outputs.worker == 'true'
+        run: node scripts/verify.mjs --strict $SCOPE worker
 
-      # tests/test_dev_sql.py skips here, because this job has no DATABASE_URL.
-      - run: node scripts/verify.mjs --strict worker
-
-  bench:
-    # The cheap metrics (D-188, D-196): bench/'s tests, then the JS bundle's size, which fails on
-    # more than 10% growth over the newest committed result, and API microbenchmarks, which only
-    # report. bench/ci.mjs writes both to the job summary.
-    name: Bench, bundle size and API microbenchmarks
+  typescript:
+    # The "main: CI" ruleset requires a check with exactly this name (D-117). Rename it there too.
+    # It passes only when every job above passed, so a job added here is required with no change to
+    # the ruleset. `always()` matters: without it a failed job would leave this one skipped, and
+    # GitHub counts a skipped required check as passed.
+    name: Lint, typecheck, test, build
+    needs: [checks, mobile-tests, bundle, worker]
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      HUSKY: 0
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
-      # scripts/doc.mjs check fails when the two differ (D-199).
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26.13.1
-
-      - uses: pnpm/action-setup@v6
-        with:
-          cache: true
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: node scripts/verify.mjs --strict bench
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "checks, app tests, bundle, worker: $RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   dev-project:
     # The "main: CI" ruleset requires this job by name (D-149), so it keeps its name and reports on
-    # every PR. It runs test:rls's RLS file and the worker's SQL test against a throwaway Postgres
-    # from the image the dev server runs, with a committed auth.uid() shim and a stand-in for the
-    # Auth endpoints the tests call (scripts/localdb.mjs, D-195, D-197). It never reaches the dev
-    # project and holds no secret. The Realtime delivery test and r2-bucket.test.ts need the real
-    # services, so the developer runs them through the tunnel (hb §13.4). A PR that touches none of
-    # the suites' paths passes without starting Postgres.
+    # every PR. It runs test:rls's RLS file (D-106) and the worker's SQL test (D-123) against a
+    # throwaway Postgres from the image the dev server runs, with a committed auth.uid() shim and a
+    # stand-in for the Auth endpoints the tests call (scripts/localdb.mjs, D-195, D-197). It never
+    # reaches the dev project and holds no secret. The Realtime delivery test and r2-bucket.test.ts
+    # need the real services, so the developer runs them through the tunnel (hb §13.4). A PR that
+    # touches none of the suites' paths passes without starting Postgres.
     name: RLS and worker SQL, dev project
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      HUSKY: 0
-      BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
     steps:
-      # The whole history, so the script can compare the PR with the branch it targets.
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      # The same Node as devEngines.runtime in package.json, which setup-node does not read.
-      # scripts/doc.mjs check fails when the two differ (D-199).
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26.13.1
-
+      - *checkout
+      - *node
       - id: plan
-        # workflow_dispatch runs both suites whatever changed.
-        run: node scripts/verify.mjs --plan rls worker-sql --base "$BASE" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+        run: node scripts/verify.mjs --plan $SCOPE rls worker-sql
 
-      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
+      - if: steps.plan.outputs.any == 'true'
         uses: pnpm/action-setup@v6
+      - if: steps.plan.outputs.any == 'true'
+        uses: actions/cache@v6
         with:
-          cache: true
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # The API's packages alone: the suites run no code of the app's.
+      - if: steps.plan.outputs.any == 'true'
+        run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store --filter api...
 
-      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
-        run: pnpm install --frozen-lockfile
-
-      - if: steps.plan.outputs.worker_sql == 'true'
-        uses: actions/setup-python@v7
-        with:
-          python-version-file: worker/.python-version
-          cache: pip
-          cache-dependency-path: worker/requirements*.txt
-
-      - if: steps.plan.outputs.worker_sql == 'true'
-        run: pip install --no-deps --requirement requirements-dev.txt
-        working-directory: worker
+      - *uv
+      - *venv
 
       # Starts Postgres, applies the bootstrap and every migration, checks the auth.uid() shim and
       # starts the stand-in Auth. Its settings go to $GITHUB_ENV for the next step. It prints how
       # long each part took, the job's start-up cost.
-      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
+      - if: steps.plan.outputs.any == 'true'
         run: node scripts/localdb.mjs up
 
-      - if: steps.plan.outputs.rls == 'true' || steps.plan.outputs.worker_sql == 'true'
-        run: node scripts/verify.mjs --strict rls worker-sql --base "$BASE" ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+      - if: steps.plan.outputs.any == 'true'
+        run: node scripts/verify.mjs --strict $SCOPE rls worker-sql
 
       - if: failure()
         name: The stand-in Auth's log
         run: cat .slices/localdb/auth.log || true
-
-      - if: steps.plan.outputs.rls != 'true' && steps.plan.outputs.worker_sql != 'true'
-        run: echo "Nothing these suites cover changed against $BASE."
