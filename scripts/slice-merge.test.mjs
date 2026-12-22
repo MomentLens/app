@@ -44,7 +44,7 @@ test('one PR, from the first build to a tidy main', posix, (t) => {
   const done = w.passes('cleanup', 'S-12');
   assert.match(done, /Merged #100 into main/);
   assert.match(done, /Deleted feat\/s-12/);
-  assert.match(done, /If it is up: ssh momentlens/);
+  assert.match(done, /If it is up: node scripts\/server\.mjs deploy/);
   assert.equal(w.state().issues[0].state, 'CLOSED');
   assert.match(
     w.state().issues[0].body,

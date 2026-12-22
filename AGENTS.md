@@ -122,7 +122,7 @@ loadtest/        k6 tests of the dev server: a pass-or-fail ladder, and a stress
 docs/            spec, handbook, decision log, work slices, ARCHITECTURE.md, Benchmarks.md (every measured number)
 audits/          one folder per audit run: its synthesis, and the briefs and script to run it again
 .claude/skills/  /slice, which runs a work slice: SKILL.md routes to one file per stage in stages/; .agents/skills/slice is Codex's copy, which the gate keeps identical
-scripts/         doc.mjs (the docs by id), slice.mjs (a slice's git and GitHub steps), verify.mjs (CI's checks), readiness.mjs, doctor.mjs (check:machine), provision.sh, deploy.sh
+scripts/         doc.mjs (the docs by id), slice.mjs (a slice's git and GitHub steps), server.mjs (the dev server), phone.mjs (a phone or simulator), verify.mjs (CI's checks), readiness.mjs, doctor.mjs (check:machine), provision.sh, deploy.sh
 .env.example     every variable, no values, committed
 ```
 
@@ -144,6 +144,8 @@ pnpm --filter api test:rls        # RLS negative tests against the dev project
 node scripts/localdb.mjs up       # the throwaway Postgres CI runs rls and worker-sql on; needs Docker; down stops it
 cd worker && uv venv --python 3.14 && uv pip install --no-deps -r requirements-dev.txt   # once, and after either requirements file changes
 node scripts/verify.mjs worker     # Ruff and pytest through worker/.venv, on every platform
+node scripts/server.mjs status     # the dev server: up, down, deploy, logs, worker, migrate, sql, tunnel (hb §13.4)
+node scripts/phone.mjs see         # a phone's screen as text; open, tap, type, scroll, shot, log
 cd worker && .venv/bin/python -m app.main   # waits while the dev server's worker holds the queue (hb §13.4)
 ```
 

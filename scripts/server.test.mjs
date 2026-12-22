@@ -1,0 +1,211 @@
+// server.mjs against stand-ins for az, ssh, ps and pnpm, and a small API that answers /health only
+// once the stand-in VM runs. Nothing here reaches the real server.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { branchName, nativeBuilds, pickVm, quote, redact, remoteUrl, since } from './server.mjs';
+
+test('the VM is the one the API address points at', () => {
+  const vms = [{ id: 'a', ip: '1.1.1.1' }, { id: 'b', ip: '2.2.2.2,3.3.3.3' }, { id: 'c' }];
+  assert.equal(pickVm(vms, '3.3.3.3').id, 'b');
+  assert.equal(pickVm(vms, '9.9.9.9'), undefined);
+});
+
+test('a native build counts, and an idle Gradle daemon does not', () => {
+  assert.deepEqual(
+    nativeBuilds(
+      [
+        'java -cp x org.gradle.wrapper.GradleWrapperMain app:assembleDebug',
+        'java org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.1',
+        '/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -version',
+        '/usr/bin/xcodebuild -workspace MomentLens.xcworkspace build',
+      ].join('\n'),
+    ),
+    ['Gradle', 'xcodebuild'],
+  );
+});
+
+test('the migration address is the tunnel only, and never printed', () => {
+  const env = 'PORT=1\nDATABASE_URL=postgresql://postgres:p%40ss@127.0.0.1:15432/postgres\n';
+  const url = remoteUrl(env);
+  assert.equal(url, 'postgresql://postgres:p%40ss@127.0.0.1:15432/postgres?sslmode=disable');
+  assert.equal(
+    redact(`to ${url} with p@ss and p%40ss`, url),
+    'to <hidden> with <hidden> and <hidden>',
+  );
+  assert.equal(
+    remoteUrl('DATABASE_URL=postgresql://postgres:x@db.example.com:5432/postgres'),
+    null,
+  );
+  assert.equal(remoteUrl('PORT=1'), null);
+});
+
+test('what reaches the server shell is quoted or checked', () => {
+  assert.equal(quote("it's; rm"), "'it'\\''s; rm'");
+  assert.equal(branchName('feat/s-12-api'), true);
+  for (const bad of ['main; rm -rf /', '--force', 'a..b', '$(x)', ''])
+    assert.equal(branchName(bad), false, bad);
+  assert.equal(since('10m'), '10 minutes ago');
+  assert.equal(since('soon'), null);
+});
+
+const posix = { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' };
+
+const world = async (t, { up = false, builds = '' } = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'server-test-'));
+  const flag = join(dir, 'up');
+  const log = join(dir, 'log');
+  writeFileSync(log, '');
+  if (up) writeFileSync(flag, '');
+  const api = createServer((_, res) => {
+    res.statusCode = existsSync(flag) ? 200 : 503;
+    res.end();
+  });
+  await new Promise((done) => api.listen(0, '127.0.0.1', done));
+  t.after(() => (api.close(), rmSync(dir, { recursive: true, force: true })));
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'scripts'));
+  copyFileSync(
+    fileURLToPath(new URL('server.mjs', import.meta.url)),
+    join(dir, 'scripts/server.mjs'),
+  );
+  const bin = (name, body) => {
+    writeFileSync(join(dir, 'bin', name), `#!/bin/sh\necho "${name} $*" >> '${log}'\n${body}\n`);
+    chmodSync(join(dir, 'bin', name), 0o755);
+  };
+  bin(
+    'az',
+    `case "$*" in *"vm start"*) touch '${flag}' ;; *instance-view*) echo '["VM deallocated"]' ;; esac`,
+  );
+  // With -N it is the tunnel: it holds the port it was asked to forward until it is killed.
+  bin(
+    'ssh',
+    `case "$*" in
+      -N*) exec node -e 'require("net").createServer(s=>s.end()).listen(process.argv[1].split(":")[0],"127.0.0.1")' "$3" ;;
+      *"deploy.sh --branch feat/moved"*) echo "fatal: Not possible to fast-forward, aborting."; exit 1 ;;
+      *is-active*) printf 'active\\nactive\\n' ;;
+      *"log -1"*) printf 'abc1234 feat: x\\nmain\\n' ;;
+      *psql*) cat ;;
+    esac`,
+  );
+  bin('ps', `echo '${builds}'`);
+  bin('pnpm', 'echo "ran with $*"');
+  const server = (...args) =>
+    new Promise((done) => {
+      const child = spawn(process.execPath, [join(dir, 'scripts/server.mjs'), ...args], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH}`,
+          AZURE_VM_ID: '/vm/dev',
+          MOMENTLENS_HEALTH_URL: `http://127.0.0.1:${api.address().port}/health`,
+          MOMENTLENS_POLL_MS: '50',
+        },
+      });
+      let text = '';
+      child.stdout.on('data', (d) => (text += d));
+      child.stderr.on('data', (d) => (text += d));
+      child.on('close', (code) => done({ code, text }));
+    });
+  return { dir, server, calls: () => readFileSync(log, 'utf8') };
+};
+
+test('up starts the VM once and waits for the API, and down deallocates it', posix, async (t) => {
+  const w = await world(t);
+  assert.match((await w.server('status')).text, /API: no answer\nVM: deallocated/);
+  const { code, text } = await w.server('up');
+  assert.equal(code, 0, text);
+  assert.match(text, /The API answers[\s\S]*Runs: main at abc1234 feat: x/);
+  assert.equal(w.calls().match(/az vm start/g).length, 1);
+  // Already up, so a second one starts nothing.
+  await w.server('up');
+  assert.equal(w.calls().match(/az vm start/g).length, 1);
+  assert.equal((await w.server('down')).code, 0);
+  assert.match(w.calls(), /az vm deallocate --no-wait --ids \/vm\/dev/);
+});
+
+test('up refuses while a native build runs', posix, async (t) => {
+  const w = await world(t, { builds: 'xcodebuild -workspace a build' });
+  const { code, text } = await w.server('up');
+  assert.equal(code, 1);
+  assert.match(text, /xcodebuild is building/);
+  assert.doesNotMatch(w.calls(), /az vm start/);
+});
+
+test('no other command starts a server that is down', posix, async (t) => {
+  const w = await world(t);
+  const all = [
+    ['deploy'],
+    ['logs', 'api'],
+    ['worker', 'stop'],
+    ['sql', 'select 1'],
+    ['tunnel', '--', 'true'],
+  ];
+  const runs = await Promise.all(all.map((args) => w.server(...args)));
+  for (const { code, text } of runs) {
+    assert.equal(code, 1, text);
+    assert.match(text, /Ask the developer before starting it/);
+  }
+  assert.doesNotMatch(w.calls(), /az vm start|ssh/);
+});
+
+test('deploy takes one branch, and explains a branch that was force-pushed', posix, async (t) => {
+  const w = await world(t, { up: true });
+  assert.match(
+    (await w.server('deploy', 'feat/s-12', '--skip-worker')).text,
+    /deploy main when you are done/,
+  );
+  assert.match(w.calls(), /deploy\.sh --branch feat\/s-12 --skip-worker/);
+  assert.match(
+    (await w.server('deploy', 'feat/moved')).text,
+    /was force-pushed since its last deploy/,
+  );
+  assert.match((await w.server('deploy', 'main; reboot')).text, /is not one branch name/);
+  assert.doesNotMatch(w.calls(), /reboot/);
+});
+
+test(
+  'migrate runs through the tunnel, hides the password and pushes only when asked',
+  posix,
+  async (t) => {
+    const w = await world(t, { up: true });
+    assert.match((await w.server('migrate')).text, /needs DATABASE_URL/);
+    writeFileSync(
+      join(w.dir, '.env'),
+      'DATABASE_URL=postgresql://postgres:hunter2@127.0.0.1:15432/postgres\n',
+    );
+    const list = await w.server('migrate');
+    assert.equal(list.code, 0, list.text);
+    assert.match(list.text, /supabase migration list --remote=<hidden>/);
+    assert.doesNotMatch(w.calls(), /db push/);
+    const push = await w.server('migrate', '--push');
+    assert.match(push.text, /supabase db push --yes --remote=<hidden>/);
+    assert.doesNotMatch(list.text + push.text, /hunter2/);
+  },
+);
+
+test(
+  'sql is sent on stdin to a read-only session, and tunnel passes on the exit code',
+  posix,
+  async (t) => {
+    const w = await world(t, { up: true });
+    assert.match((await w.server('sql', "select 'a; b'")).text, /select 'a; b';/);
+    assert.match(w.calls(), /default_transaction_read_only=on/);
+    assert.equal((await w.server('tunnel', '--', 'sh', '-c', 'exit 7')).code, 7);
+  },
+);

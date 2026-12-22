@@ -83,4 +83,4 @@ Thumbnails are cut from the blurred output, never blurred separately at 300px.
 - **Two Windows traps** (D-162). Build an R2 key as a string with `/`, never with `os.path.join` or `Path`, which write `\` on Windows and produce a key no row points at. Open every text file with `encoding="utf-8"`, because Windows otherwise reads it in its own code page. A PR that changes `worker/` is checked on a Windows machine with `node scripts/verify.mjs worker` (hb §9).
 - Ruff replaces flake8, black and isort. One tool.
 - Tests in `tests/`, pytest. CI fakes Postgres and R2. The real-SQL module runs against the dev project inside a transaction it rolls back, and skips without `DATABASE_URL` (D-123).
-- Logs come out of `ssh momentlens 'journalctl -u momentlens-worker -f'` (Handbook §13.4). Write log lines somebody can grep at 2am.
+- `node scripts/server.mjs logs worker` reads the server's logs (Handbook §13.4). Write log lines somebody can grep at 2am.
