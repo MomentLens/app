@@ -36,6 +36,24 @@ export function canReview(role: MembershipRole | undefined): boolean {
 export type FlagPages = InfiniteData<ListFlaggedPhotosResponse>;
 export type RegionPages = InfiniteData<ListReviewBlurRegionsResponse>;
 
+// --- The moderation viewer ------------------------------------------------------------------
+
+export type FlagViewerState = 'loading' | 'ready' | 'gone' | 'closed' | 'error';
+
+// What the flagged-photo viewer shows. The list is asked for only once the event has given the role
+// (canReview), so an event that failed to load leaves the list waiting with no error of its own. The
+// viewer has to read that failure from the event, or it shows its spinner forever.
+export function flagViewerState(now: {
+  lost: 'gone' | 'closed' | null;
+  hasPhoto: boolean;
+  listFailed: boolean;
+  eventFailed: boolean;
+}): FlagViewerState {
+  if (now.lost) return now.lost;
+  if (now.hasPhoto) return 'ready';
+  return now.listFailed || now.eventFailed ? 'error' : 'loading';
+}
+
 // --- Loaded lists ---------------------------------------------------------------------------
 
 // The loaded flagged photos in the API's order, each once. A photo flagged again while pages were
