@@ -76,6 +76,28 @@ export const since = (text) => {
   return m ? `${m[1]} ${{ s: 'seconds', m: 'minutes', h: 'hours', d: 'days' }[m[2]]} ago` : null;
 };
 
+// What `supabase migration list` found, which it prints as JSON when no person is at the terminal.
+export const migrations = (text) => {
+  const json = text.split('\n').find((l) => l.startsWith('{"migrations"'));
+  if (!json) return null;
+  const all = JSON.parse(json).migrations;
+  const there = all.filter((m) => m.remote);
+  return {
+    both: there.filter((m) => m.local).length,
+    last: there.at(-1)?.remote ?? null,
+    toPush: all.filter((m) => m.local && !m.remote).map((m) => m.local),
+    missing: there.filter((m) => !m.local).map((m) => m.remote),
+  };
+};
+// The CLI's own news and its warnings about config.toml say nothing about a migration.
+const NEWS = /^WARN: auth\.|^A new version of Supabase CLI|^We recommend updating regularly/;
+const quiet = (text) =>
+  text
+    .split('\n')
+    .filter((l) => !NEWS.test(l))
+    .join('\n')
+    .trim();
+
 // ---- Azure, ssh and the API ----------------------------------------------------------------------
 
 const az = (...args) => {
@@ -149,18 +171,32 @@ const listening = () =>
     socket.once('connect', () => end(true)).once('error', () => end(false));
   });
 
+// A signal ends this process before any `finally` runs, and the tunnel would stay open behind it.
+const children = new Set();
+const track = (child) => {
+  children.add(child);
+  child.on('close', () => children.delete(child));
+  return child;
+};
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+])
+  process.on(signal, () => {
+    for (const child of children) child.kill();
+    process.exit(code);
+  });
+
 // Opens the tunnel for as long as `work` runs, or uses one that is already open and leaves it.
 const withTunnel = async (work) => {
   if (await listening()) return work();
-  const child = spawn(
-    'ssh',
-    [
-      ...['-N', '-L', `${PORT}:127.0.0.1:5432`, '-o', 'BatchMode=yes'],
-      // Azure's sshd drops a quiet connection, and a tunnel with no forward is worse than none.
-      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', ALIAS],
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
+  const forward = [
+    ...['-N', '-L', `${PORT}:127.0.0.1:5432`, '-o', 'BatchMode=yes'],
+    // Azure's sshd drops a quiet connection, and a tunnel with no forward is worse than none.
+    ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', ALIAS],
+  ];
+  const child = track(spawn('ssh', forward, { stdio: ['ignore', 'ignore', 'pipe'] }));
   let complaint = '';
   child.stderr.on('data', (d) => (complaint += d));
   try {
@@ -178,12 +214,14 @@ const withTunnel = async (work) => {
 // Runs a command without blocking, because a blocked process cannot close its tunnel on Ctrl-C.
 const command = (cmd, args, { pipe = false, env = {} } = {}) =>
   new Promise((done, fail) => {
-    const child = spawn(cmd, args, {
-      cwd: pipe ? root : process.cwd(),
-      env: { ...process.env, ...env },
-      shell: windows,
-      stdio: ['ignore', pipe ? 'pipe' : 'inherit', pipe ? 'pipe' : 'inherit'],
-    });
+    const child = track(
+      spawn(cmd, args, {
+        cwd: pipe ? root : process.cwd(),
+        env: { ...process.env, ...env },
+        shell: windows,
+        stdio: ['ignore', pipe ? 'pipe' : 'inherit', pipe ? 'pipe' : 'inherit'],
+      }),
+    );
     let text = '';
     child.stdout?.on('data', (d) => (text += d));
     child.stderr?.on('data', (d) => (text += d));
@@ -280,7 +318,7 @@ verbs.logs = async (args) => {
       values.since || values.grep ? '' : `-n ${values.lines}`,
       from ? `--since ${quote(from)}` : '',
       values.grep ? `| grep -iF -- ${quote(values.grep)}` : '',
-      `| tail -n ${values.lines}`,
+      `| tail -n ${values.lines} | grep . || echo 'No line matches.'`,
     ].join(' '),
   );
 };
@@ -313,12 +351,21 @@ verbs.migrate = async (args) => {
     const r = await command('pnpm', ['exec', 'supabase', ...words, `--remote=${url}`], {
       pipe: true,
     });
-    say(redact(r.text, url).trim());
-    if (r.code !== 0) stop(`supabase ${words.slice(0, 2).join(' ')} failed`);
+    const text = quiet(redact(r.text, url));
+    if (r.code !== 0) stop(`supabase ${words.slice(0, 2).join(' ')} failed:\n${text}`);
+    return text;
   };
   await withTunnel(async () => {
-    if (args.includes('--push')) await cli('db', 'push', '--yes');
-    await cli('migration', 'list');
+    if (args.includes('--push')) say(await cli('db', 'push', '--yes'));
+    const text = await cli('migration', 'list');
+    const found = migrations(text);
+    if (!found) return say(text);
+    say(`On the dev project: ${found.both + found.missing.length}, the last ${found.last}`);
+    say(`To push: ${found.toPush.join(' ') || 'none'}`);
+    if (found.missing.length)
+      say(
+        `There and not in this checkout: ${found.missing.join(' ')}. The CLI refuses to push until you have them (hb §13.4)`,
+      );
   });
   if (args.includes('--push'))
     say('A pushed migration is frozen: a change is a new one (D-116). Tell the team.');

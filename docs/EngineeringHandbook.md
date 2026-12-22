@@ -602,11 +602,11 @@ pnpm exec supabase migration new invite_regenerate   # creates supabase/migratio
 **Pushing a migration to the dev project.** The slice owner pushes during the api build, once tests or the phone need the new schema, and tells the team. **A migration that has reached the dev project is frozen.** Never edit or rename it, and never edit one another slice wrote. A change is a new migration (D-116).
 
 ```bash
-node scripts/server.mjs migrate          # the Local and Remote columns show what is about to go up
+node scripts/server.mjs migrate          # what is there, and what is about to go up
 node scripts/server.mjs migrate --push   # pushes them, then lists again
 ```
 
-Both open the SSH tunnel themselves and take the address from `DATABASE_URL` in the root `.env`: `postgresql://postgres:<password>@127.0.0.1:15432/postgres`, with the password percent-encoded if it holds anything but letters and digits. Port 15432 stays clear of a Postgres of your own on 5432 and a local Supabase stack on 54322. The Supabase CLI also reads that `.env`, and stops with "failed to parse environment file" when a line there is neither `KEY=value` nor a `#` comment. A push sends every migration in your checkout that the dev project lacks, so push from the slice's own branch. If the list shows a Remote migration with no Local file, someone pushed from a branch you do not have; the CLI refuses to push until you have it, so `git fetch` and ask the team which branch it came from. Nobody pushes to the stable database before Phase 7 (D-76).
+Both open the SSH tunnel themselves and take the address from `DATABASE_URL` in the root `.env`: `postgresql://postgres:<password>@127.0.0.1:15432/postgres`, with the password percent-encoded if it holds anything but letters and digits. Port 15432 stays clear of a Postgres of your own on 5432 and a local Supabase stack on 54322. The Supabase CLI also reads that `.env`, and stops with "failed to parse environment file" when a line there is neither `KEY=value` nor a `#` comment. A push sends every migration in your checkout that the dev project lacks, so push from the slice's own branch. If the list names a migration that is there and not in this checkout, someone pushed from a branch you do not have; the CLI refuses to push until you have it, so `git fetch` and ask the team which branch it came from. Nobody pushes to the stable database before Phase 7 (D-76).
 
 **Deploying the dev server.** After a stack that touched `apps/api/`, `worker/` or `supabase/migrations/` merges, whoever merged it deploys `main`:
 

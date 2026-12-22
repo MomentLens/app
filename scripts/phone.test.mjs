@@ -23,11 +23,15 @@ test('a screen reads as one line per thing a person or a test can name', () => {
     node({ text: 'Join event', bounds: [10, 10, 100, 50] }),
     node({ text: 'Join event', bounds: [10, 500, 100, 550], enabled: false }),
     node({ clickable: true, bounds: [900, 0, 1000, 100] }),
+    node({ text: '\u{F0A17}', bounds: [900, 0, 1000, 100] }),
+    node({ desc: 'Mehndi, deleted, save photos by Jan 4', bounds: [0, 900, 1000, 1000] }),
+    node({ text: 'Deleted · Save photos by Jan 4', bounds: [10, 950, 900, 990] }),
   ]);
   assert.deepEqual(lines, [
     '100,50     #join "Join event, 3 guests" tap',
     '55,525     "Join event" disabled',
     '950,50     tap',
+    '500,950    "Mehndi, deleted, save photos by Jan 4"',
   ]);
 });
 
