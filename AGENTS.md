@@ -17,6 +17,7 @@ MomentLens: event photography and media management for South Asian weddings. Rea
 | Why is it this way, and what was rejected? | `docs/DecisionLog.md`, entry `D-nn` |
 | Current schema, data access, R2 keys, jobs, thresholds, deploy layout | `docs/ARCHITECTURE.md`, the living source of truth, owned by Ukasha (D-75) |
 | Which unit of work, who owns it, what it waits on | `docs/WorkSlices.md` |
+| How fast is it, and what has been measured? | `docs/Benchmarks.md`. Read the file itself: `doc.mjs` does not serve it |
 
 | Working on | Read first |
 |---|---|
@@ -118,7 +119,7 @@ packages/shared-types/           zod schemas, the app↔API contract, and the su
 supabase/migrations/
 e2e/             Maestro flows
 loadtest/        k6 tests of the dev server: a pass-or-fail ladder, and a stress run to 25,000 phones → see loadtest/README.md
-docs/            spec, handbook, decision log, work slices, ARCHITECTURE.md
+docs/            spec, handbook, decision log, work slices, ARCHITECTURE.md, Benchmarks.md (every measured number)
 audits/          one folder per audit run: its synthesis, and the briefs and script to run it again
 .claude/skills/  /slice, which runs a work slice: SKILL.md routes to one file per stage in stages/; .agents/skills/slice is Codex's copy, which the gate keeps identical
 .claude/agents/  slice-auditor and slice-verifier, the subagents /slice calls; .codex/agents holds Codex's copies, which the gate checks

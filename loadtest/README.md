@@ -176,6 +176,8 @@ Each machine judges its own thresholds. The step passes only if every machine pa
 
 ## Stress mode
 
+The results so far, 1,000 and 3,000 phones on 2026-12-23, are in `docs/Benchmarks.md` §4. Add each new run there, because `results/` is not in git.
+
 ```bash
 node loadtest/run-stress.mjs --phones 25000
 ```
@@ -209,7 +211,7 @@ How it differs from the ladder:
 - **One account is ten phones**, one in each of ten events, so 25,000 phones need 2,550 accounts and 167 events. Every event still holds 150 Guests.
 - **Nobody signs in during the run.** Real phones keep a session for weeks, and thousands of password checks at once would stop Auth before anything else was measured. The ladder measures sign-in.
 - **50 phones share a k6 user** and a few HTTP connections. Each phone keeps its own WebSocket, so 25,000 phones are 25,000 live connections.
-- **A photo counts against R2 and the worker.** 1,250 phones sending a 120 KB photo every second is 1.2 Gbit/s, more than a home connection carries. `--max-uploads` keeps the default run to about 6 photos a second. At 0.54 photos a second (D-196's bench), the worker still needs about an hour for 2,000 photos, so run the cleanup below as soon as the result is in.
+- **A photo counts against R2 and the worker.** 1,250 phones sending a 120 KB photo every second is 1.2 Gbit/s, more than a home connection carries. `--max-uploads` keeps the default run to about 6 photos a second. At 0.54 photos a second, measured in November before the worker found faces (`docs/Benchmarks.md` §4.2), 2,000 photos take it about an hour, so run the cleanup below as soon as the result is in.
 
 **Machines.** On the 8 GB M1, k6 used 0.33 MB a phone at 50 phones to a user, against 1.2 MB at one. A phone also opens about three connections in all. macOS lets one program open 10,240 files, which stops this Mac at about 3,000 phones. With the limits raised as the command prints, its memory is enough for about 14,000. A run also goes through the router of whatever network it is on, and a home router can run out of its own connection table long before 25,000. The result says when the load machine ran out of room or fell behind, so its limits are never read as the server's. For 25,000 use rented machines near the server (S-61, D-194) with `--machine 1/4` to `4/4`, a copy of `.seed/` and `.photos/` on each, and `--skip-seed` on all but the first. Each machine reports its own part, and the phone counts in every table are the whole run's.
 

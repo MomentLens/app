@@ -94,6 +94,8 @@ To measure the worker under load, start `worker.mjs --during-server-run` about a
 
 ## Results
 
+`docs/Benchmarks.md` collects these results with the stress runs, the worker, the builds and CI. A PR that commits a result here adds it there too.
+
 One JSON file per run, named `<date>-<commit>-<kind>-<device>.json`. Each holds the commit, whether the tree was dirty and which files differed, the device and its OS fingerprint, the app's ART compile state, the CPU credits, the tool versions, and every metric with its unit, sample count and which direction is better. `video` and `cost` stay `null` until S-68.
 
 `lib/result.mjs` refuses to write a result holding a URL, a JWT or an R2 signature, anywhere in it (invariant 3), and writes nothing for a run that fails or is stopped. A run on a tree with uncommitted changes is recorded and flagged dirty, and the report never uses it as a baseline.
