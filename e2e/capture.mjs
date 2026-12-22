@@ -62,6 +62,9 @@ const METRO_URL = `http://localhost:${METRO_PORT}`;
 const DEV_CLIENT_URL = `${SCHEME}://expo-development-client/?url=${encodeURIComponent(METRO_URL)}`;
 const DEV_LAUNCHER_TEXT = 'DEVELOPMENT SERVERS';
 const ANDROID_COLD_START_TIMEOUT_MS = 120_000;
+// On a simulator that has just booted, simctl may refuse the first link, and the app may drop it
+// while it loads its bundle. So the link is opened again every OPEN_TIMEOUT_MS, this many times.
+const IOS_COLD_START_TRIES = 9;
 // React Native's full-screen error overlay in a development build: a heading from LogBoxInspector
 // and its two footer buttons. The catalog hides warning toasts, not this.
 const RN_ERROR_HEADINGS = ['Render Error', 'Uncaught Error', 'Syntax Error', 'Console Error'];
@@ -950,6 +953,11 @@ export function pauseAnimations(adb, keepFile) {
   };
 }
 
+// A locked or sleeping phone draws no app, so every screen would use up its two tries.
+export function screenIsLocked(windowPolicy) {
+  return /^\s*showing=true|interactiveState=INTERACTIVE_STATE_SLEEP/m.test(windowPolicy);
+}
+
 // Opens each screen by its own link and waits for the app to say it has drawn, never a fixed sleep.
 // A fixed sleep let links pile up while the app was slow: S-38's first Android run saved 174 of 318
 // screens blank and many others as the screen before. Here one link is in flight at a time.
@@ -981,6 +989,9 @@ export function createAndroidDriver({
     throw new Error(
       `${TEST_PACKAGE} is not installed on the Android device. Build it with pnpm --filter mobile android:test.`,
     );
+  }
+  if (screenIsLocked(adb('shell', 'dumpsys', 'window', 'policy'))) {
+    throw new Error('The phone is locked. Unlock it, then run this again.');
   }
   const densityOut = adb('shell', 'wm', 'density');
   const overrideMatch = densityOut.match(/Override density:\s*(\d+)/);
@@ -1289,7 +1300,7 @@ function createIosDriver({ udid: requestedUdid }) {
 
   // The simulator's log prints one line of its own once it is listening. The clock stands still, so
   // that two pictures of one screen are the same bytes.
-  async function start(signal) {
+  async function start(item, signal) {
     execText('xcrun', [
       ...['simctl', 'status_bar', udid, 'override', '--time', '9:41'],
       ...['--batteryState', 'charged', '--batteryLevel', '100', '--wifiBars', '3'],
@@ -1308,7 +1319,23 @@ function createIosDriver({ udid: requestedUdid }) {
       log.stdout.once('data', resolve);
       setTimeout(resolve, 5_000).unref();
     });
-    // Maestro takes about half a minute to start reading a simulator, so not on a screen's time.
+    // The app's first start, then Maestro's, which takes about half a minute. Neither is on a
+    // screen's time, and one after the other, since a Mac that has just booted a simulator is slow.
+    let up = null;
+    let refused = null;
+    for (let i = 0; i < IOS_COLD_START_TRIES && !up; i++) {
+      const drawn = marks.expect(item, { signal });
+      await execFileAsync('xcrun', ['simctl', 'openurl', udid, item.url], { signal }).catch(
+        (error) => (refused = error),
+      );
+      up = await drawn;
+      if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
+    }
+    if (!up) {
+      throw new Error(
+        `The app opened no screen on ${IOS_COLD_START_TRIES} tries. Is Metro running? Start it with: pnpm --filter mobile start${refused ? `\n${refused.message}` : ''}`,
+      );
+    }
     await getHierarchy(signal);
   }
 
@@ -1336,8 +1363,9 @@ function createIosDriver({ udid: requestedUdid }) {
       warmed = true;
       return hierarchy;
     } catch (err) {
-      if (signal?.aborted || !wasWarmed) throw err;
-      // Mid-run XCUITest/MCP failures get one clean session restart before aborting.
+      if (signal?.aborted) throw err;
+      // Maestro gets one clean restart. Its first call can time out just after a simulator boots, and
+      // a later one can fail in the middle of a run.
       const broken = client;
       client = null;
       warmed = false;
@@ -1351,7 +1379,7 @@ function createIosDriver({ udid: requestedUdid }) {
 
   return {
     async capture(item, { pngPath, signal }) {
-      if (!log) await start(signal);
+      if (!log) await start(item, signal);
       // Two pictures are on their way at once, so each has its own file. The mask cuts the screen's
       // round corners out. Without one, simctl first waits for the Dynamic Island to hide, which
       // takes half a second a picture and shows up in the other one.
