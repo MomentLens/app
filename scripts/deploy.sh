@@ -130,8 +130,10 @@ elif [ "$SKIP_WORKER" -eq 1 ]; then
 else
   # A failed deploy may already have advanced HEAD without restarting the worker.
   log "Updating the worker"
-  [ -x "$APP_DIR/worker/.venv/bin/pip" ] || die "worker/.venv is missing. Run scripts/provision.sh."
-  as_app "$APP_DIR/worker/.venv/bin/pip" install --no-deps --requirement "$APP_DIR/worker/requirements.txt"
+  # provision.sh makes this venv with uv, which leaves pip out of it, so uv installs here too.
+  venv_py="$APP_DIR/worker/.venv/bin/python"
+  [ -x "$venv_py" ] || die "worker/.venv is missing. Run scripts/provision.sh."
+  as_app /usr/local/bin/uv pip install --no-config --python "$venv_py" --no-deps --requirement "$APP_DIR/worker/requirements.txt"
   # The worker never downloads its model, and exits at start without it (D-169). The fetch
   # skips a zip already there with the hash in worker/models.sha256, so this costs a hash check
   # on every deploy after the first. An older branch has no fetch, and no model to load.
