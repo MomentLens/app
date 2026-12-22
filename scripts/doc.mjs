@@ -10,23 +10,30 @@
 //   doc toc idea|hb|dlog|arch|slices
 //   doc check                       the gate: dangling citations, fences, duplicate ids, stack pins
 //
+// Three commands write, with the text on stdin (docedit.mjs, hb §18.7):
+//
+//   doc decide "<title>"            a new decision: its number, its place, and what it does to older ones
+//   doc amend D-57 D-206 "<text>"   the line in D-57 that says what D-206 changed
+//   doc set hb §13.4 [--old "<t>"]  a section's own text, or one piece of it
+//
 // An answer longer than PAGE characters prints in parts, and each part ends with the command for the
 // next one: an agent's shell tool cuts a longer answer, or moves it to a file, without saying
 // what was lost. `--part <n>` prints one part and `--all` prints everything at once.
 //
 // Retrieval never throws and never exits non-zero. A miss prints a diagnostic, because the
-// first time this crashes an agent falls back to grep and stays there. Only `check` exits 1.
+// first time this crashes an agent falls back to grep and stays there. Only `check` and a write that
+// did not happen exit 1.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildIndex, FILES, tokens, AMENDED } from './docindex.mjs';
+import { buildIndex, FILES, tokens, AMENDED, VERB_CLAUSE } from './docindex.mjs';
 import { stackErrors } from './stackdocs.mjs';
 
 // Anchored to this file, not the shell's directory, so `node ../../scripts/doc.mjs D-57`
 // works from anywhere in the repo.
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // Past this a parent prints its own preamble and a menu of children instead of the subtree.
-const MENU_OVER = 800;
+const MENU_OVER = 1300;
 // Claude Code cuts a command's output at 30,000 characters. This leaves room for the last line.
 const PAGE = 28_000;
 
@@ -45,7 +52,7 @@ for (let i = 0; i < typed.length; i++) {
 let index;
 try {
   // Only `why` and `for` report what the code cites, so only they pay for the walk over it.
-  index = buildIndex({ wide: argv[0] === 'why' || argv[0] === 'for' });
+  index = buildIndex({ wide: ['why', 'for', 'decide', 'amend'].includes(argv[0]) });
 } catch (e) {
   // A missing or unreadable doc cannot be recovered from. Say which, never stack-trace.
   // Retrieval exits 0 so a broken doc never fails the caller; the gate exits 1, because
@@ -349,7 +356,9 @@ verbs.print = (words) => {
       say(`no chunk matches "${show(t)}".`);
       if (n.length) out.push(...n);
       else if (/^[a-z]+$/i.test(t) && list.length > 1)
-        say(`  "${t}" is not a command either. Commands: slice, brief, why, for, grep, toc, check`);
+        say(
+          `  "${t}" is not a command either. Commands: slice, brief, why, for, grep, toc, check, decide, amend, set`,
+        );
       else say(`  ids look like: spec §4.11 · hb §7 · arch §3 · D-57 · S-21`);
       say('');
     } else emit(C[r], say, keep);
@@ -628,12 +637,33 @@ verbs.check = () => {
   process.exit(e.length ? 1 : 0);
 };
 
+// The three that write. Reading never fails the shell, but an edit that did not happen has to.
+for (const verb of ['decide', 'amend', 'set'])
+  verbs[verb] = async () => {
+    const { write } = await import('./docedit.mjs');
+    try {
+      const build = () => buildIndex({ wide: verb !== 'set' });
+      write(verb, (verb === 'set' ? args : argv).slice(1), {
+        root,
+        resolve,
+        index,
+        build,
+        clause: VERB_CLAUSE,
+        say,
+      });
+    } catch (e) {
+      if (e.constructor.name !== 'Refused') throw e;
+      say(`STOPPED: ${e.message}`);
+      process.exitCode = 1;
+    }
+  };
+
 const [head, ...rest] = args;
 if (!head || head === '--help' || head === '-h')
   console.log(
-    'usage: doc <id|§n|D-nn>... [--only <word>...] | slice S-nn | why D-nn... [--refs] | for <file>... | grep <term> | toc <file> | check   [--part <n>] [--all]',
+    'usage: doc <id|§n|D-nn>... [--only <word>...] | slice S-nn | why D-nn... [--refs] | for <file>... | grep <term> | toc <file> | check | decide "<title>" | amend <old> <new> "<what changed>" | set <id> [--old "<text>"]   [--part <n>] [--all]',
   );
-else if (Object.hasOwn(verbs, head)) verbs[head](rest);
+else if (Object.hasOwn(verbs, head)) await verbs[head](rest);
 else verbs.print(args);
 
 // Cuts an answer into parts of at most PAGE characters. A part ends where a section ends when one

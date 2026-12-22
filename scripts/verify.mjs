@@ -3,6 +3,11 @@
 //   node scripts/verify.mjs api mobile          lint, typecheck, test and build for those packages
 //   node scripts/verify.mjs all --base origin/feat/s-12-schema --slice S-12
 //   node scripts/verify.mjs --plan rls worker-sql --base origin/main
+//   node scripts/verify.mjs --file apps/api/src/lib/keys.ts [--name "<test title>"] [--fix]
+//
+// --file runs only what those files touch: their lint, their package's types, and the tests that
+// import them (verify-files.mjs). It is for the minutes while a change is being written. Its result
+// is kept apart from the slice's, because it is not evidence that a package passes.
 //
 // Targets: docs, format, worker, rls, worker-sql, bench, e2e, any workspace package by folder name
 // (api, mobile, shared-types), packages for all of those, or all. A target and a check's name, such
@@ -40,10 +45,11 @@ import {
 } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { availableParallelism } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { hashFiles } from './gitstate.mjs';
+import { fileChecks } from './verify-files.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2).filter((a) => a !== '--');
@@ -59,8 +65,16 @@ const force = flag('--force');
 const ci = Boolean(process.env.GITHUB_ACTIONS);
 const jobs = option('--jobs') === null ? availableParallelism() : Number(option('--jobs'));
 // Targets are every word that is neither a flag nor the value after one of these.
-const VALUED = ['--base', '--slice', '--jobs', '--except', '--shard'];
-const wanted = argv.filter((a, i) => !a.startsWith('--') && !VALUED.includes(argv[i - 1]));
+const VALUED = ['--base', '--slice', '--jobs', '--except', '--shard', '--name'];
+const words = argv.filter((a, i) => !a.startsWith('--') && !VALUED.includes(argv[i - 1]));
+// With --file every word is a path, from here or from the repo root, so none is a target.
+const files = flag('--file')
+  ? words.map((w) => {
+      const path = relative(root, resolvePath(w)).split('\\').join('/');
+      return existsSync(join(root, path)) ? path : w.split('\\').join('/').replace(/^\.\//, '');
+    })
+  : [];
+const wanted = files.length ? ['file'] : words;
 const except = (option('--except') ?? '').split(',').filter(Boolean);
 const shard = option('--shard');
 
@@ -319,6 +333,21 @@ add(
   },
 );
 
+// A test that runs this script on a file that test itself covers would start itself without end.
+const depth = Number(process.env.VERIFY_DEPTH || 0);
+if (depth >= 2) {
+  console.log('STOPPED: a test started this script, which started itself again');
+  process.exit(2);
+}
+process.env.VERIFY_DEPTH = String(depth + 1);
+const absent = files.filter((f) => !existsSync(join(root, f)));
+if (absent.length || (flag('--file') && !files.length)) {
+  console.log(absent.length ? `no file at ${absent.join(', ')}` : '--file needs at least one path');
+  process.exit(2);
+}
+if (files.length)
+  checks.push(...fileChecks(root, files, { python, name: option('--name'), fix: flag('--fix') }));
+
 const targets = new Set(checks.map((c) => c.target));
 // `packages` is every workspace package, so CI names no package and misses no new one.
 const list = [
@@ -337,11 +366,11 @@ if (
   (shard !== null && !/^[1-9]\d*\/[1-9]\d*$/.test(shard))
 ) {
   console.log(
-    `${unknown.length ? `unknown target: ${unknown.join(' ')}. ` : ''}usage: node scripts/verify.mjs <target...> [--base <ref>] [--slice <id>] [--strict] [--changed] [--force] [--plan] [--json] [--jobs <n>] [--except <target,...>] [--shard <i>/<n>]\ntargets: ${[...targets].join(' ')} packages all, or one check: ${checks.map((c) => c.id).join(' ')}`,
+    `${unknown.length ? `unknown target: ${unknown.join(' ')}. ` : ''}usage: node scripts/verify.mjs <target...> | --file <path...> [--name <test>] [--fix] [--base <ref>] [--slice <id>] [--strict] [--changed] [--force] [--plan] [--json] [--jobs <n>] [--except <target,...>] [--shard <i>/<n>]\ntargets: ${[...targets].join(' ')} packages all, or one check: ${checks.map((c) => c.id).join(' ')}`,
   );
   process.exit(2);
 }
-const names = (words, c) => words.includes(c.target) || words.includes(c.id);
+const names = (list, c) => list.includes(c.target) || list.includes(c.id);
 const selected = checks.filter((c) => names(list, c) && !names(except, c));
 
 // Decide each check's fate before running any, so --plan and a real run agree.
@@ -370,7 +399,7 @@ if (flag('--plan')) {
   process.exit(0);
 }
 
-const logs = join(root, '.slices', slice || 'verify');
+const logs = join(root, '.slices', files.length ? 'verify-file' : slice || 'verify');
 mkdirSync(logs, { recursive: true });
 // Every fate is decided before the first check starts, since a gate runs git and a need may probe
 // for Python, and both block.
@@ -384,16 +413,18 @@ const execute = async ({ c, d }) => {
   const log = join(logs, `${c.name.replace(/\s+/g, '-')}.log`);
   writeFileSync(log, out);
   if (ci) console.log(`::group::${c.name}\n${out}\n::endgroup::`);
+  const idle = r.status === 0 && c.ran && !c.ran(`${r.stdout}\n${r.stderr}`);
+  const ok = r.status === 0 && !idle;
   return {
     name: c.name,
-    result: r.status === 0 ? 'passed' : 'failed',
-    note: r.status === 0 ? '' : `exit ${r.status ?? r.signal}`,
+    result: ok ? 'passed' : 'failed',
+    note: ok ? (c.note ?? '') : idle ? 'no test has that name' : `exit ${r.status ?? r.signal}`,
     seconds: (Date.now() - started) / 1000,
     log: log.slice(root.length + 1),
   };
 };
 // The content of each changed file, so scripts/slice.mjs can tell whether this run covered a commit.
-const files = changed().error ? null : hashFiles(root, changed().files);
+const covered = changed().error ? null : hashFiles(root, changed().files);
 const results = new Map();
 const pooled = [
   ...plan.filter((p) => !p.c.gate && p.c.slow),
@@ -432,7 +463,7 @@ const report = {
 };
 writeFileSync(
   join(logs, 'summary.json'),
-  `${JSON.stringify({ ...report, base, files, rows }, null, 2)}\n`,
+  `${JSON.stringify({ ...report, base, files: covered, rows }, null, 2)}\n`,
 );
 if (flag('--json')) {
   console.log(JSON.stringify(report, null, 1));
@@ -444,4 +475,8 @@ for (const r of rows)
   console.log(
     `| ${r.name} | ${r.result}${r.note ? `: ${r.note}` : ''} | ${r.seconds === undefined ? '' : `${r.seconds.toFixed(1)} s`} | ${r.log} |`,
   );
+// CI has printed each log in full already.
+if (!ci)
+  for (const r of failed.filter((f) => f.log))
+    console.log(`\n--- ${r.name}, the end of ${r.log}\n${tail(r.log).join('\n')}`);
 process.exit(failed.length ? 1 : 0);
