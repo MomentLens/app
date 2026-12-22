@@ -978,7 +978,7 @@ const USAGE = `usage: node scripts/slice.mjs <command> <id> ...
   worktree <id> [<stage>]                              a second checkout on the slice's branch
   exports [<word>...]                                  what packages/shared-types exports`;
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const [verb, id, ...rest] = process.argv.slice(2);
   if (!Object.hasOwn(verbs, verb ?? '')) {
     console.log(USAGE);
