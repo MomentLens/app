@@ -42,17 +42,28 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const own = (id) => (id && !id.includes(':id/') ? id : '');
 const holds = ([a, b, c, d], [x1, y1, x2, y2]) => a <= x1 && b <= y1 && c >= x2 && d >= y2;
 
+// An icon font's letters are drawn as pictures and print as nothing.
+const readable = (text) => text.replace(/[\u{E000}-\u{F8FF}\u{F0000}-\u{10FFFF}]/gu, '').trim();
+// "Deleted · Save photos" on a card is "deleted, save photos" in the card's own label.
+const plain = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
 // The screen as short lines. A button's own text is inside it, so a text that repeats the label of
 // something around it is left out.
 export const describe = (nodes) => {
   const lines = [];
   nodes.forEach((n, i) => {
     const id = own(n.id);
-    const label = n.desc || n.text;
+    const label = readable(n.desc || n.text);
     if (!id && !label && !n.clickable) return;
     const said = nodes
       .slice(0, i)
-      .some((p) => p.desc && label && p.desc.includes(label) && holds(p.bounds, n.bounds));
+      .some(
+        (p) => p.desc && label && plain(p.desc).includes(plain(label)) && holds(p.bounds, n.bounds),
+      );
     if (said && !id && !n.clickable) return;
     lines.push(
       [

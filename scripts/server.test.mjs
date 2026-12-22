@@ -13,12 +13,23 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { branchName, nativeBuilds, pickVm, quote, redact, remoteUrl, since } from './server.mjs';
+import {
+  branchName,
+  migrations,
+  nativeBuilds,
+  pickVm,
+  quote,
+  redact,
+  remoteUrl,
+  since,
+} from './server.mjs';
 
 test('the VM is the one the API address points at', () => {
   const vms = [{ id: 'a', ip: '1.1.1.1' }, { id: 'b', ip: '2.2.2.2,3.3.3.3' }, { id: 'c' }];
@@ -64,6 +75,15 @@ test('what reaches the server shell is quoted or checked', () => {
   assert.equal(since('soon'), null);
 });
 
+test('the migration list says what is there, what would go up and what this checkout lacks', () => {
+  const row = (local, remote) => ({ local, remote, time: '' });
+  const list = { migrations: [row('1', '1'), row('', '2'), row('3', '3'), row('4', '')] };
+  assert.deepEqual(migrations(`Target: x\n${JSON.stringify(list)}\n`), {
+    ...{ both: 2, last: '3', toPush: ['4'], missing: ['2'] },
+  });
+  assert.equal(migrations('LOCAL | REMOTE'), null);
+});
+
 const posix = { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' };
 
 const world = async (t, { up = false, builds = '' } = {}) => {
@@ -105,24 +125,26 @@ const world = async (t, { up = false, builds = '' } = {}) => {
   );
   bin('ps', `echo '${builds}'`);
   bin('pnpm', 'echo "ran with $*"');
+  const start = (...args) =>
+    spawn(process.execPath, [join(dir, 'scripts/server.mjs'), ...args], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH}`,
+        AZURE_VM_ID: '/vm/dev',
+        MOMENTLENS_HEALTH_URL: `http://127.0.0.1:${api.address().port}/health`,
+        MOMENTLENS_POLL_MS: '50',
+      },
+    });
   const server = (...args) =>
     new Promise((done) => {
-      const child = spawn(process.execPath, [join(dir, 'scripts/server.mjs'), ...args], {
-        cwd: dir,
-        env: {
-          ...process.env,
-          PATH: `${join(dir, 'bin')}${delimiter}${process.env.PATH}`,
-          AZURE_VM_ID: '/vm/dev',
-          MOMENTLENS_HEALTH_URL: `http://127.0.0.1:${api.address().port}/health`,
-          MOMENTLENS_POLL_MS: '50',
-        },
-      });
+      const child = start(...args);
       let text = '';
       child.stdout.on('data', (d) => (text += d));
       child.stderr.on('data', (d) => (text += d));
       child.on('close', (code) => done({ code, text }));
     });
-  return { dir, server, calls: () => readFileSync(log, 'utf8') };
+  return { dir, server, start, calls: () => readFileSync(log, 'utf8') };
 };
 
 test('up starts the VM once and waits for the API, and down deallocates it', posix, async (t) => {
@@ -209,3 +231,20 @@ test(
     assert.equal((await w.server('tunnel', '--', 'sh', '-c', 'exit 7')).code, 7);
   },
 );
+
+test('a stopped command closes its tunnel behind it', posix, async (t) => {
+  const w = await world(t, { up: true });
+  const child = w.start('tunnel', '--', 'sleep', '30');
+  const open = () =>
+    new Promise((done) => {
+      const s = connect(15432, '127.0.0.1', () => (s.destroy(), done(true)));
+      s.on('error', () => done(false));
+    });
+  for (let i = 0; i < 100 && !w.calls().includes('ssh -N'); i++) await wait(50);
+  for (let i = 0; i < 100 && !(await open()); i++) await wait(50);
+  assert.equal(await open(), true);
+  child.kill('SIGTERM');
+  assert.equal(await new Promise((done) => child.on('close', done)), 143);
+  for (let i = 0; i < 40 && (await open()); i++) await wait(50);
+  assert.equal(await open(), false);
+});
