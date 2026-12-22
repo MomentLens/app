@@ -29,7 +29,7 @@ import ts from 'typescript';
 
 import { parseUiDump } from '../bench/lib/ui.mjs';
 import { startReader } from './android-reader.mjs';
-import { changedShare, samePicture } from './png.mjs';
+import { changedShare } from './png.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
@@ -547,7 +547,7 @@ export function iosHierarchySignature(hierarchy) {
 //
 // Where only a small part keeps changing while the tree stays the same, that is a spinner or a text
 // cursor, and is good too. That takes two equal trees on a screen whose state is "loading", and
-// three on any other.
+// three on any other. `moving` tells the caller that this is how the screen was accepted.
 export async function settleIos({
   shoot,
   inspect,
@@ -574,9 +574,17 @@ export async function settleIos({
     tree = signature;
     const share = changed(before, after);
     const settled = hasContent && (share === 0 || (equalTrees >= enough && share < SPINNER_SHARE));
-    if (settled || now() >= deadline) return { hierarchy, png: after, settled };
+    if (settled || now() >= deadline) {
+      return { hierarchy, png: after, settled, moving: share > 0 };
+    }
     shot = next;
   }
+}
+
+// `share` is how much of two captures' pictures differs. A spinner stops at another angle in each,
+// so where both were still moving, a difference as small as a spinner does not count.
+export function looksAlike(a, b, share) {
+  return share === 0 || (Boolean(a.moving && b.moving) && share < SPINNER_SHARE);
 }
 
 // Two states of one screen that came out as the same picture. One of them is missing its fixture or
@@ -610,7 +618,17 @@ export function findTwins(captures, items, looksLike = () => false) {
 // Screens whose buttons are not the same in light and dark, or not in the same places. A theme only
 // changes colours, so one of the two was saved before its header or keyboard had arrived.
 // `buttonsOf` returns a capture's audited tap targets.
+//
+// A row that lies behind the tab bar does not count when only one of the two lists it: Android
+// sometimes lays a tab's page out a little taller, and the row is hidden either way.
 export function findShifted(captures, buttonsOf) {
+  const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  const seen = (own, other) =>
+    own.filter(
+      (one) =>
+        other.some(({ name }) => name === one.name) ||
+        !own.some((two) => two !== one && overlap(one.bounds, two.bounds)),
+    );
   const places = (capture) =>
     buttonsOf(capture)
       .map(({ id, label, bounds }) => ({ name: id || label, bounds }))
@@ -628,7 +646,8 @@ export function findShifted(captures, buttonsOf) {
         other.role === role,
     );
     if (!dark) continue;
-    const [one, two] = [places(light), places(dark)];
+    const [inLight, inDark] = [places(light), places(dark)];
+    const [one, two] = [seen(inLight, inDark), seen(inDark, inLight)];
     // A point either way is rounding.
     const same =
       one.length === two.length &&
@@ -705,6 +724,9 @@ function formatSummaryMarkdown({ platform, runName, captures, flagged, twins, sh
   return lines.join('\n');
 }
 
+// The most screens a run captures a second time.
+const MOST_AGAIN = 20;
+
 // Writes screenshots and tap-target audits into a staging folder and renames it into `outDir` only
 // when every target completes. Any throw or abort removes the staging folder so an interrupted
 // capture never leaves a partial folder behind.
@@ -721,83 +743,108 @@ export async function runCapture({ platform, outDir, runName, items, driver, sig
   mkdirSync(tmpDir, { recursive: true });
 
   const captures = [];
-  const flagged = [];
   // Pictures still on their way from the phone. Three at most, so a slow phone is not asked for more
   // than its memory holds.
   const saving = [];
 
-  try {
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
-      const screenDir = join(tmpDir, item.screen);
-      mkdirSync(screenDir, { recursive: true });
-      const stem = `${item.state}-${item.role}-${item.theme}`;
-      const pngPath = join(screenDir, `${stem}.png`);
-      const targetsPath = join(screenDir, `${stem}.targets.json`);
+  const file = ({ png }) => readFileSync(join(tmpDir, png));
+  const buttons = ({ png }) => readFileSync(join(tmpDir, png.replace(/png$/, 'targets.json')));
 
-      const startedAt = Date.now();
-      const result = await driver.capture(item, { pngPath, signal });
-      const elapsedMs = Date.now() - startedAt;
-      if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
+  async function save(i, again) {
+    const item = items[i];
+    if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
+    const screenDir = join(tmpDir, item.screen);
+    mkdirSync(screenDir, { recursive: true });
+    const stem = `${item.state}-${item.role}-${item.theme}`;
+    const pngPath = join(screenDir, `${stem}.png`);
+    const targetsPath = join(screenDir, `${stem}.targets.json`);
 
-      const targets = result?.targets ?? [];
-      writeFileSync(targetsPath, `${JSON.stringify(targets, null, 2)}\n`);
+    const startedAt = Date.now();
+    const result = await driver.capture(item, { pngPath, signal });
+    const elapsedMs = Date.now() - startedAt;
+    if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
 
-      const itemFlagged = targets.filter((t) => t.flagged);
-      for (const f of itemFlagged) {
-        flagged.push({
-          screen: item.screen,
-          state: item.state,
-          role: item.role,
-          theme: item.theme,
-          ...f,
-        });
-      }
-      const status = result?.status ?? 'ok';
-      const capture = {
-        screen: item.screen,
-        state: item.state,
-        role: item.role,
-        theme: item.theme,
-        png: `${item.screen}/${stem}.png`,
-        status,
-        ...(result?.detail ? { detail: result.detail } : {}),
-        targetCount: targets.length,
-        flaggedCount: itemFlagged.length,
-      };
-      captures.push(capture);
-      const save = Promise.resolve(result?.picture).then((picture) => {
-        if (!picture?.png) throw new Error(`Driver took no screenshot for ${pngPath}`);
-        writeFileSync(pngPath, picture.png);
-        capture.hash = picture.hash ?? sha1(picture.png);
-      });
-      // Reported when it is awaited below, not as an unhandled rejection before that.
-      save.catch(() => {});
-      saving.push(save);
-      if (saving.length >= 3) await saving.shift();
-      onProgress?.({
-        index: i + 1,
-        total: items.length,
-        item,
-        elapsedMs,
-        status,
-        targetCount: targets.length,
-        flaggedCount: itemFlagged.length,
-      });
-    }
+    const targets = result?.targets ?? [];
+    writeFileSync(targetsPath, `${JSON.stringify(targets, null, 2)}\n`);
 
+    const flaggedCount = targets.filter((t) => t.flagged).length;
+    const status = result?.status ?? 'ok';
+    const capture = {
+      screen: item.screen,
+      state: item.state,
+      role: item.role,
+      theme: item.theme,
+      png: `${item.screen}/${stem}.png`,
+      status,
+      ...(result?.detail ? { detail: result.detail } : {}),
+      ...(result?.moving ? { moving: true } : {}),
+      ...(again ? { again: true } : {}),
+      targetCount: targets.length,
+      flaggedCount,
+    };
+    captures[i] = capture;
+    const written = Promise.resolve(result?.picture).then((picture) => {
+      if (!picture?.png) throw new Error(`Driver took no screenshot for ${pngPath}`);
+      writeFileSync(pngPath, picture.png);
+      capture.hash = picture.hash ?? sha1(picture.png);
+    });
+    // Reported when it is awaited below, not as an unhandled rejection before that.
+    written.catch(() => {});
+    saving.push(written);
+    if (saving.length >= 3) await saving.shift();
+    onProgress?.({
+      index: i + 1,
+      total: items.length,
+      item,
+      elapsedMs,
+      status,
+      again,
+      targetCount: targets.length,
+      flaggedCount,
+    });
+  }
+
+  // Compares the saved pictures with each other.
+  async function check() {
     await Promise.all(saving);
-    const file = ({ png }) => readFileSync(join(tmpDir, png));
-    const buttons = ({ png }) => readFileSync(join(tmpDir, png.replace(/png$/, 'targets.json')));
     // Reading two pictures takes a sixth of a second, so only when the same buttons sit in the same
     // places.
     const twins = findTwins(
       captures,
       items,
-      (a, b) => buttons(a).equals(buttons(b)) && samePicture(file(a), file(b)),
+      (a, b) => buttons(a).equals(buttons(b)) && looksAlike(a, b, changedShare(file(a), file(b))),
     );
-    const shifted = findShifted(captures, (capture) => JSON.parse(buttons(capture)));
+    return { twins, shifted: findShifted(captures, (capture) => JSON.parse(buttons(capture))) };
+  }
+
+  try {
+    for (let i = 0; i < items.length; i++) await save(i, false);
+    let { twins, shifted } = await check();
+
+    // A Mac or a phone that stops drawing for a moment can leave a blank or half-drawn picture. So
+    // what looks wrong is captured once more, and only what looks wrong twice is reported. Many of
+    // them at once is no slow moment.
+    const doubtful = captures.flatMap((capture, i) => {
+      const same = (other) => other.screen === capture.screen && other.role === capture.role;
+      const wrong =
+        capture.status === 'unsettled' ||
+        shifted.some((one) => same(one) && one.state === capture.state) ||
+        twins.some(
+          (one) => same(one) && one.theme === capture.theme && one.states.includes(capture.state),
+        );
+      return wrong ? [i] : [];
+    });
+    if (doubtful.length > 0 && doubtful.length <= MOST_AGAIN) {
+      for (const i of doubtful) await save(i, true);
+      ({ twins, shifted } = await check());
+    }
+
+    const flagged = captures.flatMap((capture) => {
+      const { screen, state, role, theme } = capture;
+      return JSON.parse(buttons(capture))
+        .filter((target) => target.flagged)
+        .map((target) => ({ screen, state, role, theme, ...target }));
+    });
     const summary = {
       platform,
       runName,
@@ -1325,7 +1372,7 @@ function createIosDriver({ udid: requestedUdid }) {
         wrong = wrongScreen(await drawn, item);
         if (signal?.aborted) throw signal.reason ?? new Error('Capture aborted');
         if (wrong) continue;
-        const { hierarchy, png, settled } = await settleIos({
+        const { hierarchy, png, settled, moving } = await settleIos({
           shoot,
           inspect: () => getHierarchy(signal),
           loading: item.state === 'loading',
@@ -1335,6 +1382,7 @@ function createIosDriver({ udid: requestedUdid }) {
           picture: { png },
           targets: auditIosTargets(hierarchy, prefixes),
           status: settled ? 'ok' : 'unsettled',
+          moving,
         };
       }
       return {
@@ -1426,13 +1474,13 @@ async function main() {
     items,
     driver,
     signal: controller.signal,
-    onProgress: ({ index, total, item, elapsedMs, status, targetCount, flaggedCount }) => {
+    onProgress: ({ index, total, item, elapsedMs, status, again, targetCount, flaggedCount }) => {
       const avgMs = (Date.now() - startedAt) / index;
       const etaSec = Math.max(0, Math.round(((total - index) * avgMs) / 1000));
       const sec = (elapsedMs / 1000).toFixed(1);
       const note = status === 'ok' ? '' : `${status.toUpperCase()}, `;
       process.stderr.write(
-        `[${index}/${total}] ${item.screen} ${item.state}/${item.role}/${item.theme} (${note}${sec}s, ${targetCount} targets, ${flaggedCount} flagged, ETA ${formatEta(etaSec)})\n`,
+        `[${again ? 'again' : `${index}/${total}`}] ${item.screen} ${item.state}/${item.role}/${item.theme} (${note}${sec}s, ${targetCount} targets, ${flaggedCount} flagged${again ? '' : `, ETA ${formatEta(etaSec)}`})\n`,
       );
     },
   });
