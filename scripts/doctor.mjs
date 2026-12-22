@@ -195,10 +195,12 @@ else if (run('gh api orgs/MomentLens/teams/maintainers/members --silent') === nu
     'this token cannot read the MomentLens team list; run gh auth refresh -s read:org, and ask Ukasha if it still fails',
   );
 
-// Claude Code reads AGENTS.md from 2.1.277 on, and only where no CLAUDE.md exists (D-116). An
-// older version, or a CLAUDE.md in the repo or any folder above it, leaves the agent with no
+// Claude Code reads AGENTS.md from 2.1.277 on, and only where no CLAUDE.md exists (D-116). From
+// 2.1.295 on it also blocks a command when the hook in .claude/settings.json cannot start; before
+// that, a missing `node` let a VM start or a force push through without asking (D-205). An older
+// version, or a CLAUDE.md in the repo or any folder above it, leaves the agent with no
 // project rules and no error. Your own ~/.claude/CLAUDE.md does not count.
-const MIN_CLAUDE = '2.1.277';
+const MIN_CLAUDE = '2.1.295';
 const asNumber = (v) => Number(v[1]) * 1e6 + Number(v[2]) * 1e3 + Number(v[3] ?? 0);
 const claudeGot = firstVersion(run('claude --version'));
 if (claudeGot)

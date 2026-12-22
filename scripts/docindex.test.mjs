@@ -359,39 +359,6 @@ test('review: arch:2 in code is not a citation', () =>
     assert.doesNotMatch(doc('why', 'hb', '§2').out, /apps\/demo/),
   ));
 
-test('review: a TOML escape in a Codex agent copy fails the gate', () => {
-  const md = "---\nname: helper\ndescription: Helps.\n---\n\nRun grep -E '\\d+' first.\n";
-  const toml =
-    'name = "helper"\ndescription = "Helps."\ndeveloper_instructions = """\nRun grep -E \'\\d+\' first."""\n';
-  withCorpus({ '.claude/agents/helper.md': md, '.codex/agents/helper.toml': toml }, (doc) =>
-    failsWith(doc, 'agent-drift', /backslash TOML reads as an escape/),
-  );
-});
-
-test('P4: a Codex agent copy has to match its Claude Code twin', () => {
-  const md =
-    '---\nname: helper\ndescription: Helps.\ntools: Read\n---\n\nRead `.claude/skills/slice/SKILL.md` first.\nThen stop.\n';
-  const toml = (body) =>
-    `name = "helper"\ndescription = "Helps."\ndeveloper_instructions = """\n${body}"""\n`;
-  const same = toml('Read `.agents/skills/slice/SKILL.md` first.\nThen stop.');
-  withCorpus({ '.claude/agents/helper.md': md, '.codex/agents/helper.toml': same }, passes);
-  withCorpus(
-    {
-      '.claude/agents/helper.md': md,
-      '.codex/agents/helper.toml': same.replace('Then stop.', 'Then go.'),
-    },
-    (doc) =>
-      failsWith(doc, 'agent-drift', /line 2 of the instructions, which there reads "Then stop\."/),
-  );
-  withCorpus(
-    {
-      '.claude/agents/helper.md': md,
-      '.codex/agents/other.toml': same.replace('"helper"', '"other"'),
-    },
-    (doc) => failsWith(doc, 'agent-drift', /has no .codex\/agents\/ twin/),
-  );
-});
-
 test("the issue template's readiness rows match the Definition of done", () => {
   const dod =
     '\n## Definition of done\n\n**Ready for review**\n\n- [ ] **Schema.** zod.\n\n**Ready to merge**\n\n- [ ] **Review.** Approved.\n\n## Phase 1\n';

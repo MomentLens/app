@@ -16,7 +16,7 @@
 //
 // Retrieval never throws and never exits non-zero. A miss prints a diagnostic, because the
 // first time this crashes an agent falls back to grep and stays there. Only `check` exits 1.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex, FILES, tokens, AMENDED } from './docindex.mjs';
@@ -538,67 +538,6 @@ verbs.toc = ([key]) => {
   }
 };
 
-// The parts of an agent file both tools read: name, description and the instructions. Neither
-// format needs a parser for that much; these TOML basic strings unescape only \" and \\.
-const mdAgent = (t) => {
-  const m = t.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-  if (!m) return null;
-  const field = (k) => m[1].match(new RegExp(`^${k}:[ \\t]*(.*)$`, 'm'))?.[1].trim();
-  return { name: field('name'), description: field('description'), body: m[2].trim() };
-};
-const tomlAgent = (t) => {
-  // Any other backslash is a TOML escape that would change the text, or one Codex refuses.
-  const unescape = (s) => s?.replace(/\\(["\\])/g, '$1');
-  const str = (k) =>
-    t.match(new RegExp(`^${k}[ \\t]*=[ \\t]*"((?:[^"\\\\]|\\\\.)*)"[ \\t]*$`, 'm'))?.[1];
-  const body = t.match(/^developer_instructions[ \t]*=[ \t]*"""\n?([\s\S]*?)"""/m)?.[1];
-  return {
-    name: unescape(str('name')),
-    description: unescape(str('description')),
-    body: unescape(body)?.trim(),
-  };
-};
-const agentDrift = (mdText, tomlText) => {
-  if (mdText === null)
-    return { line: 1, msg: 'has no .claude/agents/ twin; write one, or delete this copy' };
-  if (tomlText === null)
-    return {
-      line: 1,
-      msg: 'has no .codex/agents/ twin; write one with the same name, description and instructions',
-    };
-  const lf = (t) => t.split(/\r\n|\r/).join('\n');
-  const md = mdAgent(lf(mdText));
-  const toml = tomlAgent(lf(tomlText));
-  const escape = lf(tomlText)
-    .split('\n')
-    .findIndex((l) => /\\(?!["\\])/.test(l.replace(/\\\\/g, '')));
-  if (escape !== -1)
-    return {
-      line: escape + 1,
-      msg: 'holds a backslash TOML reads as an escape, which Codex either changes or refuses; write it as \\\\, or reword the line in both twins',
-    };
-  if (!md)
-    return { line: 1, msg: 'its .claude/agents/ twin has no frontmatter to compare against' };
-  for (const k of ['name', 'description'])
-    if (md[k] !== toml[k])
-      return { line: 1, msg: `its ${k} differs from its .claude/agents/ twin's; copy that over` };
-  const want = md.body
-    .split('.claude/skills/slice/SKILL.md')
-    .join('.agents/skills/slice/SKILL.md')
-    .split('\n');
-  const have = (toml.body ?? '').split('\n');
-  const at = want.findIndex((l, i) => l !== have[i]);
-  if (at === -1 && have.length === want.length) return null;
-  const i = at === -1 ? want.length : at;
-  const start = lf(tomlText)
-    .split('\n')
-    .findIndex((l) => /^developer_instructions\b/.test(l));
-  return {
-    line: start + 2 + i,
-    msg: `developer_instructions differs from its .claude/agents/ twin at line ${i + 1} of the instructions, which there reads "${(want[i] ?? '(the end)').slice(0, 80)}". Copy the body over, with .claude/skills/ swapped for .agents/skills/`,
-  };
-};
-
 verbs.check = () => {
   const e = [...index.errors];
   // Parsing clean is not the same as working. Render every brief, file reads included,
@@ -653,18 +592,6 @@ verbs.check = () => {
       line: 1,
       msg: 'differs from .claude/skills/slice/SKILL.md; copy that file over it',
     });
-  // The same holds for the two slice agents: Codex reads `.codex/agents/<name>.toml`, Claude
-  // Code `.claude/agents/<name>.md`. The auditor's Codex copy lost a sentence with nothing
-  // noticing. The instructions differ only in which copy of the skill they point at.
-  const agents = (dir, ext) => {
-    try {
-      return readdirSync(join(root, ...dir.split('/')))
-        .filter((f) => f.endsWith(ext))
-        .map((f) => f.slice(0, -ext.length));
-    } catch {
-      return null;
-    }
-  };
   // The issue template's readiness rows are the Definition of done's labels, which
   // scripts/readiness.mjs reads from docs/WorkSlices.md. A row the template lacks is one the
   // done stage never fills, and cleanup refuses every merge until someone notices why.
@@ -687,19 +614,6 @@ verbs.check = () => {
         msg: `its Readiness rows are "${have.join(', ')}" and the Definition of done's labels are "${want.join(', ')}"; make the rows match, in order`,
       });
   }
-  const codexAgents = agents('.codex/agents', '.toml');
-  if (codexAgents !== null)
-    for (const name of new Set([...(agents('.claude/agents', '.md') ?? []), ...codexAgents])) {
-      const toml = skill(`.codex/agents/${name}.toml`);
-      const drift = agentDrift(skill(`.claude/agents/${name}.md`), toml);
-      if (drift)
-        e.push({
-          code: 'agent-drift',
-          file: toml === null ? `.claude/agents/${name}.md` : `.codex/agents/${name}.toml`,
-          line: drift.line,
-          msg: drift.msg,
-        });
-    }
   // Every direct dependency has a row in docs/StackDocs.md at its pinned major, and CI runs the
   // Node devEngines.runtime pins (D-199).
   e.push(...stackErrors(root));

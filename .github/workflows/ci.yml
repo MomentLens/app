@@ -1,5 +1,5 @@
 # Lint, typecheck, test and build on every PR and every push to main (Handbook §11). Every check
-# runs through scripts/verify.mjs, the same script a developer and slice-verifier run, so CI and
+# runs through scripts/verify.mjs, the same script a developer and their agent run, so CI and
 # local verification cannot drift (D-149). --strict fails a check this job cannot run.
 #
 # The checks are split over jobs that run at the same time, and a PR skips the ones no changed file
