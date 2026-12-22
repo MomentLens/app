@@ -66,6 +66,7 @@ test('ccache variables appear only when ccache is installed', () => {
   assert.equal('USE_CCACHE' in buildEnv('test', {}), false);
   const env = buildEnv('test', {}, '/opt/homebrew/bin/ccache');
   assert.equal(env.USE_CCACHE, '1');
+  assert.equal(env.CCACHE_BINARY, '/opt/homebrew/bin/ccache');
   assert.equal(env.CMAKE_CXX_COMPILER_LAUNCHER, '/opt/homebrew/bin/ccache');
 });
 
