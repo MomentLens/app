@@ -287,8 +287,11 @@ describe('the screen catalog', () => {
   });
 
   it('defaults catalog taps and bare links to loaded while honoring explicit states', () => {
+    // A live invite hands over to Join Confirm, so its own screen is never loaded.
     for (const entry of entries.CATALOG_ENTRIES) {
-      expect(navigation.defaultCatalogState(entry)).toBe('loaded');
+      expect(navigation.defaultCatalogState(entry)).toBe(
+        entry.screen === 'invite' ? 'loading' : 'loaded',
+      );
     }
     expect(navigation.resolveCatalogParams({ screen: 'event-home' })).toMatchObject({
       state: 'loaded',

@@ -28,6 +28,12 @@ export interface CatalogEntry {
   // The Create Event wizard opens only over a started draft: empty for step 1, filled after.
   draft?: 'empty' | 'filled';
   preload?: 'attendees';
+  // The route a link here hands over to, when that is the design. e2e/capture.mjs refuses a screen
+  // that opened any other route.
+  opens?: string;
+  // States that look the same on a phone, by design. e2e/capture.mjs fails on any other pair that
+  // does, because it means a missing fixture or a picture taken too early.
+  sameLook?: readonly (readonly CatalogState[])[];
 }
 
 const E = IDS.event;
@@ -37,6 +43,8 @@ const PHOTO = ['loading', 'loaded', 'error', 'dnp-subject', 'dnp-other'] as cons
 const ALBUM = ['loading', 'empty', 'loaded', 'error', 'dnp-subject', 'dnp-other'] as const;
 const STATIC = ['loaded'] as const;
 const ALL_ROLES = ['admin', 'photographer', 'guest'] as const;
+// Home and its viewer. A Photographer has neither, and a link to one lands on My Media (D-118).
+const HOME_ROLES = ['admin', 'guest'] as const;
 
 export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
   // Signed out (spec §2.4).
@@ -70,7 +78,8 @@ export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
     screen: 'invite',
     route: 'invite/[token]',
     href: `/invite/${INVITE_TOKENS.guest}`,
-    states: DATA,
+    // A live invite hands over to Join Confirm at once, which has its own entry.
+    states: ['loading', 'error'],
   },
   { screen: 'consent', route: 'consent', href: '/consent', states: STATIC, consentRequired: true },
   {
@@ -85,7 +94,13 @@ export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
   { screen: 'events', route: '(app)/(tabs)/(events)/index', href: '/', states: LIST },
   // Only iOS 26's tab bar button sits behind this route, and a link to it goes on to Events by
   // design (create.tsx). The entry shows that.
-  { screen: 'create', route: '(app)/(tabs)/create', href: '/create', states: STATIC },
+  {
+    screen: 'create',
+    route: '(app)/(tabs)/create',
+    href: '/create',
+    states: STATIC,
+    opens: '(app)/(tabs)/(events)/index',
+  },
   { screen: 'profile', route: '(app)/(tabs)/profile/index', href: '/profile', states: DATA },
   {
     screen: 'profile-about',
@@ -154,6 +169,8 @@ export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
     route: '(app)/join/pending/[eventId]',
     href: `/join/pending/${IDS.pendingEvent}`,
     states: DATA,
+    // It waits for a person, so it draws the same while the list loads and when that fails.
+    sameLook: [['loading', 'error']],
   },
 
   // The event shell.
@@ -162,7 +179,9 @@ export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
     route: '(app)/event/[id]/home/index',
     href: `/event/${E}/home`,
     states: ALBUM,
-    roles: ALL_ROLES,
+    roles: HOME_ROLES,
+    // The subject gets their own unblurred thumbnail, which is the plain picture.
+    sameLook: [['loaded', 'dnp-subject']],
   },
   {
     screen: 'event-media',
@@ -221,7 +240,7 @@ export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
     route: '(app)/photo/[eventId]/[mediaId]',
     href: `/photo/${E}/${mediaId(4)}`,
     states: PHOTO,
-    roles: ALL_ROLES,
+    roles: HOME_ROLES,
   },
   {
     screen: 'blur',
@@ -307,6 +326,8 @@ export const CATALOG_ENTRIES: readonly CatalogEntry[] = [
     route: '(app)/event-preferences/[eventId]/dnp',
     href: `/event-preferences/${E}/dnp`,
     states: ['loading', 'empty', 'loaded', 'error', 'dnp-subject'],
+    // The row that tells them apart is below the fold.
+    sameLook: [['loading', 'error']],
   },
   {
     screen: 'event-preferences-references',

@@ -4,17 +4,20 @@
 // catalog on with that state and replaces itself with the screen. `momentlens-test://catalog`
 // lists every entry, and taps open each in its loaded state.
 import { router, useLocalSearchParams, useNavigationContainerRef } from 'expo-router';
+import { colorScheme } from 'nativewind';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Keyboard, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Row, Section } from '@/components/ui/grouped';
+import { focusedRoute, markWhenDrawn, type DrawnTarget } from '@/features/catalog/drawn';
 import { CATALOG_ENTRIES, type CatalogEntry } from '@/features/catalog/entries';
 import {
   defaultCatalogState,
   keepOnlyCatalog,
   resolveCatalogParams,
   type CatalogNavigation,
+  type CatalogNavState,
 } from '@/features/catalog/navigation';
 import { enterCatalog, leavePendingInvite, startCatalogDraft } from '@/features/catalog/session';
 import { unanswered } from '@/features/catalog/transport';
@@ -58,7 +61,11 @@ async function open(
       queryClient.prefetchInfiniteQuery(attendeeQueryOptions(IDS.event, { search: '' })),
     ]);
   }
-  return { href: entry.href, pendingInvite: entry.pendingInvite === true };
+  return {
+    href: entry.href,
+    pendingInvite: entry.pendingInvite === true,
+    target: { screen: entry.screen, route: entry.opens ?? entry.route, state, role, theme },
+  };
 }
 
 export function CatalogScreen() {
@@ -88,6 +95,7 @@ export function CatalogScreen() {
   const [pending, setPending] = useState<{
     href: string;
     pendingInvite: boolean;
+    target: DrawnTarget;
     seq: number;
   } | null>(null);
   const requestSeq = useRef(0);
@@ -95,7 +103,14 @@ export function CatalogScreen() {
     if (!pending) return;
     leavePendingInvite(pending.pendingInvite);
     router.replace(pending.href as never);
-  }, [pending]);
+    markWhenDrawn(pending.target, {
+      route: () => focusedRoute(navigation.getRootState() as CatalogNavState | undefined),
+      fetching: () => queryClient.isFetching(),
+      theme: () => colorScheme.get() ?? 'light',
+      keyboardComing: () =>
+        TextInput.State.currentlyFocusedInput() !== null && !Keyboard.isVisible(),
+    });
+  }, [navigation, pending]);
   const go = (...args: Parameters<typeof open>) => {
     const seq = ++requestSeq.current;
     void open(...args).then((opened) => {
