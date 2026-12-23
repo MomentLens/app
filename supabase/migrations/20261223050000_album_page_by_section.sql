@@ -170,3 +170,46 @@ revoke execute on function public.list_album(
 grant execute on function public.list_album(
   uuid, uuid, uuid, timestamptz, uuid, timestamptz, uuid, integer, uuid, uuid, uuid
 ) to service_role;
+
+-- The uploader list counted each photo after joining it to its uploader's membership and profile.
+-- It now counts first, off an index of the photos the album shows, and joins one row a person.
+create index media_uploader_shown_idx
+on public.media (event_id, uploader_user_id)
+where processed_at is not null and deleted_at is null;
+
+create or replace function public.list_uploaders(p_event_id uuid)
+returns jsonb
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_uploaders jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'user_id', m.user_id,
+    'full_name', p.full_name,
+    'role', m.role,
+    'photo_count', c.photo_count,
+    'avatar_key', p.avatar_key,
+    'dnp_active', m.dnp_activated_at is not null
+  ) order by c.photo_count desc, p.full_name asc), '[]'::jsonb)
+  into v_uploaders
+  from (
+    select med.uploader_user_id, count(*)::int as photo_count
+    from public.media med
+    where med.event_id = p_event_id
+      and med.processed_at is not null
+      and med.deleted_at is null
+    group by med.uploader_user_id
+  ) c
+  join public.membership m on m.event_id = p_event_id and m.user_id = c.uploader_user_id
+  join public.profile p on p.user_id = m.user_id
+  where m.status = 'active';
+
+  return jsonb_build_object('uploaders', v_uploaders);
+end;
+$$;
+
+revoke execute on function public.list_uploaders(uuid) from public, anon, authenticated;
+grant execute on function public.list_uploaders(uuid) to service_role;
