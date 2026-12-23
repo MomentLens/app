@@ -377,6 +377,7 @@ Two constraints settled a third of these before any of them were argued individu
 **Cost.** ⚠ The subject's own views lose CDN caching, which affects one to three people per event. Mitigated with a one-hour presigned URL lifetime and an explicit `expo-image` cache key.
 **Amended (see D-86).** The cache key is the signed object key plus `variant_version`, returned by the endpoint, so two accounts on one phone never share a cached file.
 **Enables.** D-59.
+**Amended (see D-209).** From S-60 the serving endpoint may sign a link to the server's own disk instead of R2. The check before it does not change.
 
 ### D-58 — No client-side resize, with a 4096px guard
 **Decision.** Phone JPEGs upload as they are. If the longest edge exceeds 4096px, resize to 4096px. One pipeline for every role.
@@ -665,6 +666,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Why.** Blur and Find My Photos both rest on recognition accuracy, and a missed match is the costly failure (spec §4.11.4.5). `buffalo_l` is the more accurate pack, and D-78's timings were measured on it, so the latency the team knows is the latency of the model it ships.
 **Rejected.** `buffalo_s`, faster with lower accuracy, which trades away the one property a missed blur costs.
 **Cost.** A larger model and slower recognition on large group photos: D-78 measured about 200ms per face at two threads on the free-tier instance.
+**Amended (see D-210).** From S-86 the worker runs SCRFD-500M at two sizes and EdgeFace-Base, and `buffalo_l` goes.
 **Reopen if.** The benchmark on the Azure Dubai server misses D-78's bar.
 
 ### D-93: The image-serving endpoint is built in two steps, S-13 then S-21
@@ -747,6 +749,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Amended (see D-108).** A message about a photo that fails three times now also clears that photo's `processed_at`, so a failed `reprocess` or `blur_region` never leaves it up with its previous files.
 **Amended (see D-123).** A try is a read, counted by pgmq's `read_ct`, and a failed message is read again before any newer one. One worker reads `jobs` at a time, through a Postgres advisory lock. A job's writes commit with its message's delete.
 **Amended (see D-194).** From S-77 workers run in parallel on the server. Jobs on one photo still run in the order they were queued, through that photo's lock.
+**Amended (see D-209).** From S-60 a replaced or deleted file goes from the server's disk as well as from R2.
 
 ### D-104: Until S-26 measures, matching fails closed
 **Decision.** The worker reads its thresholds from configuration that mirrors `docs/ARCHITECTURE.md` §6. While §6 says "not measured", it blurs every detected face in every file it writes, subjects' own files included, and records no match on `face` rows. Tests set a threshold in their own fixtures, never in configuration.
@@ -1103,6 +1106,7 @@ Changed since. These lines override the entry below:
 **Why.** S-18a's read-back found the docs silent on what counts as a try, where a retried message goes in line, and how many workers may read the queue. A wrong answer to any of them breaks D-103's order without an error, and three developers share the dev project, so a second worker was one command away. S-19a's `blur_region` ships before S-21 retires `thumbnail_dims`. If `blur_region` failed three times and D-108 cleared `processed_at`, a `thumbnail_dims` message re-sent from the archive would point the public keys back at the unblurred upload and publish it. A crash between an archive and its clear left a photo up with no message to retry it. Every doc promised Sentry "once the worker has it", and no slice added it.
 **Rejected.** Retrying through pgmq's visibility timeout, which lets a newer job on the same photo run first. Pillow for the dimensions, which reads only the header and is not in Handbook §17. A written rule alone against a second worker, which nothing enforces. Guarding `thumbnail_dims` on `processed_at`, which D-108 clears.
 **Cost.** One failing message holds the queue for the length of its retries. The real-SQL test needs a secret in GitHub and runs against the shared dev project. The API's RLS suite completes uploads with no file in R2, so each run leaves a few messages that the dev server's worker archives with an error line and a Sentry report. OpenCV decodes the whole photo to read two numbers, about 150 ms each. A lost database connection or an R2 outage during a job costs that message a try, as a crash does, so a message whose third try meets one is archived and its `processed_at` cleared. Ukasha kept this at S-18a's done stage rather than count those tries apart. The worker reads an upload whole before it decodes it, and D-122 sets no size limit, so one very large file can stop the worker three times before its message is archived. Ukasha deferred a byte cap at the same stage to a client-side guard, which limits the app and not a direct PUT to a presigned URL.
+**Amended (see D-209).** From S-60 an upload is missing only when it is neither on the server's disk nor in R2.
 **Reopen if.** The worker needs to run jobs in parallel, which the lock and the order both forbid.
 **Amended (see D-130).** The worker no longer processes a soft-deleted photo. A message naming one is deleted as done, and `media_delete` removes its files.
 **Amended (see D-149).** The SQL test runs in one CI job on every pull request, which runs it when `worker/`, `supabase/`, CI's workflow or `scripts/verify.mjs` changed and passes at once otherwise. That job is a required check on `main`, so a pgmq call or a media update the real database refuses blocks the merge.
@@ -2322,6 +2326,22 @@ Changed since. These lines override the entry below:
 **Rule.** spec §4.8.3 and arch §4.3.
 **Cost.** Two photos can be decoded at the same moment, which was measured on the Pixel 7 Pro only. Two photos are past cancelling instead of one. The runner has to keep two copies of one photo apart itself, before the server knows either.
 **Reopen if.** A phone runs out of memory while it prepares two photos, or a venue's network finishes two slower than one after the other.
+
+### D-209: Photos land on the server's disk first, and a copier sends them to R2
+**Decision.** Amends D-57, D-103 and D-123, from S-60's build on. The phone uploads a photo's two files to the server in Dubai, the worker reads and writes there, and a separate program, the copier, sends every file on to R2. When the disk fills, or copying falls behind or stops, uploads go straight to R2. `processed_at` may then be set once every file is on the disk or in R2 (root invariant 1). Covers, profile photos, reference photos and video stay on R2. Ukasha approved the plan on 2026-12-23.
+**Why.** R2 is far from the server. A Pixel 7 Pro on home Wi-Fi, one app build, two runs within six minutes on 2026-12-23: one photo took 7.3 s from shutter to album through R2 and 3.2 s through the server's disk, and a burst of five took 14.8 s and 9.6 s, medians. That test had no copier, no load and no faces in the photos.
+**Rejected.** An Azure storage account in Dubai, which costs credits. Keeping uploads on R2 and only the worker's files near, which leaves the phone's slow upload and the thumbnail's slow first load. Recording each file's place in the database, a second record that can disagree with the disk.
+**Rule.** `docs/WorkSlices.md`, S-60's notes, until S-60 is built. Its PR then moves the rule to arch §3, arch §5, arch §7 and hb §7, and rewrites root invariant 1.
+**Cost.** Until the copy finishes, one copy of a photo exists, and a dead disk loses it. Thumbnail links to the server fail while the API restarts. Every photo leaves Azure once on its way to R2, which counts toward the 100 GB a month that Azure gives free.
+**Reopen if.** S-60's server run fails one of the three limits in its notes. The work is then dropped, and R2 stays the only store.
+
+### D-210: SCRFD-500M at two sizes and EdgeFace-Base replace buffalo_l
+**Decision.** Amends D-92, from S-86's build on. The worker finds faces with SCRFD-500M, run once at 640 pixels and once at 1600, and recognises them with EdgeFace-Base. It lands before S-26 calibrates. Ukasha decided this on 2026-12-23, from the performance audit.
+**Why.** On the server, against `buffalo_l`: 84.4% of the faces in the 17 wedding photos found instead of 65.3%, 131 ms a photo for detection instead of 167, and 12.2 ms a face for recognition instead of 76.6. EdgeFace-Base scored 99.2% on CFP-FP and 93.8% on CPLFW, where the ResNet-50 scored 99.2% and 94.2%. Ten photos through the whole worker took 8.6 s instead of 11.3, and a set of crowd photos 9.8 s instead of 23.2. Both hid the same Do Not Publish people in the same photos.
+**Rejected.** SCRFD-10G at the same two sizes: 95.0% found, at 1,242 ms a photo. YuNet at three sizes: 94.8% found, with 107 false boxes against 19. LVFace-T, which scored lower on both public sets. The new detector alone: more faces with the slow recogniser made crowd photos slower, 30.6 s.
+**Rule.** arch §5 and arch §6, which S-86 updates in its own PR.
+**Cost.** Old and new face vectors do not compare, so every photo and reference on the dev project is processed again. On the two people the audit could label, the lowest same-person score was 0.392 and the highest score between strangers 0.378, a thin gap that S-26 has to measure. Both models allow non-commercial use only, as `buffalo_l` does.
+**Reopen if.** S-26's photos show a missed face or a missed match that `buffalo_l` gets right.
 
 ## Open items that are not decisions yet
 
