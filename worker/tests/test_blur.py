@@ -166,3 +166,12 @@ def test_regions_go_on_top_of_faces_and_the_input_is_kept():
     blur.blur_area(expected, *blur.pixel_rect(rect, 200, 200))
     assert np.array_equal(out, expected)
     assert np.array_equal(image, before)
+
+
+@pytest.mark.parametrize("height", [1, 2, 3])
+def test_a_strip_a_pixel_or_two_high_still_gets_a_thumbnail(height):
+    """Halving a side of one pixel rounds to none, and OpenCV refuses an empty size."""
+    strip = np.full((height, 4096, 3), 128, np.uint8)
+    for image in (strip, strip.transpose(1, 0, 2).copy()):
+        thumb = cv2.imdecode(np.frombuffer(blur.thumbnail(image), np.uint8), cv2.IMREAD_COLOR)
+        assert sorted(thumb.shape[:2]) == [1, 300]
