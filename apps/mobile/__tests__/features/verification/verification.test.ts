@@ -389,6 +389,22 @@ describe('the upload check-in gate', () => {
     ]);
   });
 
+  it('drops the server state a refused photo went out on, when another was in pre-flight too', async () => {
+    serverState = { everySubEvent: false, subEventIds: [SUB, OTHER_SUB] };
+    const [first, second] = [
+      await store.enqueue('A', EVENT, SUB, photo),
+      await store.enqueue('A', EVENT, OTHER_SUB, photo),
+    ];
+    const sentFirst = (await verification.beforePreflight(first))!;
+    const sentSecond = (await verification.beforePreflight(second))!;
+    await verification.settled('A', EVENT, sentFirst, null);
+    await verification.settled('A', EVENT, sentSecond, { status: 409, code: 'unverified' });
+    // Still covered here, the refused photo would go straight back out on the same state.
+    expect(await verification.coverage('A', EVENT)).toEqual([]);
+    serverRevision += 1;
+    expect(await verification.coverage('A', EVENT)).toEqual([SUB, OTHER_SUB]);
+  });
+
   it('leaves a removed sub-event to the existing sub_event_missing answer', async () => {
     const item = await store.enqueue('A', EVENT, SUB, photo);
     schedule = [];

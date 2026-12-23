@@ -23,7 +23,9 @@ interface ServerSnapshot {
 }
 
 export class VerificationGate {
-  private attemptedStates = new Map<string, ServerSnapshot>();
+  // The server state each pre-flight went out on, under the records array it was given. Two photos
+  // can be in pre-flight together (D-208), so one slot an event would mix their answers.
+  private attemptedStates = new WeakMap<VerificationRecords, ServerSnapshot>();
   private refusedStates = new Map<string, ServerSnapshot>();
   private refusedRecords = new Map<string, VerificationRecords>();
 
@@ -85,8 +87,9 @@ export class VerificationGate {
       !removed
     )
       return null;
-    this.attemptedStates.set(this.key(row.userId, row.eventId), snapshot);
-    return [...gpsRecords(held.gps), ...qrRecords(held.qr)];
+    const records = [...gpsRecords(held.gps), ...qrRecords(held.qr)];
+    this.attemptedStates.set(records, snapshot);
+    return records;
   }
 
   async coverage(
@@ -117,8 +120,7 @@ export class VerificationGate {
     answer: { status?: number; code?: unknown } | null,
   ): Promise<void> {
     const key = this.key(userId, eventId);
-    const snapshot = this.attemptedStates.get(key);
-    this.attemptedStates.delete(key);
+    const snapshot = this.attemptedStates.get(records);
     const unverified = answer?.status === 409 && answer.code === 'unverified';
     // A refusal invalidates the snapshot used for this attempt. A newer response can still
     // release the photo if it arrived while pre-flight was running (D-155).
