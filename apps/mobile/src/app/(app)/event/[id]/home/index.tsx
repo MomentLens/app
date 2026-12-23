@@ -151,7 +151,9 @@ function HomeContent({
     subEventId: selectedSubEventId ?? undefined,
     ...identityFilters,
   });
-  const uploadersQuery = useUploaders(eventId);
+  // Home needs this list for one avatar, on the pill of an active uploader filter. The filter sheet
+  // loads its own, so no open of the album and no live update asks for it otherwise.
+  const uploadersQuery = useUploaders(eventId, selectedUploader !== undefined);
   const peopleQuery = usePeople(eventId, people?.kind === 'person');
   const personAvatar =
     people?.kind === 'person'
