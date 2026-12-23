@@ -775,6 +775,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Amended (see D-121).** The status function is two, `subEventStatus(subEvent, at)` and `currentSubEvent(subEvents, at)`. Both take an instant, so the API can ask at a reading's time.
 **Amended (see D-140).** Account Settings shows Upload over Mobile Data and Camera Starts In under "On This Phone", with Appearance and Storage, and a footer there says these settings stay on this phone.
 **Amended (see D-153).** S-09 reads `cameraStartsIn` from MMKV store `device-preferences`, values `public` and `local_only`, default Public. S-29 writes it; switching a running camera session's mode does not.
+**Amended (see D-207).** The API signs with its own code, and `@aws-sdk/s3-request-presigner` is a development dependency that the signing test uses.
 
 ### D-106: The RLS negative test runs in CI against the dev project
 **Decision.** Keeps D-73's access model and changes where its test runs. A workflow runs `apps/api`'s `test:rls` against the dev project on every pull request that touches `supabase/` or `apps/api/`, with the dev project's URL, publishable key and secret key as repository secrets. The stable project's secret key never reaches GitHub.
@@ -835,6 +836,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Amended (see D-129).** The avatar is hidden from everyone but the user only where an event in which their membership has Do Not Publish on shows them.
 **Amended (see D-141).** The profile photo is never a reference, so S-20 sets one with no `profile` reference and no `reference_process` message. A reference photo belongs to one event, its key carries that event, and only its owner gets it presigned.
 **Amended (see D-163).** Auth runs self-hosted on the server. `infra/supabase/setup.sh` sets the settings above in place of the two dashboards. Recovery mail goes through Resend over SMTP once its key is set, and Auth sends at most 2 emails an hour. Neither `setup.sh` nor either compose file sets a session time-box or an inactivity timeout, so a session still ends at sign-out, a password change or a rejected refresh token.
+**Amended (see D-207).** A token that passed `getClaims` is remembered until it expires, so its later requests skip the check. `@aws-sdk/s3-request-presigner` is a development dependency now.
 
 ### D-110: Event rulings from S-02's read-back
 Changed since. These lines override the entry below:
@@ -2303,6 +2305,14 @@ Changed since. These lines override the entry below:
 **Rule.** hb §18.7.
 **Cost.** A new decision changes two files, the log and the section with the rule. The log no longer reads as a full record by itself for entries after this one.
 **Reopen if.** An agent follows a rule from the wrong section because the log only pointed to it, twice.
+
+### D-207: The API signs R2 links itself and remembers a checked token
+**Decision.** Amends D-105 and D-109. The API builds presigned R2 URLs with `node:crypto` in `apps/api/src/lib/presign.ts`, and a token that passed `getClaims` is remembered under its SHA-256 until its own expiry. The AWS SDK stays for HEAD and DELETE, and its presigner stays as a development dependency that a test compares every link with. Ukasha approved shipping both on 2026-12-23, from the performance audit.
+**Why.** An album page signs 50 links. The SDK took 6 ms of the API's one thread for them and this takes 0.3 ms. On the M1 Mac one process answered 487 album opens a second with both changes, 146 without the signer and 433 without the remembered tokens. Checking a token's signature again was over a third of the CPU of a small request.
+**Rejected.** Keeping the SDK's presigner in the request path, at the cost above. Remembering refused tokens too: a refusal can come from a passing fault, and nothing would check that token again.
+**Rule.** hb §7, and `apps/api/AGENTS.md` for the token.
+**Cost.** The team owns 80 lines of signing code. A signing key taken out of Auth's JWKS stops new tokens at once and remembered ones when they expire, within the hour a sign-out already takes (D-109).
+**Reopen if.** R2 refuses a link the SDK's presigner would have made, or a session has to end before its token expires.
 
 ## Open items that are not decisions yet
 
