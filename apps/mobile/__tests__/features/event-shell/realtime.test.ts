@@ -137,6 +137,8 @@ it('leaves the album alone for a photo the worker has not published, and not for
     });
   change(0);
   expect(albumRefetches()).toBe(0);
+  // The Admin's upload count takes it in all the same.
+  expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['album-status', 'event'], exact: true });
   change(2);
   expect(albumRefetches()).toBe(1);
 });

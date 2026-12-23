@@ -109,6 +109,9 @@ export function useMediaRealtime(eventId: string) {
       // it. Version 0 tells it apart from a published photo a failed job took down, which is.
       const waiting = row?.processed_at === null && !row.deleted_at && row.variant_version === 0;
       if (!waiting) scheduleRefetch();
+      // The Admin's upload count takes a photo in before the worker has handled it (D-161).
+      else
+        void queryClient.invalidateQueries({ queryKey: albumStatusQueryKey(eventId), exact: true });
 
       if (!currentUserId) return;
       const mediaId =
