@@ -1,5 +1,6 @@
 """The loop's order, tries, lock, failure path and stop, over fakes (arch §5, D-103, D-123)."""
 
+import io
 import threading
 from uuid import UUID, uuid4
 
@@ -8,9 +9,9 @@ import pytest
 from fakes import Crash, FakeStorage, FakeStore, drain, jpeg, make_worker
 
 from app.db import DatabaseUnavailable
-from app.jobs import REGISTRY, blur_region
+from app.jobs import REGISTRY, blur_region, face_process
 from app.jobs.base import Job
-from app.storage import StorageUnavailable
+from app.storage import Storage, StorageUnavailable
 
 
 def photo(store, storage, data=None, **row):
@@ -57,8 +58,29 @@ def test_the_next_photos_are_fetched_while_one_is_worked_on():
         ahead = storage.ahead
 
     key = {m: store.state.media[m]["upload_key"] for m in waiting}
-    # Two messages ahead each time, and only photos face_process has still to handle.
+    # Itself and two messages ahead each time, and only photos face_process has still to handle.
     assert ahead == [[], [], [key[waiting[0]]], [key[waiting[0]], key[waiting[1]]]]
+
+
+def test_each_upload_is_fetched_from_r2_once(monkeypatch):
+    """Over the real Storage: a photo fetched early is the one its own job then reads."""
+    fetched = []
+
+    class Client:
+        def get_object(self, Bucket, Key):
+            fetched.append(Key)
+            return {"Body": io.BytesIO(jpeg(400, 300))}
+
+    monkeypatch.setattr(face_process.faces, "detect", lambda image: [])
+    store = FakeStore()
+    photos = [store.add_media() for _ in range(5)]
+    for media_id in photos:
+        store.send({"job": "face_process", "media_id": str(media_id)})
+
+    drain(make_worker(store, Storage(Client(), "bucket")))
+
+    assert sorted(fetched) == sorted(store.state.media[m]["upload_key"] for m in photos)
+    assert all(store.state.media[m]["processed_at"] is not None for m in photos)
 
 
 def test_a_crash_counts_as_a_try():

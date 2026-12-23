@@ -168,9 +168,10 @@ class Worker:
         return True
 
     def _read_ahead(self, message: Message) -> None:
-        """Starts fetching the uploads of the next photos in the queue. A fetch from R2 takes longer
-        than the median photo's whole computation, so the worker used to wait for most of it."""
-        bodies = self.store.next_messages(message.msg_id, READ_AHEAD)
+        """Starts fetching the uploads of this photo and the next ones in the queue. A fetch from R2
+        takes longer than the median photo's whole computation, so the worker used to wait for most
+        of it. This photo is in the list so that its own early fetch is kept, not let go."""
+        bodies = [message.body, *self.store.next_messages(message.msg_id, READ_AHEAD)]
         ids = [
             media_id
             for body in bodies
