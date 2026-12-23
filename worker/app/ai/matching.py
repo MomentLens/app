@@ -59,7 +59,9 @@ def match(
     results: list[Match | None] = []
     for row in similarity:
         best = int(np.argmax(row))
-        score = float(row[best])
+        # Rounding can put a face compared with its own photo a hair above 1, and
+        # face_similarity_check refuses that, so the photo would never publish.
+        score = min(1.0, float(row[best]))
         results.append(Match(references[best].subject_id, score) if score >= threshold else None)
     return results
 
