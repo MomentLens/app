@@ -74,7 +74,7 @@ export function useSectionCounts(eventId: string, filters: IdentityFilters, enab
 }
 
 // GET /events/{eventId}/media/uploaders for the filter sheet.
-export function useUploaders(eventId: string) {
+export function useUploaders(eventId: string, enabled = true) {
   return useQuery({
     queryKey: uploadersQueryKey(eventId),
     queryFn: async ({ signal }) => {
@@ -87,6 +87,7 @@ export function useUploaders(eventId: string) {
         throw error;
       }
     },
+    enabled,
     retry: retryUnlessRefused,
     staleTime: 60 * 1000,
   });
