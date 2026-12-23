@@ -1461,6 +1461,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** S-11's read-back found D-99 asking for an EXIF field that no installed library writes. The `upload_missing` row asked for a PUT with URLs the queue never stored. The wake conditions for the album and verification read fields the event response does not carry. Nothing held the processed bytes across a kill. An account switch mid-upload stopped the first account's photo as an app bug. Spec §4.8.1 said the 4096px guard never fires on a phone photo, and the iPhone 15 and later shoot 24MP by default.
 **Rejected.** Writing the timestamp back with a JavaScript EXIF library, a new dependency for a field nothing reads. A completion that checks the album, which needs a new queue state for a photo whose files are already in R2. S-29 adding the Mobile Data check to the loop, which would make S-29 change a human-read surface.
 **Cost.** A downloaded photo carries no capture date in its file, though `media.captured_at` keeps it. Dedup catches the same photo added twice on one phone and nothing across phones (D-53). A photo pre-flighted a moment before the album closes still publishes. S-15 and S-31 each make one call into the queue.
+**Amended (see D-208).** The runner moves two photos at a time.
 **Reopen if.** Testers' downloaded photos sort under the download date in their gallery and they mind.
 **Amended (see D-155).** S-15's release moves the `waiting_verification` photos of the sub-events it names and leaves other photos' backoff alone. The phone also moves a photo to `waiting_verification` before pre-flight, with no request, when its cached event response says the person is not checked in for the photo's sub-event and it holds no reading for it.
 **Amended (see D-158).** S-14 keeps the same runner under account-bound native execution protection, preserves backoff on background entry and adds reversible suspension. After that protection ends, a background reconnect or cache/session wake waits for foreground. Cancellation during token lookup or refresh sends no later upload request.
@@ -2313,6 +2314,14 @@ Changed since. These lines override the entry below:
 **Rule.** hb §7, and `apps/api/AGENTS.md` for the token.
 **Cost.** The team owns 80 lines of signing code. A signing key taken out of Auth's JWKS stops new tokens at once and remembered ones when they expire, within the hour a sign-out already takes (D-109).
 **Reopen if.** R2 refuses a link the SDK's presigner would have made, or a session has to end before its token expires.
+
+### D-208: The phone uploads two photos at a time
+**Decision.** Amends D-146. The one upload runner moves two photos at a time instead of one, oldest first, for the signed-in account. This is the parallel upload that S-58 owns, shipped ahead of the rest of that slice. Ukasha approved shipping it on 2026-12-23, from the performance audit.
+**Why.** Most of an upload is waiting for the network. On a Pixel 7 Pro on home Wi-Fi, a burst of five took 17.5 to 17.8 s from the first shutter to the last tile with one at a time, and 11.6 to 14.2 s with two, against the same server.
+**Rejected.** One at a time, which spec §4.8.3 chose so that most of a session stays cancelable. With two, all but two still are.
+**Rule.** spec §4.8.3 and arch §4.3.
+**Cost.** Two photos can be decoded at the same moment, which was measured on the Pixel 7 Pro only. Two photos are past cancelling instead of one. The runner has to keep two copies of one photo apart itself, before the server knows either.
+**Reopen if.** A phone runs out of memory while it prepares two photos, or a venue's network finishes two slower than one after the other.
 
 ## Open items that are not decisions yet
 

@@ -452,7 +452,7 @@ It repeats no account-wide setting, because a switch on an event's screen reads 
 │      Sub-event status flips automatically → Guest captures freely via the   │
 │      Viewfinder → photos queue locally until the device verifies location   │
 │      on-device or the Guest scans the Venue QR → queue flushes: EXIF        │
-│      stripped, HEIC converted, no resize → uploads sequentially, cancelable │
+│      stripped, HEIC converted, no resize → uploads two at a time, cancelable│
 │      in My Media → pre-flight (SHA-256 dedup + server-side verification)    │
 │      → direct to R2 via presigned URL → pgmq job → FastAPI worker (detect,  │
 │      embed, write public + per-subject variants) → processed_at is set and  │
@@ -598,7 +598,7 @@ This system is a **gate on uploading**, applied to the *person*, not the *photo*
 
 #### 4.8.3 Stage 3 — upload
 - Direct to R2 via the presigned URLs, one for the photo and one for its thumbnail. Express never proxies media bytes.
-- Sequential, not parallel, per photo in a session, so most of a session stays cancelable from My Media.
+- Two photos of a session at a time, oldest first, so all but two stay cancelable from My Media (D-208).
 - On completion the client notifies Express. Express checks that both files arrived in R2, then marks the row uploaded and enqueues the processing job via `pgmq` in one transaction. A repeated completion call enqueues nothing (D-82, D-95). A missing file sends the photo back to upload again.
 - **Background behavior.** S-14 uses one local Expo module to keep the existing account-owned runner active (D-158). iOS requests finite execution time with `beginBackgroundTask`; the system decides the duration and can refuse it. Android starts a `dataSync` foreground service while the app is visible and registers a Headless JS task against the same runner. Its ongoing notification follows Android's permission, channel and dismissal controls. The phone asks for Android notification permission once when Public upload work first starts in the foreground; denial does not block uploads. The notification carries no photo, event name, file path, credentials or verification evidence.
 - **When execution stops.** Native expiry, refusal or service shutdown pauses background attempts and preserves SQLite checkpoints, prepared bytes and retry counters (D-158). Background entry keeps existing backoff. Android protection remains active across retry timers while work is eligible, and stops when empty, offline, waiting for Wi-Fi, blocked on the session or left only with waiting, stopped, finished or Local Only photos. After protection ends, background reconnect or cache updates wait for foreground before another attempt. Native cleanup does not wait for JavaScript, and a callback from an older task or account cannot change the current task. Neither platform guarantees completion hours later or after a force-kill. The next foreground or launch resumes the same account's photos through pre-flight after an interrupted PUT, or through completion alone after both PUTs.
@@ -944,7 +944,6 @@ Reverting Do Not Publish in an event. Face-recognition opt-out. i18n. User bio. 
 - **A web uploader for photographers**, which is what the realistic 800-frames-on-a-CF-card workflow actually needs. Lowest priority.
 - **The Moderator role** as distinct from Admin.
 - **In-app Notification Center**, drag-and-drop sub-event reordering, photo filters, the Shared Private Album with end-to-end encryption, re-authentication before Admin destructive actions, viewing own event history, adding or cancelling an unplanned sub-event, RSVP and its reminder system, near-duplicate comparison UI, exposure and closed-eye detection.
-- **Parallel uploads**, currently sequential by design (§4.8).
 
 ---
 

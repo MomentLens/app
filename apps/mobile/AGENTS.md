@@ -62,7 +62,7 @@ One pipeline for every role. There is no role branch; do not reintroduce one.
 
 All Stage 1 image work goes through `expo-image-manipulator`, never hand-rolled JS.
 
-Uploads are sequential per session on purpose, so most of a session stays cancelable.
+Two photos upload at a time (`UPLOAD_LANES` in `features/upload-queue/queue.ts`), so all but two of a session stay cancelable (D-208).
 
 ---
 
