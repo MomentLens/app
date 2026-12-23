@@ -167,7 +167,7 @@ function createStore() {
   return new QueueStore(db, files, () => `item-${++nextId}`);
 }
 
-function createRunner(overrides: Partial<RunnerDeps> = {}) {
+function createRunner(overrides: Partial<RunnerDeps> = {}, lanes = 1) {
   const own = store;
   const deps: RunnerDeps = {
     store: async () => own,
@@ -209,7 +209,7 @@ function createRunner(overrides: Partial<RunnerDeps> = {}) {
     warn: () => undefined,
     ...overrides,
   };
-  return new UploadRunner(deps);
+  return new UploadRunner(deps, lanes);
 }
 
 // Moves the clock to the earliest live timer and fires it.
@@ -1684,5 +1684,150 @@ describe('both files of one photo go together', () => {
     await createRunner().run();
     expect(await only()).toMatchObject({ state: 'stopped', stoppedReason: 'invalid_request' });
     expect(server.count('complete')).toBe(0);
+  });
+});
+
+describe('two photos at a time', () => {
+  // Holds every photo's PUT until the test lets it go, by queue id.
+  function heldPuts() {
+    const held = new Map<string, ReturnType<typeof deferred<PutResult>>>();
+    const started: string[] = [];
+    let most = 0;
+    const put: RunnerDeps['put'] = async (path, _url, _type, signal) => {
+      const id = path.split('/')[1]!;
+      if (path.endsWith('.webp')) return 'ok';
+      const answer = deferred<PutResult>();
+      held.set(id, answer);
+      started.push(id);
+      most = Math.max(most, held.size);
+      signal.addEventListener('abort', () => answer.resolve('failed'));
+      return answer.promise.finally(() => held.delete(id));
+    };
+    return { put, held, started, most: () => most };
+  }
+  const states = async () =>
+    (await store.listForEvent('A', EVENT)).map((row) => [row.id, row.state]).sort();
+
+  it('never holds more than two, and sends each photo once', async () => {
+    const wire = heldPuts();
+    const runner = createRunner({ put: wire.put }, 2);
+    for (let i = 0; i < 5; i += 1) await store.enqueue('A', EVENT, SUB, photo);
+    const done = runner.run();
+    for (let sent = 0; sent < 5; sent += 1) {
+      await until(() => wire.started.length >= Math.min(5, sent + 2));
+      wire.held.get(wire.started[sent]!)!.resolve('ok');
+    }
+    await done;
+    expect(wire.most()).toBe(2);
+    expect(wire.started).toEqual(['item-1', 'item-2', 'item-3', 'item-4', 'item-5']);
+    expect(server.count('preflight')).toBe(5);
+    expect(server.count('complete')).toBe(5);
+    expect((await states()).every(([, state]) => state === 'uploaded')).toBe(true);
+  });
+
+  it('starts a photo taken while the first is still uploading', async () => {
+    const wire = heldPuts();
+    const runner = createRunner({ put: wire.put }, 2);
+    await store.enqueue('A', EVENT, SUB, photo);
+    const done = runner.run();
+    await until(() => wire.started.length === 1);
+    await store.enqueue('A', EVENT, SUB, photo);
+    void runner.run();
+    await until(() => wire.started.length === 2);
+    for (const answer of wire.held.values()) answer.resolve('ok');
+    await done;
+    expect(await states()).toEqual([
+      ['item-1', 'uploaded'],
+      ['item-2', 'uploaded'],
+    ]);
+  });
+
+  it('never sends two copies of one photo together, and drops the second as a duplicate', async () => {
+    const wire = heldPuts();
+    const runner = createRunner(
+      {
+        put: wire.put,
+        prepare: async (item) => {
+          const photoPath = `${item.userId}/${item.id}/upload.jpg`;
+          const bytes = new TextEncoder().encode('jpeg:same photo');
+          disk.set(photoPath, bytes);
+          return { photoPath, contentHash: sha256(bytes) };
+        },
+      },
+      2,
+    );
+    await store.enqueue('A', EVENT, SUB, photo);
+    await store.enqueue('A', EVENT, SUB, photo);
+    const done = runner.run();
+    await until(() => wire.started.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(server.count('preflight')).toBe(1);
+    const [first] = wire.started;
+    wire.held.get(first!)!.resolve('ok');
+    await done;
+    expect(await states()).toEqual([[first, 'uploaded']]);
+    expect(server.rows.size).toBe(1);
+  });
+
+  it('pauses both after one gets no answer, once the other has finished', async () => {
+    const wire = heldPuts();
+    const runner = createRunner({ put: wire.put }, 2);
+    for (let i = 0; i < 3; i += 1) await store.enqueue('A', EVENT, SUB, photo);
+    const done = runner.run();
+    await until(() => wire.started.length === 2);
+    wire.held.get('item-1')!.resolve('failed');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    wire.held.get('item-2')!.resolve('ok');
+    await done;
+    expect(await states()).toEqual([
+      ['item-1', 'queued'],
+      ['item-2', 'uploaded'],
+      ['item-3', 'queued'],
+    ]);
+    expect(wire.started).toEqual(['item-1', 'item-2']);
+  });
+
+  it('cancels both when the account changes, and sends nothing for either afterwards', async () => {
+    const wire = heldPuts();
+    const runner = createRunner({ put: wire.put }, 2);
+    await store.enqueue('A', EVENT, SUB, photo);
+    await store.enqueue('A', EVENT, SUB, photo);
+    const done = runner.run();
+    await until(() => wire.started.length === 2);
+    user = 'B';
+    void runner.accountChanged();
+    await done;
+    expect(server.count('complete')).toBe(0);
+    user = 'A';
+    const again = runner.run();
+    await until(() => wire.started.length === 4);
+    for (const answer of wire.held.values()) answer.resolve('ok');
+    await again;
+    expect((await states()).every(([, state]) => state === 'uploaded')).toBe(true);
+    expect(server.rows.size).toBe(2);
+  });
+
+  it('waits for the photo in flight before a queue failure ends the pass', async () => {
+    const wire = heldPuts();
+    const own = store;
+    let broken = false;
+    const flaky = new Proxy(own, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key === 'nextUpload' && broken) return () => Promise.reject(new Error('disk full'));
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    });
+    const runner = createRunner({ put: wire.put, store: async () => flaky }, 2);
+    await store.enqueue('A', EVENT, SUB, photo);
+    let ended = false;
+    const done = runner.run().then(() => (ended = true));
+    await until(() => wire.started.length === 1);
+    broken = true;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(ended).toBe(false);
+    wire.held.get('item-1')!.resolve('ok');
+    await done;
+    expect(await states()).toEqual([['item-1', 'uploaded']]);
   });
 });

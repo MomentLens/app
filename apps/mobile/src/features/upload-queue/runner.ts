@@ -95,6 +95,13 @@ type Pass = 'idle' | 'paused' | 'offline' | 'cellular' | 'session' | 'error';
 const PHOTO_TYPE = 'image/jpeg';
 const THUMBNAIL_TYPE = 'image/webp';
 
+// A promise and what resolves it. Hermes may not have Promise.withResolvers.
+function signalled() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
 export class UploadRunner {
   private running: Promise<void> | null = null;
   private again = false;
@@ -112,13 +119,21 @@ export class UploadRunner {
   private controller: AbortController | null = null;
   private cancelTimer: (() => void) | null = null;
 
-  constructor(private deps: RunnerDeps) {}
+  // Wakes a lane that found nothing to do while the other still had a photo.
+  private wake: () => void = () => undefined;
+
+  // `lanes` is how many photos upload at the same time.
+  constructor(
+    private deps: RunnerDeps,
+    private lanes = 1,
+  ) {}
 
   // Starts a pass, or asks the running one for another. Resolves once the runner is idle.
   run(): Promise<void> {
     if (this.stopped || this.suspended) return Promise.resolve();
     if (this.running) {
       this.again = true;
+      this.wake();
       return this.running;
     }
     this.running = this.loop().finally(() => {
@@ -274,35 +289,124 @@ export class UploadRunner {
     // Foreground, reconnect or a release makes every photo due now. Its count keeps the next
     // failure's backoff where it was (D-146).
     if (fresh) await store.clearBackoff(userId);
-    for (;;) {
-      if (!this.live(userId, signal)) return 'idle';
-      const gate = await this.deps.gate();
-      if (gate !== 'open') return gate;
-      const item = await store.nextUpload(userId, this.deps.now(), [...this.failed]);
-      if (!item) return 'idle';
-      if (!this.live(userId, signal)) return 'idle';
-      this.deps.activity?.(userId, 'uploading');
-      let attempt: Attempt;
-      try {
-        attempt = await this.attempt(store, item, signal);
-      } catch (error) {
-        if (!this.live(userId, signal)) return 'idle';
-        // A failed queue write. The photo stays as the last write left it, and waits for the
-        // next round.
-        this.deps.warn?.('An upload attempt failed', error);
-        this.failed.add(item.id);
-        continue;
+    // The photos in flight, one a lane.
+    const taken = new Map<string, QueueItem>();
+    // A copy of a photo in flight, left alone until something settles.
+    const held = new Set<string>();
+    // Why the pass is over. Each lane finishes the photo it holds and then stops.
+    let ended: Pass | null = null;
+    let settled = signalled();
+    const wake = () => {
+      held.clear();
+      const waiting = settled;
+      settled = signalled();
+      waiting.resolve();
+    };
+    this.wake = wake;
+
+    // One lane chooses at a time, so two never take the same photo.
+    let choosing: Promise<unknown> = Promise.resolve();
+    const take = (): Promise<QueueItem | null> => {
+      const chosen = choosing.then(async () => {
+        const skip = [...new Set([...this.failed, ...taken.keys(), ...held])];
+        const item = await store.nextUpload(userId, this.deps.now(), skip);
+        if (item) taken.set(item.id, item);
+        return item;
+      });
+      choosing = chosen.catch(() => undefined);
+      return chosen;
+    };
+    // The same photo queued twice. waitsForTwin sees a copy once it holds a server row; this sees
+    // one a lane has hashed and not yet sent. Without it both pre-flights resume one row, and My
+    // Media shows two photos for one upload.
+    const copyInFlight = (row: QueueItem) => {
+      taken.set(row.id, row);
+      const copy = [...taken.values()].some(
+        (other) =>
+          other.id !== row.id &&
+          other.eventId === row.eventId &&
+          other.contentHash !== null &&
+          other.contentHash === row.contentHash,
+      );
+      if (copy) held.add(row.id);
+      return copy;
+    };
+
+    const lane = async () => {
+      while (ended === null) {
+        if (!this.live(userId, signal)) {
+          ended = 'idle';
+          break;
+        }
+        const gate = await this.deps.gate();
+        if (gate !== 'open') {
+          ended ??= gate;
+          break;
+        }
+        const next = settled.promise;
+        const item = await take();
+        if (!item) {
+          if (taken.size > 0) {
+            // The other lane is busy. A new photo, or that one settling, gives this lane work.
+            await next;
+            continue;
+          }
+          ended ??= 'idle';
+          break;
+        }
+        try {
+          if (!this.live(userId, signal)) {
+            ended = 'idle';
+            break;
+          }
+          this.deps.activity?.(userId, 'uploading');
+          const attempt = await this.attempt(store, item, signal, copyInFlight);
+          if (attempt === 'outage') {
+            this.pausedUntil = this.deps.now() + RUNNER_PAUSE_MS;
+            ended = 'paused';
+          } else if (attempt === 'session') {
+            ended = 'session';
+          } else if (attempt === 'cancelled') {
+            ended ??= 'idle';
+          }
+        } catch (error) {
+          if (!this.live(userId, signal)) {
+            ended = 'idle';
+            break;
+          }
+          // A failed queue write. The photo stays as the last write left it, and waits for the
+          // next round.
+          this.deps.warn?.('An upload attempt failed', error);
+          this.failed.add(item.id);
+        } finally {
+          taken.delete(item.id);
+          wake();
+        }
       }
-      if (attempt === 'outage') {
-        this.pausedUntil = this.deps.now() + RUNNER_PAUSE_MS;
-        return 'paused';
-      }
-      if (attempt === 'session') return 'session';
-      if (attempt === 'cancelled') return 'idle';
-    }
+    };
+    // Every lane has stopped before the pass answers or throws, so nothing is in flight between
+    // passes, which recover() counts on.
+    const results = await Promise.allSettled(
+      Array.from({ length: this.lanes }, () =>
+        lane().catch((error: unknown) => {
+          ended ??= 'error';
+          wake();
+          throw error;
+        }),
+      ),
+    );
+    this.wake = () => undefined;
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    return ended ?? 'idle';
   }
 
-  private async attempt(store: QueueStore, item: QueueItem, signal: AbortSignal): Promise<Attempt> {
+  private async attempt(
+    store: QueueStore,
+    item: QueueItem,
+    signal: AbortSignal,
+    copyInFlight: (row: QueueItem) => boolean,
+  ): Promise<Attempt> {
     let row = item;
     if (row.step === 'prepare') {
       const prepared = await this.prepare(store, row);
@@ -314,6 +418,7 @@ export class UploadRunner {
       // answers duplicate.
       if (await store.waitsForTwin(row.userId, row.id)) return 'next';
     }
+    if (row.step === 'preflight' && copyInFlight(row)) return 'next';
     if (row.step !== 'complete') {
       const sent = await this.send(store, row, signal);
       if (typeof sent === 'string') return sent;
