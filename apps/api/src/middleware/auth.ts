@@ -1,3 +1,5 @@
+import { hash } from 'node:crypto';
+
 import { isAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import type { Request, RequestHandler } from 'express';
 import { z } from 'zod';
@@ -19,7 +21,12 @@ export type VerifyToken = (token: string) => Promise<AuthUser | null>;
 const UserClaims = z.object({
   sub: z.uuid(),
   role: z.literal('authenticated'),
+  // Seconds since 1970. getClaims refuses a token without it.
+  exp: z.number(),
 });
+
+// The most tokens remembered at once. The oldest goes first, and its next request checks it again.
+const MAX_REMEMBERED = 30_000;
 
 // True for an Auth answer that says the token is bad: a JWT that fails the local check, or a 4xx
 // from Auth for one it checked itself. False for a network failure, a 5xx or a 429, which say
@@ -40,8 +47,26 @@ function rejectsToken(error: unknown): boolean {
 //
 // Neither getClaims nor this check can see a sign-out: an access token stays valid until it
 // expires, up to an hour (D-109, Cost).
-export function createTokenVerifier(supabase: Supabase): VerifyToken {
+//
+// A token that passed is remembered until its own expiry, under its SHA-256 so no token is kept.
+// Its signature cannot change, and checking it again took over a third of the CPU of a small
+// request. A refused token is never remembered. A key taken out of the JWKS stops new tokens at
+// once and remembered ones when they expire, within the hour a sign-out already takes.
+export function createTokenVerifier(
+  supabase: Supabase,
+  { now = Date.now, max = MAX_REMEMBERED }: { now?: () => number; max?: number } = {},
+): VerifyToken {
+  const remembered = new Map<string, { id: string; exp: number }>();
+
   return async (token) => {
+    const digest = hash('sha256', token, 'base64');
+    const known = remembered.get(digest);
+    if (known !== undefined) {
+      if (known.exp * 1000 > now()) return { id: known.id };
+      // Expired. getClaims says so below, as it would have without this.
+      remembered.delete(digest);
+    }
+
     let result: Awaited<ReturnType<Supabase['auth']['getClaims']>>;
     try {
       result = await supabase.auth.getClaims(token);
@@ -61,7 +86,13 @@ export function createTokenVerifier(supabase: Supabase): VerifyToken {
       });
     }
     const claims = UserClaims.safeParse(result.data?.claims);
-    return claims.success ? { id: claims.data.sub } : null;
+    if (!claims.success) return null;
+    if (remembered.size >= max) {
+      const [oldest] = remembered.keys();
+      if (oldest !== undefined) remembered.delete(oldest);
+    }
+    remembered.set(digest, { id: claims.data.sub, exp: claims.data.exp });
+    return { id: claims.data.sub };
   };
 }
 

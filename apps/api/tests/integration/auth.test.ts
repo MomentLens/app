@@ -32,7 +32,10 @@ const echoProfile: FindProfile = (userId) =>
     notifyAlbum: true,
   });
 
-function startAppAgainst(auth: FakeAuth): Promise<RunningApp> {
+function startAppAgainst(
+  auth: FakeAuth,
+  remember?: Parameters<typeof createTokenVerifier>[1],
+): Promise<RunningApp> {
   // auth-js caches the JWKS in a module-level map keyed by the client's storage key, which every
   // client for 127.0.0.1 shares. A storage key of its own gives each app an empty cache.
   const client = createClient(auth.url, 'sb_secret_test', {
@@ -43,7 +46,7 @@ function startAppAgainst(auth: FakeAuth): Promise<RunningApp> {
       storageKey: `sb-test-${randomUUID()}`,
     },
   });
-  const verifyToken = createTokenVerifier(client);
+  const verifyToken = createTokenVerifier(client, remember);
   return startApp(testDeps({ verifyToken, findProfile: echoProfile }));
 }
 
@@ -206,5 +209,51 @@ describe('requireAuth', () => {
     } finally {
       await coldApp.close();
     }
+  });
+
+  describe('remembers a token it has checked', () => {
+    it('and still refuses it once it expires', async () => {
+      // Only the memory's clock moves, so a 401 at the end could come only from its expiry check
+      // and the check that follows, which finds the token's own expiry has passed.
+      let now = Date.now();
+      const exp = Math.floor(now / 1000) + 2;
+      const app = await startAppAgainst(auth, { now: () => now });
+      try {
+        const bearer = `Bearer ${await signToken(projectKey, userClaims(randomUUID(), { exp }))}`;
+        expect((await getMe(app, bearer)).status).toBe(200);
+        expect((await getMe(app, bearer)).status).toBe(200);
+        await new Promise((done) => setTimeout(done, exp * 1000 - Date.now() + 50));
+        now = Date.now();
+        await expectNoSession(await getMe(app, bearer));
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('and never answers another token with that user, one with the same signature included', async () => {
+      const [mine, other] = [randomUUID(), randomUUID()];
+      const token = await signToken(projectKey, userClaims(mine));
+      expect((await getMe(app, `Bearer ${token}`)).status).toBe(200);
+      const [header, , signature] = token.split('.');
+      const forged = Buffer.from(JSON.stringify(userClaims(other))).toString('base64url');
+      await expectNoSession(await getMe(app, `Bearer ${header}.${forged}.${signature}`));
+      await expectNoSession(await getMe(app, `Bearer ${token}x`));
+      const second = await getMe(app, `Bearer ${await signToken(projectKey, userClaims(other))}`);
+      expect(second.status).toBe(200);
+      expect(JSON.stringify(await second.json())).toContain(other);
+    });
+
+    it('up to a limit, letting the oldest go', async () => {
+      const app = await startAppAgainst(auth, { max: 2 });
+      try {
+        for (let i = 0; i < 6; i += 1) {
+          const token = await signToken(projectKey, userClaims(randomUUID()));
+          expect((await getMe(app, `Bearer ${token}`)).status).toBe(200);
+          expect((await getMe(app, `Bearer ${token}`)).status).toBe(200);
+        }
+      } finally {
+        await app.close();
+      }
+    });
   });
 });
