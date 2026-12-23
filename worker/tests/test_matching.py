@@ -176,3 +176,16 @@ def test_unlike_faces_get_new_clusters_and_like_ones_in_a_batch_share_one():
     assert first == second
     assert third != first
     assert existing[0].cluster_id not in (first, third)
+
+
+def test_a_face_from_the_reference_photo_itself_never_scores_over_one():
+    """A guest can upload their reference selfie to the album too. The two embeddings are then
+    equal, and their product rounds to just above 1 for some of them."""
+    rng = np.random.default_rng(0)
+    vectors = [v.astype(np.float32) for v in rng.normal(size=(200, 512))]
+    unit_vectors = [v / np.linalg.norm(v) for v in vectors]
+    assert any(float(v @ v) > 1 for v in unit_vectors), "the rounding this test is about"
+
+    for v in unit_vectors:
+        (found,) = matching.match([v], [Reference(uuid4(), v)], threshold=0.3)
+        assert found is not None and 0.999 < found.similarity <= 1
