@@ -346,8 +346,9 @@ export class UploadRunner {
         const next = settled.promise;
         const item = await take();
         if (!item) {
-          if (taken.size > 0) {
-            // The other lane is busy. A new photo, or that one settling, gives this lane work.
+          if (taken.size > 0 || settled.promise !== next) {
+            // The other lane is busy, or settled while this one looked. A new photo, or that one
+            // settling, gives this lane work.
             await next;
             continue;
           }
@@ -380,7 +381,9 @@ export class UploadRunner {
           this.failed.add(item.id);
         } finally {
           taken.delete(item.id);
-          wake();
+          // A held copy changed nothing for the other lane. Waking here would let go of the copy
+          // itself, and this lane would pick it again at once, for as long as the first one waits.
+          if (!held.has(item.id)) wake();
         }
       }
     };

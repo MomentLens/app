@@ -1769,6 +1769,55 @@ describe('two photos at a time', () => {
     expect(server.rows.size).toBe(1);
   });
 
+  it('leaves a copy alone while the first waits for pre-flight, and sends the next photo', async () => {
+    const wire = heldPuts();
+    const answer = deferred<void>();
+    server.preflightScript.push(async () => {
+      await answer.promise;
+      return server.realPreflight('A', server.calls[0]!.body as PreflightUploadRequest);
+    });
+    let looks = 0;
+    const own = store;
+    const counted = new Proxy(own, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key === 'nextUpload') looks += 1;
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    });
+    const runner = createRunner(
+      {
+        store: async () => counted,
+        put: wire.put,
+        prepare: async (item) => {
+          const photoPath = `${item.userId}/${item.id}/upload.jpg`;
+          const name = item.id === 'item-3' ? 'another photo' : 'same photo';
+          const bytes = new TextEncoder().encode(`jpeg:${name}`);
+          disk.set(photoPath, bytes);
+          return { photoPath, contentHash: sha256(bytes) };
+        },
+      },
+      2,
+    );
+    for (let i = 0; i < 3; i += 1) await store.enqueue('A', EVENT, SUB, photo);
+    const done = runner.run();
+    await until(() => wire.started.length === 1);
+    expect(wire.started).toEqual(['item-3']);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // One look for each of the three photos. A copy that is picked again and again asks hundreds.
+    expect(looks).toBeLessThanOrEqual(4);
+    wire.held.get('item-3')!.resolve('ok');
+    answer.resolve();
+    await until(() => wire.started.length === 2);
+    wire.held.get('item-1')!.resolve('ok');
+    await done;
+    expect(await states()).toEqual([
+      ['item-1', 'uploaded'],
+      ['item-3', 'uploaded'],
+    ]);
+    expect(server.rows.size).toBe(2);
+  });
+
   it('pauses both after one gets no answer, once the other has finished', async () => {
     const wire = heldPuts();
     const runner = createRunner({ put: wire.put }, 2);
