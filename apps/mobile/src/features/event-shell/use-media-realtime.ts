@@ -19,6 +19,8 @@ interface MediaRowPayload {
   uploader_user_id: string;
   processed_at: string | null;
   deleted_at: string | null;
+  // 0 until the worker first publishes the photo.
+  variant_version: number;
 }
 
 // A burst of photos arrives as a burst of changes. The album's loaded pages refetch once the
@@ -50,6 +52,7 @@ export function useMediaRealtime(eventId: string) {
 
     let refetchTimer: ReturnType<typeof setTimeout> | undefined;
     let firstPendingAt: number | null = null;
+    let refetchedAt = -Infinity;
     let active = true;
     let statusFlight: AbortController | undefined;
 
@@ -78,6 +81,7 @@ export function useMediaRealtime(eventId: string) {
       if (refetchTimer !== undefined) clearTimeout(refetchTimer);
       refetchTimer = undefined;
       firstPendingAt = null;
+      refetchedAt = Date.now();
       void queryClient.invalidateQueries({ queryKey: ['album', eventId] });
       void queryClient.invalidateQueries({ queryKey: ['uploaders', eventId] });
       void queryClient.invalidateQueries({ queryKey: albumStatusQueryKey(eventId), exact: true });
@@ -88,6 +92,11 @@ export function useMediaRealtime(eventId: string) {
 
     function scheduleRefetch() {
       const now = Date.now();
+      // Nothing changed for a while, so there is nothing to gather: a lone photo shows at once.
+      if (refetchTimer === undefined && now - refetchedAt >= MAX_WAIT_MS) {
+        refetchAlbum();
+        return;
+      }
       firstPendingAt ??= now;
       if (refetchTimer !== undefined) clearTimeout(refetchTimer);
       const wait = Math.max(0, Math.min(QUIET_MS, firstPendingAt + MAX_WAIT_MS - now));
@@ -95,10 +104,13 @@ export function useMediaRealtime(eventId: string) {
     }
 
     async function handleMediaPayload(payload: RealtimePostgresChangesPayload<MediaRowPayload>) {
-      scheduleRefetch();
+      const row = payload.eventType === 'DELETE' ? null : payload.new;
+      // A photo still waiting for the worker is in nobody's album, and only its uploader hears of
+      // it. Version 0 tells it apart from a published photo a failed job took down, which is.
+      const waiting = row?.processed_at === null && !row.deleted_at && row.variant_version === 0;
+      if (!waiting) scheduleRefetch();
 
       if (!currentUserId) return;
-      const row = payload.eventType === 'DELETE' ? null : payload.new;
       const mediaId =
         payload.eventType === 'DELETE' ? (payload.old as Partial<MediaRowPayload>).id : row?.id;
       if (!mediaId) return;
