@@ -166,11 +166,14 @@ def delete_replaced(
     keep.update(k for s in files.subjects for k in (s.variant_key, s.variant_thumb_key))
     replaced = [row.public_key, row.public_thumb_key]
     replaced += [k for s in old_subjects for k in (s.variant_key, s.variant_thumb_key)]
-    for old in replaced:
-        if old is None or old in keep:
-            continue
+    gone = [old for old in replaced if old is not None and old not in keep]
+    if not gone:
+        return
+    with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-delete") as pool:
+        deletes = [(old, pool.submit(writer.delete, old)) for old in gone]
+    for old, delete in deletes:
         try:
-            writer.delete(old)
+            delete.result()
         except Exception:
             # The rows already point at the new files. The old one stays until media_delete.
             log.warning("%s could not delete the replaced %s", where, old, exc_info=True)

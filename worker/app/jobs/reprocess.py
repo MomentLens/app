@@ -160,6 +160,8 @@ def run(ctx: JobContext, message: Message) -> None:
     rebuilt = matched = skipped = missing = 0
     for n, change in enumerate(work):
         last = n == len(work) - 1
+        # Only a rebuilt photo reads its upload. The next two are fetched while it is blurred.
+        ctx.storage.read_ahead([c.photo.row.upload_key for c in work[n:] if c.plan is not None])
         outcome = _photo(ctx, change, last=last)
         if outcome == "rebuilt":
             rebuilt += 1
