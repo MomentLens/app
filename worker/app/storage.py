@@ -92,7 +92,7 @@ class Storage:
         self._bucket = bucket
         # Uploads being fetched ahead of their job, by key.
         self._ahead: dict[str, Future[bytes]] = {}
-        self._ahead_pool = ThreadPoolExecutor(READ_AHEAD, thread_name_prefix="r2-ahead")
+        self._ahead_pool = ThreadPoolExecutor(READ_AHEAD + 1, thread_name_prefix="r2-ahead")
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Storage:
@@ -120,9 +120,9 @@ class Storage:
         return cls(client, settings.r2_bucket)
 
     def read_ahead(self, keys: Sequence[str]) -> None:
-        """Starts fetching the next photos' uploads while this photo is worked on, and forgets any
-        fetched earlier that is no longer wanted, so at most READ_AHEAD photos wait in memory."""
-        wanted = list(keys)[:READ_AHEAD]
+        """Starts fetching this photo's upload and the next ones', and forgets any fetched earlier
+        that is no longer wanted, so at most READ_AHEAD photos wait in memory beside this one."""
+        wanted = list(keys)[: READ_AHEAD + 1]
         for key in [k for k in self._ahead if k not in wanted]:
             self._ahead.pop(key).cancel()
         for key in wanted:
