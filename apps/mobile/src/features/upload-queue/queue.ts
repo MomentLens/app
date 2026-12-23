@@ -160,30 +160,37 @@ const albumAnswers = new Map<string, { open: boolean; at: number }>();
 const albumKey = (userId: string, eventId: string) => `${userId}\0${eventId.toLowerCase()}`;
 
 // The app's one runner (D-146).
-const runner = new UploadRunner({
-  store: getQueue,
-  userId: () => useAuthStore.getState().userId,
-  prepare: (item) => {
-    if (item.photoPath === null) throw new Error('The queued photo has no file.');
-    return prepareUpload(item.photoPath, queueFiles);
+// Two photos at a time. The second starts while the first waits on the network, so a burst of five
+// reaches the album in about half the time, and all but two stay cancelable.
+const UPLOAD_LANES = 2;
+
+const runner = new UploadRunner(
+  {
+    store: getQueue,
+    userId: () => useAuthStore.getState().userId,
+    prepare: (item) => {
+      if (item.photoPath === null) throw new Error('The queued photo has no file.');
+      return prepareUpload(item.photoPath, queueFiles);
+    },
+    discard: (path) => queueFiles.delete(path),
+    preflight: preflightUpload,
+    complete: completeUpload,
+    put,
+    gate,
+    verification,
+    lostAccess: recheckEvent,
+    albumAnswer: (userId, eventId) => albumAnswers.get(albumKey(userId, eventId)),
+    now: Date.now,
+    schedule: (wake, delayMs) => {
+      const timer = setTimeout(wake, delayMs);
+      return () => clearTimeout(timer);
+    },
+    // Read lazily: the coordinator below wraps this runner.
+    activity: (userId, activity) => coordinator.activity(userId, activity),
+    warn: (message, error) => console.warn(message, error),
   },
-  discard: (path) => queueFiles.delete(path),
-  preflight: preflightUpload,
-  complete: completeUpload,
-  put,
-  gate,
-  verification,
-  lostAccess: recheckEvent,
-  albumAnswer: (userId, eventId) => albumAnswers.get(albumKey(userId, eventId)),
-  now: Date.now,
-  schedule: (wake, delayMs) => {
-    const timer = setTimeout(wake, delayMs);
-    return () => clearTimeout(timer);
-  },
-  // Read lazily: the coordinator below wraps this runner.
-  activity: (userId, activity) => coordinator.activity(userId, activity),
-  warn: (message, error) => console.warn(message, error),
-});
+  UPLOAD_LANES,
+);
 
 // Keeps the runner going in the background while the system allows it, and suspends it once
 // protection ends (D-158). It starts suspended when the app loads in the background.
