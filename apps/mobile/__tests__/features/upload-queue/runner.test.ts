@@ -1774,7 +1774,9 @@ describe('two photos at a time', () => {
     const answer = deferred<void>();
     server.preflightScript.push(async () => {
       await answer.promise;
-      return server.realPreflight('A', server.calls[0]!.body as PreflightUploadRequest);
+      const [sent] = server.calls;
+      if (sent?.call !== 'preflight') throw new Error('Pre-flight was not the first call');
+      return server.realPreflight('A', sent.body);
     });
     let looks = 0;
     const own = store;
