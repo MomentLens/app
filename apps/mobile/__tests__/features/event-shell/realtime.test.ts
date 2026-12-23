@@ -84,6 +84,63 @@ it('refreshes the Manage upload count after a media change', async () => {
   expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['album-status', 'event'], exact: true });
 });
 
+const albumRefetches = () =>
+  mockInvalidate.mock.calls.filter(
+    ([arg]) => JSON.stringify(arg) === JSON.stringify({ queryKey: ['album', 'event'] }),
+  ).length;
+const published = (id: string) =>
+  mockListeners.get('media')?.({
+    eventType: 'UPDATE',
+    new: {
+      id,
+      uploader_user_id: 'B',
+      processed_at: 'now',
+      deleted_at: null,
+      variant_version: 1,
+    },
+  });
+
+it('asks for a lone photo at once, and gathers the ones that follow', async () => {
+  published('one');
+  expect(albumRefetches()).toBe(1);
+  // A burst: one more refetch once it pauses, not one a photo.
+  for (const id of ['two', 'three', 'four']) {
+    await renderer.act(async () => void jest.advanceTimersByTime(300));
+    published(id);
+  }
+  expect(albumRefetches()).toBe(1);
+  await renderer.act(async () => void jest.advanceTimersByTime(1000));
+  expect(albumRefetches()).toBe(2);
+});
+
+it('refetches at least every four seconds while photos keep coming', async () => {
+  published('first');
+  for (let i = 0; i < 16; i += 1) {
+    await renderer.act(async () => void jest.advanceTimersByTime(500));
+    published(`more-${i}`);
+  }
+  expect(albumRefetches()).toBeGreaterThanOrEqual(2);
+  expect(albumRefetches()).toBeLessThanOrEqual(3);
+});
+
+it('leaves the album alone for a photo the worker has not published, and not for one taken down', () => {
+  const change = (variant_version: number) =>
+    mockListeners.get('media')?.({
+      eventType: 'UPDATE',
+      new: {
+        id: 'media',
+        uploader_user_id: 'A',
+        processed_at: null,
+        deleted_at: null,
+        variant_version,
+      },
+    });
+  change(0);
+  expect(albumRefetches()).toBe(0);
+  change(2);
+  expect(albumRefetches()).toBe(1);
+});
+
 it('refreshes the Admin’s Review Queue after a media change, so a new version is signed again', async () => {
   mockListeners.get('media')?.({
     eventType: 'UPDATE',
