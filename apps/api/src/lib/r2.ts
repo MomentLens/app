@@ -1,11 +1,6 @@
-import {
-  DeleteObjectCommand,
-  GetObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { DeleteObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
+
+import { createPresigner } from './presign';
 
 // A presigned GET URL lives one hour, and a presigned PUT URL 15 minutes (arch §3, D-105).
 const GET_URL_SECONDS = 3600;
@@ -63,11 +58,12 @@ export function createR2(settings: R2Settings): R2 {
       accessKeyId: settings.accessKeyId,
       secretAccessKey: settings.secretAccessKey,
     },
-    // By default the SDK puts a CRC32 of the request body in a presigned PUT URL. The body is
-    // empty when it signs, so R2 would compare that checksum with the real upload and refuse it.
+    // R2 takes a checksum only where the S3 API requires one.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
+
+  const presign = createPresigner(settings);
 
   // The HEAD's answer for one key, or null on a 404.
   const head = async (key: string) => {
@@ -83,17 +79,11 @@ export function createR2(settings: R2Settings): R2 {
 
   return {
     presignGet: (key) =>
-      getSignedUrl(client, new GetObjectCommand({ Bucket: settings.bucket, Key: key }), {
-        expiresIn: GET_URL_SECONDS,
-      }),
+      Promise.resolve(presign({ method: 'GET', key, expiresIn: GET_URL_SECONDS })),
     // Content-Type goes in the signature, so the upload must be sent with exactly this type and
     // R2 stores the object as it. Unsigned, a client could store an HTML page under a .jpg key.
     presignPut: (key, contentType) =>
-      getSignedUrl(
-        client,
-        new PutObjectCommand({ Bucket: settings.bucket, Key: key, ContentType: contentType }),
-        { expiresIn: PUT_URL_SECONDS, signableHeaders: new Set(['content-type']) },
-      ),
+      Promise.resolve(presign({ method: 'PUT', key, expiresIn: PUT_URL_SECONDS, contentType })),
     objectExists: async (key) => (await head(key)) !== null,
     objectSize: async (key) => {
       const found = await head(key);
