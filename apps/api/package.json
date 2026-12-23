@@ -20,7 +20,6 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1177.0",
-    "@aws-sdk/s3-request-presigner": "3.1177.0",
     "@momentlens/shared-types": "workspace:*",
     "@sentry/node": "11.17.0",
     "@supabase/supabase-js": "2.119.2",
@@ -31,6 +30,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@aws-sdk/s3-request-presigner": "3.1177.0",
     "@jest/globals": "30.5.2",
     "@swc/core": "1.16.22",
     "@swc/jest": "0.2.39",
