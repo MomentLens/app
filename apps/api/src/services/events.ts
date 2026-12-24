@@ -445,7 +445,8 @@ export function createEventStore(sql: Sql): EventStore {
         .map((row) => ({
           ...toRecord(row),
           lastViewedAt: row.last_viewed_at,
-          latestActivityAt: row.latest_activity_at,
+          // A visit to a deleted event is refused, so a dot on it could never be cleared.
+          latestActivityAt: row.deleted_at === null ? row.latest_activity_at : null,
         }));
     },
 
