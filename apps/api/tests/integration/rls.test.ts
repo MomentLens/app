@@ -8151,6 +8151,32 @@ if (project === null) {
         });
       });
 
+      it('sends no event push to a phone whose owner was removed or blocked, or is still pending', async () => {
+        const [a, g, blk, rem, pen] = await Promise.all([
+          createNamedUser('Push Admin'),
+          createNamedUser('Push Guest'),
+          createNamedUser('Push Blocked'),
+          createNamedUser('Push Removed'),
+          createNamedUser('Push Pending'),
+        ]);
+        const event = await createdEvent(a.id);
+        await addMember(event.id, g.id, 'guest', 'active');
+        await addMember(event.id, blk.id, 'guest', 'blocked');
+        await addMember(event.id, rem.id, 'guest', 'removed');
+        await addMember(event.id, pen.id, 'guest', 'pending');
+        const tokens = createPushTokenStore(db);
+        for (const user of [a, g, blk, rem, pen]) {
+          await registerPushToken(tokens, user.id, { token: `ExponentPushToken[${randomUUID()}]` });
+        }
+        const push = createPushStore(db);
+        // Every one of them has a phone the API could reach.
+        await expect(push.recipients([a, g, blk, rem, pen].map((u) => u.id))).resolves.toHaveLength(
+          5,
+        );
+        const members = await push.activeMembers(event.id);
+        expect(members.map((r) => r.userId).sort()).toEqual([a.id, g.id].sort());
+      });
+
       it('computes dot timestamps per role, advances last_viewed_at forward only, and serves push lookups (D-186)', async () => {
         const [a, g, p, pen, blk, rem, out] = await Promise.all([
           createNamedUser('Dot Admin'),
