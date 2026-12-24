@@ -1,4 +1,6 @@
+import { onlineManager } from '@tanstack/react-query';
 import { File, Paths } from 'expo-file-system';
+import { AppState } from 'react-native';
 
 import { getCaptures } from '@/features/capture/runtime';
 import { getQueue, toLocalOnly } from '@/features/upload-queue/queue';
@@ -80,7 +82,8 @@ export function resumePendingMoves(): Promise<void> {
 }
 
 let started = false;
-// The launch's resume, run again for each account that signs in. The root layout calls it once.
+// The launch's resume, run again for each account that signs in, when the network comes back and
+// when the app is opened again. The root layout calls it once.
 export function startMoveResume(): void {
   if (started) return;
   started = true;
@@ -90,6 +93,12 @@ export function startMoveResume(): void {
     if (state.userId === owner) return;
     owner = state.userId;
     void resumePendingMoves();
+  });
+  onlineManager.subscribe((online) => {
+    if (online) void resumePendingMoves();
+  });
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') void resumePendingMoves();
   });
 }
 
