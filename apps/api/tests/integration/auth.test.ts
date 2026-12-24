@@ -286,6 +286,34 @@ describe('requireAuth', () => {
     }
   });
 
+  // A 401 says the session is dead. While Auth cannot say whether it publishes the key, nobody knows.
+  it('answers 500, not 401, for a new key while Auth is down, and asks Auth once', async () => {
+    let now = Date.now();
+    const keys = [projectKey];
+    const rotating = await startFakeAuth(keys);
+    const app = await startAppAgainst(rotating, { now: () => now });
+    try {
+      const old = () => signToken(projectKey, userClaims(randomUUID()));
+      expect((await getMe(app, `Bearer ${await old()}`)).status).toBe(200);
+      const next = await createTestKey();
+      keys.push(next);
+      const bearer = `Bearer ${await signToken(next, userClaims(randomUUID()))}`;
+      now += UNKNOWN_KEY_WAIT_MS;
+      rotating.failWith = 503;
+      const before = rotating.jwksRequests;
+      for (let i = 0; i < 3; i += 1) expect((await getMe(app, bearer)).status).toBe(500);
+      expect(rotating.jwksRequests - before).toBe(1);
+      // A key already read still works through the outage.
+      expect((await getMe(app, `Bearer ${await old()}`)).status).toBe(200);
+      rotating.failWith = null;
+      now += UNKNOWN_KEY_WAIT_MS;
+      expect((await getMe(app, bearer)).status).toBe(200);
+    } finally {
+      await app.close();
+      await rotating.close();
+    }
+  });
+
   it('stops accepting a key Auth has withdrawn, once the keys are read again', async () => {
     let now = Date.now();
     const keys = [projectKey, otherProjectKey];

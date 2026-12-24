@@ -40,6 +40,8 @@ export function createKeyFinder(fetchKeys: () => Promise<unknown>, now: () => nu
   let readAt = -Infinity;
   let triedAt = -Infinity;
   let reading: Promise<void> | null = null;
+  // Why the last read failed, or null when it worked.
+  let failure: unknown = null;
 
   // One read at a time, which every token waiting for the keys shares.
   function read(): Promise<void> {
@@ -54,6 +56,10 @@ export function createKeyFinder(fetchKeys: () => Promise<unknown>, now: () => nu
         if (published.length === 0) throw new Error('Auth publishes no usable signing key');
         keys = new Map(published.map((key) => [key.kid, key]));
         readAt = now();
+        failure = null;
+      } catch (error) {
+        failure = error ?? new Error('Could not read the signing keys');
+        throw error;
       } finally {
         reading = null;
       }
@@ -70,6 +76,10 @@ export function createKeyFinder(fetchKeys: () => Promise<unknown>, now: () => nu
       await read();
     }
     const key = keys.get(header.kid);
+    // The last read failed, so the key may be a new one. Null here would end a good session.
+    if (key === undefined && failure !== null) {
+      throw new Error('The signing keys could not be read', { cause: failure });
+    }
     return key?.alg === header.alg ? key : null;
   };
 }
