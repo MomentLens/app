@@ -19,7 +19,7 @@ import { formatDay } from '@/features/events/format';
 import { nextStatusChange, romanNumeral } from '@/features/schedule/schedule';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
 import { keepOpenAdvice } from '@/features/upload-queue/background';
-import { enqueue, remove, useRefusedBackgroundAccount } from '@/features/upload-queue/queue';
+import { enqueue, useRefusedBackgroundAccount } from '@/features/upload-queue/queue';
 import { getCaptures, retryCapture, useCaptureDrafts } from '@/features/capture/runtime';
 import type { CaptureDraft } from '@/features/capture/capture-store';
 import { useQueue } from '@/features/upload-queue/use-queue';
@@ -34,7 +34,7 @@ import { checkInRows } from './check-in-banner';
 import { pickMedia, pickedCapturedAt } from './picker';
 import { PhotoTile } from './photo-tile';
 import { ALBUM_CLOSED_ROW, KEEP_OPEN_ROW, StatusBanner } from './queue-banner';
-import { deleteUploaded, movePublished } from './move-published';
+import { deleteUnsent, deleteUploaded, movePublished } from './move-published';
 import { moveDeps, moveUnsent, resumePendingMoves } from './move-runtime';
 import {
   canMove,
@@ -210,7 +210,7 @@ function MediaContent({ eventId }: { eventId: string }) {
     const deleted =
       item.state === 'capture_draft'
         ? getCaptures().then((store) => store.remove(item.userId, item.id))
-        : remove(item.userId, item.id);
+        : deleteUnsent(moveDeps, item);
     void deleted.catch(() => setProblem('This photo could not be deleted. Try again.'));
   }
   // Through DELETE /media/{mediaId}, with D-130's confirm and no Undo. A lost answer offers a retry,

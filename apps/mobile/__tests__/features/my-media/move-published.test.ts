@@ -3,6 +3,7 @@ import type { MediaImage } from '@momentlens/shared-types';
 import { DatabaseSync } from 'node:sqlite';
 
 import {
+  deleteUnsent,
   deleteUploaded,
   movePublished,
   resumeMoves,
@@ -35,6 +36,7 @@ let calls: string[];
 let sign: jest.Mock<MoveDeps['sign']>;
 let remove: jest.Mock<MoveDeps['remove']>;
 let exclude: jest.Mock<MoveDeps['exclude']>;
+let finished: jest.Mock<MoveDeps['finished']>;
 beforeEach(() => {
   database = new DatabaseSync(':memory:');
   files = new Set();
@@ -70,6 +72,10 @@ beforeEach(() => {
   remove = jest.fn<MoveDeps['remove']>(async (mediaId, owner) => {
     calls.push(`delete ${mediaId} ${owner}`);
   });
+  finished = jest.fn<MoveDeps['finished']>(async (eventId, mediaId, owner) => {
+    calls.push(`status ${eventId} ${mediaId} ${owner}`);
+    return false;
+  });
   exclude = jest.fn<MoveDeps['exclude']>(async () => {
     calls.push('exclude');
   });
@@ -92,6 +98,7 @@ beforeEach(() => {
       files.delete(temp);
     },
     remove,
+    finished,
   };
 });
 const row = () =>
@@ -269,5 +276,82 @@ describe('Delete of an uploaded photo', () => {
     expect(await deleteUploaded(deps, item)).toBe('account');
     expect(remove).not.toHaveBeenCalled();
     expect(row()).toMatchObject({ state: 'published' });
+  });
+});
+
+describe('deleting a photo the queue has not sent', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  async function unsent(mediaId: string | null): Promise<QueueItem> {
+    await store.enqueue('A', EVENT, 'sub', { uri: 'file:///p.jpg', capturedAt: null });
+    await store.update('A', 'item-1', {
+      state: 'queued',
+      step: 'preflight',
+      contentHash: 'hash-1',
+      mediaId,
+    });
+    return (await store.listForEvent('A', EVENT))[0]!;
+  }
+  // The same photo added twice, inserted beside the first, since this store makes one id.
+  function twin(values: { mediaId: string | null; contentHash: string | null }) {
+    const source = row();
+    const copy = { ...source, id: 'item-2', ...values };
+    const names = Object.keys(copy);
+    database
+      .prepare(
+        `INSERT INTO queue_item (${names.join(',')}) VALUES (${names.map(() => '?').join(',')})`,
+      )
+      .run(...(Object.values(copy) as (string | number | null)[]));
+  }
+
+  it('removes the photo, then the unfinished row it left on the server', async () => {
+    expect(await deleteUnsent(deps, await unsent(MEDIA))).toBe(true);
+    await settle();
+    expect(row()).toBeUndefined();
+    expect(files.size).toBe(0);
+    expect(calls).toEqual([`status ${EVENT} ${MEDIA} A`, `delete ${MEDIA} A`]);
+  });
+
+  it('sends nothing for a photo that never reached the server', async () => {
+    expect(await deleteUnsent(deps, await unsent(null))).toBe(true);
+    await settle();
+    expect(calls).toEqual([]);
+  });
+
+  it('never deletes a row the server holds as a finished photo', async () => {
+    finished.mockResolvedValueOnce(true);
+    expect(await deleteUnsent(deps, await unsent(MEDIA))).toBe(true);
+    await settle();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { mediaId: MEDIA, contentHash: null },
+    { mediaId: null, contentHash: 'hash-1' },
+  ])('keeps the row while another copy on the phone needs it: %o', async (copy) => {
+    const item = await unsent(MEDIA);
+    twin(copy);
+    expect(await deleteUnsent(deps, item)).toBe(true);
+    await settle();
+    expect(calls).toEqual([]);
+  });
+
+  it('is done on the phone when the server gives no answer', async () => {
+    finished.mockRejectedValueOnce(noAnswer());
+    expect(await deleteUnsent(deps, await unsent(MEDIA))).toBe(true);
+    await settle();
+    expect(row()).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('leaves a photo the runner is sending, and one of another account', async () => {
+    const item = await unsent(MEDIA);
+    await store.update('A', 'item-1', { state: 'uploading' });
+    expect(await deleteUnsent(deps, item)).toBe(false);
+    await store.update('A', 'item-1', { state: 'queued' });
+    user = 'B';
+    expect(await deleteUnsent(deps, item)).toBe(false);
+    await settle();
+    expect(calls).toEqual([]);
+    expect(row()).toBeDefined();
   });
 });

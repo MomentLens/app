@@ -1011,9 +1011,10 @@ export async function getMediaStatus(
   eventId: string,
   body: MediaStatusRequest,
   signal?: AbortSignal,
+  owner?: string,
 ): Promise<MediaStatusResponse> {
   const path = `/events/${encodeURIComponent(eventId)}/media/status`;
-  const response = await authenticatedRequest(path, { method: 'POST', body, signal });
+  const response = await authenticatedRequest(path, { method: 'POST', body, signal }, owner);
   if (response.status !== 200)
     throw await errorFrom('POST /events/{eventId}/media/status', response);
   return parseBody('POST /events/{eventId}/media/status', response, MediaStatusResponse);

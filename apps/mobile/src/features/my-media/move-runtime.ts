@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { getCaptures } from '@/features/capture/runtime';
 import { getQueue, toLocalOnly } from '@/features/upload-queue/queue';
 import { placeInQueue } from '@/features/upload-queue/files';
-import { deleteMedia, getMediaImages } from '@/lib/api';
+import { deleteMedia, getMediaImages, getMediaStatus } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
 
 import { excludeMediaFromBackup } from '../../../modules/local-media';
@@ -58,6 +58,10 @@ export const moveDeps: MoveDeps = {
   place: (temporary, owner, id) => placeInQueue(owner, id, temporary),
   discard: async (temporary) => discard(temporary),
   remove: (mediaId, owner) => deleteMedia(mediaId, owner),
+  finished: async (eventId, mediaId, owner) => {
+    const { statuses } = await getMediaStatus(eventId, { mediaIds: [mediaId] }, undefined, owner);
+    return statuses.length > 0;
+  },
 };
 
 let resuming: { owner: string | null; done: Promise<void> } | null = null;
