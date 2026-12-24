@@ -16,24 +16,18 @@ jest.mock('expo-file-system', () => ({
       if (mockDisk.has(destination.uri) && !options?.overwrite) throw new Error('exists');
       mockDisk.set(destination.uri, mockDisk.get(uri)!);
     },
-    bytes: async () => {
+    // The native digest: lower-case hex over the file's own bytes.
+    digest: async (algorithm: string) => {
       const bytes = mockDisk.get(uri);
       if (!bytes) throw new Error(`no file at ${uri}`);
-      return bytes;
+      if (algorithm !== 'SHA-256') throw new Error(`Unsupported digest algorithm: ${algorithm}`);
+      const { createHash: hash } = jest.requireActual<typeof import('node:crypto')>('node:crypto');
+      return hash('sha256').update(bytes).digest('hex');
     },
     delete: () => {
       mockDisk.delete(uri);
     },
   })),
-}));
-
-jest.mock('expo-crypto', () => ({
-  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
-  digest: async (_algorithm: string, data: Uint8Array) => {
-    const { createHash: hash } = jest.requireActual<typeof import('node:crypto')>('node:crypto');
-    const out = hash('sha256').update(data).digest();
-    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-  },
 }));
 
 // A manipulator context whose first render is the source's upright size and whose later renders
@@ -101,7 +95,11 @@ describe('Stage 1 (spec §4.8.1, D-146)', () => {
     const stored = mockDisk.get(files.uri(prepared.photoPath))!;
     expect(new TextDecoder().decode(stored)).toBe('jpeg:0.9:3000x4000');
     expect(prepared.contentHash).toBe(createHash('sha256').update(stored).digest('hex'));
-    expect(prepared.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    // A photo queued by an older version of the app holds its hash in this form. Another form would
+    // break its resume and the album's duplicate check.
+    expect(prepared.contentHash).toBe(
+      '1b32ef7891c8b79c0c77e1ce885bc9d8c2f32f678b7ee52f93ab42ff4a15645b',
+    );
   });
 
   it('leaves the source alone and removes the cache copy', async () => {
