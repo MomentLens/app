@@ -331,8 +331,14 @@ describe('GET /media/:mediaId', () => {
   });
 
   for (const [who, token] of NOT_MEMBERS) {
-    it(`refuses ${who} with 403 not_member`, async () => {
-      await expectError(await send('GET', photoId, token), 403, 'not_member');
+    // The same answer as for an unknown id, so nobody outside the event learns the photo exists.
+    it(`answers ${who} 404 not_found, as for an id no photo has`, async () => {
+      const [real, unknown] = [
+        await send('GET', photoId, token),
+        await send('GET', randomUUID(), token),
+      ];
+      expect(await real.clone().json()).toEqual(await unknown.json());
+      await expectError(real, 404, 'not_found');
     });
   }
 
