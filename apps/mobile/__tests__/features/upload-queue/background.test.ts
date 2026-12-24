@@ -36,14 +36,23 @@ let nextId: number;
 let asked: number;
 let native: NativeProtection;
 let runner: ProtectedRunner;
+let graces: { end: () => void; delayMs: number; cancelled: boolean }[];
 
-function create(visible = true, ask = true) {
+function create(visible = true, ask = true, offlineGraceMs = 0) {
   return new BackgroundCoordinator(
     {
       native,
       runner,
       userId: () => user,
       makeId: () => `task-${++nextId}`,
+      offlineGraceMs,
+      schedule: (end, delayMs) => {
+        const grace = { end, delayMs, cancelled: false };
+        graces.push(grace);
+        return () => {
+          grace.cancelled = true;
+        };
+      },
       ...(ask
         ? {
             askNotifications: async () => {
@@ -69,6 +78,7 @@ beforeEach(() => {
   calls = [];
   user = 'A';
   starts = [];
+  graces = [];
   nextId = 0;
   asked = 0;
   native = {
@@ -193,6 +203,73 @@ describe('keeping and ending protection', () => {
     coordinator.foreground();
     coordinator.activity('A', 'uploading');
     expect(starts).toHaveLength(2);
+  });
+});
+
+describe('a short loss of signal (D-211)', () => {
+  const GRACE = 90_000;
+
+  it('keeps the task and the runner while the phone is offline, and past its return', async () => {
+    const coordinator = create(true, true, GRACE);
+    const taskId = await granted(coordinator);
+    const hold = coordinator.hold(taskId);
+    coordinator.background();
+    coordinator.activity('A', 'offline');
+    expect(graces).toMatchObject([{ delayMs: GRACE, cancelled: false }]);
+    expect(await settled(hold)).toBe(false);
+    expect(calls).not.toContain('suspend');
+    coordinator.activity('A', 'uploading');
+    expect(graces[0]!.cancelled).toBe(true);
+    expect(calls).not.toContain(`stop ${taskId}`);
+  });
+
+  it('ends the task and suspends once the time is up, counted from the first offline report', async () => {
+    const coordinator = create(true, true, GRACE);
+    const taskId = await granted(coordinator);
+    const hold = coordinator.hold(taskId);
+    coordinator.background();
+    // The runner looks at the network again every 15 seconds and reports the same each time.
+    coordinator.activity('A', 'offline');
+    coordinator.activity('A', 'offline');
+    expect(graces).toHaveLength(1);
+    graces[0]!.end();
+    expect(await settled(hold)).toBe(true);
+    expect(calls.slice(-2)).toEqual([`stop ${taskId}`, 'suspend']);
+  });
+
+  it('never starts a task for a phone that is offline', () => {
+    const coordinator = create(true, true, GRACE);
+    coordinator.activity('A', 'offline');
+    expect(starts).toEqual([]);
+    expect(graces).toEqual([]);
+  });
+
+  it.each(['idle', 'cellular', 'session', 'error'] as const)(
+    'ends at once when the runner then reports %s',
+    async (activity) => {
+      const coordinator = create(true, true, GRACE);
+      const taskId = await granted(coordinator);
+      coordinator.activity('A', 'offline');
+      coordinator.activity('A', activity);
+      expect(graces[0]!.cancelled).toBe(true);
+      expect(calls).toContain(`stop ${taskId}`);
+    },
+  );
+
+  it('drops the timer when the system or an account change ends the task', async () => {
+    const coordinator = create(true, true, GRACE);
+    const taskId = await granted(coordinator);
+    coordinator.background();
+    coordinator.activity('A', 'offline');
+    coordinator.ended(taskId, 'timeout');
+    expect(graces[0]!.cancelled).toBe(true);
+    expect(calls.at(-1)).toBe('suspend');
+    coordinator.foreground();
+    await granted(coordinator);
+    coordinator.activity('A', 'offline');
+    user = 'B';
+    coordinator.accountChanged();
+    expect(graces[1]!.cancelled).toBe(true);
   });
 });
 
