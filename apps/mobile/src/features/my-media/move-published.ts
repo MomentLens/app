@@ -20,12 +20,16 @@ export interface MoveDeps {
   place: (temporary: string, owner: string, id: string) => Promise<string>;
   discard: (temporary: string) => Promise<void>;
   remove: (mediaId: string, owner: string) => Promise<unknown>;
+  // Whether the server holds this account's upload as finished. An unfinished row is left out of
+  // the status answer (D-145).
+  finished: (eventId: string, mediaId: string, owner: string) => Promise<boolean>;
 }
 
 // `account`: another account is signed in, and nothing was sent or written for it. `backup`: the
 // iOS exclusion failed. `refused`: the server said no, and the photo stays published. `failed`: no
 // answer before the download, and nothing changed. `pending`: the file is held and the DELETE had no
-// answer, so the next launch finishes the move. `gone`: the photo is no longer published here.
+// answer, so the next launch, reconnect or return to the app finishes the move. `gone`: the photo
+// is no longer published here.
 // `busy`: a move of this photo is already running.
 export type MoveResult =
   'moved' | 'account' | 'backup' | 'refused' | 'failed' | 'pending' | 'gone' | 'busy';
@@ -133,7 +137,7 @@ async function settleDelete(
   return (await store.stateOf(userId, id)) === 'local_only' ? 'moved' : 'gone';
 }
 
-// The launch's resume of moves a kill or a lost answer left between the download and the DELETE.
+// The resume of moves a kill or a lost answer left between the download and the DELETE.
 // Only the signed-in account's, under its own session (D-160).
 export async function resumeMoves(deps: MoveDeps): Promise<void> {
   const userId = deps.currentUser();
@@ -167,4 +171,38 @@ export async function deleteUploaded(deps: MoveDeps, item: QueueItem): Promise<D
   if (deps.currentUser() !== userId) return 'account';
   await (await deps.store()).remove(userId, id);
   return 'deleted';
+}
+
+// My Media's Delete of a photo the queue has not sent (D-160). It goes from the phone first, and
+// that is all the person waits for. A photo that got past pre-flight also left an unfinished row on
+// the server, which counts toward the account's 50 unfinished uploads and the event's 2,000
+// photos, so that row is deleted too, once and without a retry. False when the photo stayed,
+// because the runner had started sending it.
+export async function deleteUnsent(deps: MoveDeps, item: QueueItem): Promise<boolean> {
+  const { userId, id, eventId } = item;
+  if (deps.currentUser() !== userId) return false;
+  const store = await deps.store();
+  const row = (await store.listForEvent(userId, eventId)).find((other) => other.id === id);
+  if (!(await store.remove(userId, id))) return false;
+  if (row?.mediaId) void deleteUnfinished(deps, store, row, row.mediaId).catch(() => undefined);
+  return true;
+}
+
+async function deleteUnfinished(
+  deps: MoveDeps,
+  store: QueueStore,
+  row: QueueItem,
+  mediaId: string,
+): Promise<void> {
+  // The same photo added twice shares one server row, and the other copy still needs it.
+  const shared = (await store.listForEvent(row.userId, row.eventId)).some(
+    (other) =>
+      other.mediaId === mediaId ||
+      (other.contentHash !== null && other.contentHash === row.contentHash),
+  );
+  if (shared || deps.currentUser() !== row.userId) return;
+  // The account's other phone can have finished this row, and then it is a photo in the album.
+  if (await deps.finished(row.eventId, mediaId, row.userId)) return;
+  if (deps.currentUser() !== row.userId) return;
+  await deps.remove(mediaId, row.userId);
 }
