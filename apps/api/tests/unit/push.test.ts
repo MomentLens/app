@@ -221,7 +221,7 @@ describe('album lifecycle', () => {
       {
         to: token('guest'),
         title: 'Event deleted',
-        body: 'Mehndi Night',
+        body: 'Mehndi Night. You have 14 days to save its photos.',
         data: { kind: 'event_deleted', eventId: EVENT, userId: GUEST },
         channelId: 'album_lifecycle',
         sound: 'default',

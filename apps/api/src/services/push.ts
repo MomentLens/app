@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
+import { DELETED_EVENT_WINDOW_DAYS } from '@momentlens/shared-types';
 import type { InviteLookup, PushChannel, PushData, PushKind } from '@momentlens/shared-types';
 
 import type { Sql } from '../db/sql';
@@ -160,7 +161,10 @@ function copy(kind: PushKind, eventName: string, requester: string | null) {
     case 'event_archived':
       return { title: 'Event archived', body: eventName };
     case 'event_deleted':
-      return { title: 'Event deleted', body: eventName };
+      return {
+        title: 'Event deleted',
+        body: `${eventName}. You have ${DELETED_EVENT_WINDOW_DAYS} days to save its photos.`,
+      };
   }
 }
 
