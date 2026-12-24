@@ -8,6 +8,8 @@ import { createClient } from '@supabase/supabase-js';
 
 import { ErrorResponse } from '@momentlens/shared-types';
 
+import { createKeyFetcher } from '../../src/db/supabase';
+import { KEYS_TTL_MS, UNKNOWN_KEY_WAIT_MS } from '../../src/lib/signing-keys';
 import { createTokenVerifier } from '../../src/middleware/auth';
 import type { FindProfile } from '../../src/services/profiles';
 import { startApp, testDeps } from '../support/app';
@@ -34,10 +36,10 @@ const echoProfile: FindProfile = (userId) =>
 
 function startAppAgainst(
   auth: FakeAuth,
-  remember?: Parameters<typeof createTokenVerifier>[1],
+  remember?: Parameters<typeof createTokenVerifier>[2],
 ): Promise<RunningApp> {
-  // auth-js caches the JWKS in a module-level map keyed by the client's storage key, which every
-  // client for 127.0.0.1 shares. A storage key of its own gives each app an empty cache.
+  // auth-js would cache a JWKS it fetched in a module-level map keyed by the client's storage key,
+  // which every client for 127.0.0.1 shares. A storage key of its own gives each app an empty one.
   const client = createClient(auth.url, 'sb_secret_test', {
     auth: {
       persistSession: false,
@@ -46,7 +48,11 @@ function startAppAgainst(
       storageKey: `sb-test-${randomUUID()}`,
     },
   });
-  const verifyToken = createTokenVerifier(client, remember);
+  const verifyToken = createTokenVerifier(
+    client,
+    createKeyFetcher(auth.url, 'sb_secret_test'),
+    remember,
+  );
   return startApp(testDeps({ verifyToken, findProfile: echoProfile }));
 }
 
@@ -208,6 +214,104 @@ describe('requireAuth', () => {
       expect(auth.userRequests - userBefore).toBe(0);
     } finally {
       await coldApp.close();
+    }
+  });
+
+  // sys-api-05: before, each of these cost Auth one or two requests, and anyone can send them.
+  describe('asks Auth nothing about a forged token', () => {
+    const sendAll = async (app: RunningApp, tokens: string[]) => {
+      for (const token of tokens) await expectNoSession(await getMe(app, `Bearer ${token}`));
+    };
+    const alg = (token: string, header: object) => {
+      const [, payload, signature] = token.split('.');
+      return `${Buffer.from(JSON.stringify(header)).toString('base64url')}.${payload}.${signature}`;
+    };
+
+    it('that names an algorithm Auth does not sign with', async () => {
+      const app = await startAppAgainst(auth);
+      try {
+        const [jwks, user] = [auth.jwksRequests, auth.userRequests];
+        const signed = await signToken(projectKey, userClaims(randomUUID()));
+        await sendAll(app, [
+          signHs256Token('a-guessed-secret', userClaims(randomUUID())),
+          alg(signed, { alg: 'HS256', typ: 'JWT', kid: projectKey.kid }),
+          alg(signed, { typ: 'JWT', kid: projectKey.kid }),
+          alg(signed, { alg: 'ES256', typ: 'JWT' }),
+        ]);
+        expect(auth.userRequests - user).toBe(0);
+        expect(auth.jwksRequests - jwks).toBe(0);
+        // An algorithm the API can check, but not the one this key signs with.
+        await sendAll(app, [alg(signed, { alg: 'RS256', typ: 'JWT', kid: projectKey.kid })]);
+        expect(auth.userRequests - user).toBe(0);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('that names an unknown key, beyond one read of the keys', async () => {
+      const app = await startAppAgainst(auth);
+      try {
+        const [jwks, user] = [auth.jwksRequests, auth.userRequests];
+        const forged = await Promise.all(
+          Array.from({ length: 10 }, () =>
+            signToken(otherProjectKey, userClaims(randomUUID()), { kid: randomUUID() }),
+          ),
+        );
+        await sendAll(app, forged);
+        expect(auth.userRequests - user).toBe(0);
+        expect(auth.jwksRequests - jwks).toBe(1);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it('accepts a key Auth starts using, once forged key ids stop holding the read back', async () => {
+    let now = Date.now();
+    const keys = [projectKey];
+    const rotating = await startFakeAuth(keys);
+    const app = await startAppAgainst(rotating, { now: () => now });
+    try {
+      const first = await signToken(projectKey, userClaims(randomUUID()));
+      expect((await getMe(app, `Bearer ${first}`)).status).toBe(200);
+      const next = await createTestKey();
+      keys.push(next);
+      const bearer = `Bearer ${await signToken(next, userClaims(randomUUID()))}`;
+      await expectNoSession(await getMe(app, bearer));
+      now += UNKNOWN_KEY_WAIT_MS;
+      expect((await getMe(app, bearer)).status).toBe(200);
+    } finally {
+      await app.close();
+      await rotating.close();
+    }
+  });
+
+  it('stops accepting a key Auth has withdrawn, once the keys are read again', async () => {
+    let now = Date.now();
+    const keys = [projectKey, otherProjectKey];
+    const rotating = await startFakeAuth(keys);
+    const app = await startAppAgainst(rotating, { now: () => now });
+    try {
+      const token = () => signToken(otherProjectKey, userClaims(randomUUID()));
+      expect((await getMe(app, `Bearer ${await token()}`)).status).toBe(200);
+      keys.pop();
+      now += KEYS_TTL_MS;
+      await expectNoSession(await getMe(app, `Bearer ${await token()}`));
+    } finally {
+      await app.close();
+      await rotating.close();
+    }
+  });
+
+  it('answers 500, not 401, when Auth publishes no key at all', async () => {
+    const empty = await startFakeAuth([]);
+    const app = await startAppAgainst(empty);
+    try {
+      const token = await signToken(projectKey, userClaims(randomUUID()));
+      expect((await getMe(app, `Bearer ${token}`)).status).toBe(500);
+    } finally {
+      await app.close();
+      await empty.close();
     }
   });
 

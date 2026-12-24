@@ -33,6 +33,24 @@ export function createServerClient(
   });
 }
 
+// Reads the public keys Auth signs access tokens with. It is its own request, not the client's, so
+// the token check decides when Auth is asked (middleware/auth.ts). Rejects when Auth does not
+// answer 200 in time.
+export function createKeyFetcher(
+  url: string,
+  key: string,
+  { timeoutMs }: { timeoutMs?: number } = {},
+): () => Promise<unknown> {
+  return async () => {
+    const response = await fetch(`${url.replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`, {
+      headers: { apikey: key },
+      ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
+    });
+    if (!response.ok) throw new Error(`Auth answered ${response.status} for its signing keys`);
+    return response.json();
+  };
+}
+
 // The client's own inferred type. The bare SupabaseClient type widens one of its generics to
 // any, which the type-checked lint rules reject as an unsafe conversion.
 export type Supabase = ReturnType<typeof createServerClient>;

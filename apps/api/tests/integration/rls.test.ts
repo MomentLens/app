@@ -59,7 +59,7 @@ import type {
 
 import { createSql } from '../../src/db/sql';
 import type { Sql } from '../../src/db/sql';
-import { createServerClient } from '../../src/db/supabase';
+import { createKeyFetcher, createServerClient } from '../../src/db/supabase';
 import { avatarKey, uploadKeys } from '../../src/lib/keys';
 import { createTokenVerifier } from '../../src/middleware/auth';
 import { createAlbumStore, listAlbum, listUploaders } from '../../src/services/album';
@@ -525,7 +525,10 @@ if (project === null) {
       expect(header.alg).toMatch(/^(ES|RS)256$/);
       expect(header.kid).toEqual(expect.any(String));
 
-      const verify = createTokenVerifier(createServerClient(project.url, project.publishableKey));
+      const verify = createTokenVerifier(
+        createServerClient(project.url, project.publishableKey),
+        createKeyFetcher(project.url, project.publishableKey),
+      );
       await expect(verify(accessToken)).resolves.toEqual({ id: user.id });
     });
   });
