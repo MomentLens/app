@@ -7447,6 +7447,28 @@ if (project === null) {
         expect(ids(elsewhere)).toEqual([f.o1]);
       }, 120_000);
 
+      it('keeps a former member with Do Not Publish on hidden from everyone but themselves (D-175, D-176)', async () => {
+        const f = await fixture();
+        await Promise.all([setDnp(f.event.id, f.rem.id), setDnp(f.event.id, f.blk.id)]);
+
+        for (const former of [f.rem, f.blk]) {
+          const find = (viewerId: string) =>
+            albumStore.query(f.event.id, { viewerId, personId: former.id, limit: 50 });
+          // The page an id that names nobody gets, for the Admin and for a Guest.
+          for (const viewer of [f.a.id, f.g.id]) {
+            expect(await find(viewer)).toEqual({ media: [], sectionCounts: [] });
+          }
+          expect(ids(await find(former.id))).toEqual([f.m3]);
+
+          const [subject] = await owner`
+            select public.face_hidden(s.id, ${f.event.id}, ${f.g.id}) as from_guest,
+              public.face_hidden(s.id, ${f.event.id}, null) as from_nobody,
+              public.face_hidden(s.id, ${f.event.id}, ${former.id}) as from_self
+            from public.subject s where s.user_id = ${former.id}`;
+          expect(subject).toEqual({ from_guest: true, from_nobody: true, from_self: false });
+        }
+      }, 120_000);
+
       it('names the subject in the strip to the subject only, left to right, each identity once', async () => {
         const f = await fixture();
         const unknown = { kind: 'unknown', clusterId: f.cluster };
@@ -9397,6 +9419,52 @@ if (project === null) {
           await tx`update public.event set deleted_at = now() where id = ${other.id}`;
           await expect(txEvents.activateDoNotPublish(other.id, g.id)).resolves.toEqual({
             outcome: 'not_found',
+          });
+        });
+      });
+
+      it('refuses to delete the last accepted reference while another is only pending or rejected (root invariant 8)', async () => {
+        const [a, g] = await Promise.all([
+          createNamedUser('Last Reference Admin'),
+          createNamedUser('Last Reference Guest'),
+        ]);
+        const event = await createdEvent(a.id);
+        await addMember(event.id, g.id, 'guest', 'active');
+
+        await rolledBack(async (tx) => {
+          const txSql = tx as unknown as Sql;
+          const txRefs = createReferenceStore(txSql);
+          await tx`set local role service_role`;
+          const [sub] = await tx`
+            insert into public.subject (user_id) values (${g.id}) returning id`;
+          const subjectId = (sub as { id: string }).id;
+          const embedding = `[${[1, ...Array<number>(511).fill(0)].join(',')}]`;
+          const add = async (status: string, reason: string | null) => {
+            const id = randomUUID();
+            await tx`
+              insert into public.face_reference
+                (id, subject_id, event_id, photo_key, status, reject_reason, embedding)
+              values (${id}, ${subjectId}, ${event.id},
+                ${`users/${g.id}/events/${event.id}/reference_${id}.jpg`}, ${status}, ${reason},
+                ${status === 'accepted' ? embedding : null}::vector)`;
+            return id;
+          };
+          const accepted = await add('accepted', null);
+          const pending = await add('pending', null);
+          await add('rejected', 'no_face');
+          await expect(
+            createEventStore(txSql).activateDoNotPublish(event.id, g.id),
+          ).resolves.toMatchObject({ outcome: 'activated' });
+
+          // The pending photo protects nobody until the worker accepts it.
+          await expect(txRefs.remove(accepted, event.id, g.id)).resolves.toEqual({
+            outcome: 'last_accepted_reference',
+          });
+          await tx`
+            update public.face_reference set status = 'accepted', embedding = ${embedding}::vector
+            where id = ${pending}`;
+          await expect(txRefs.remove(accepted, event.id, g.id)).resolves.toMatchObject({
+            outcome: 'removed',
           });
         });
       });
