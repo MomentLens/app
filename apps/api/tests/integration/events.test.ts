@@ -5,6 +5,7 @@
 // join request list, event_settings, update_event_settings, album_status and the album write
 // against the dev project.
 // URLs are signed by the real R2 presigner with test credentials.
+import { gzipSync } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
@@ -814,6 +815,22 @@ describe('POST /events', () => {
       const response = await send('POST', '/events', 'token-a');
       expect(response.status).toBe(400);
       expect(await errorCode(response)).toBe('invalid_request');
+    });
+
+    // The app never compresses one, and unpacking what a stranger sent is work for nothing.
+    it('a compressed body, even of a valid request', async () => {
+      const response = await fetch(`${app.baseUrl}/events`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer token-a',
+          'Content-Type': 'application/json',
+          'Content-Encoding': 'gzip',
+        },
+        body: gzipSync(JSON.stringify(validRequest())),
+      });
+      expect(response.status).toBe(400);
+      expect(await errorCode(response)).toBe('invalid_request');
+      expect(store.creates).toEqual([]);
     });
 
     it('a JSON body sent as text/plain', async () => {
