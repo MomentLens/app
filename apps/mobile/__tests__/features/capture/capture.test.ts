@@ -52,19 +52,23 @@ function setup(step?: string) {
   };
   return { deps, calls, controller: new CaptureController(deps) };
 }
+// A capture run to its end, the save included.
+const finish = async (controller: CaptureController, context = shot) =>
+  (await controller.capture(context)).saved;
+
 describe('capture isolation and gallery gate', () => {
   it('reports the durable draft even if recording the gallery result fails', async () => {
     const { controller, deps, calls } = setup();
     deps.galleryResult = async () => {
       throw new Error('database unavailable');
     };
-    expect(await controller.capture(shot)).toMatchObject({ durable: true, queued: false });
+    expect(await finish(controller)).toMatchObject({ durable: true, queued: false });
     expect(calls).toContain('persist');
     expect(calls).not.toContain('handoff');
   });
   it('Local Only never requests gallery access, saves to the gallery, or hands off to uploads', async () => {
     const { controller, calls } = setup();
-    await controller.capture({ ...shot, mode: 'local_only' });
+    await finish(controller, { ...shot, mode: 'local_only' });
     expect(calls).toEqual(['exclude', 'take', 'persist', 'discard']);
   });
   it('backup exclusion failure prevents Local Only before taking a shot', async () => {
@@ -88,7 +92,7 @@ describe('capture isolation and gallery gate', () => {
     deps.saveGallery = async () => {
       throw new Error('disk');
     };
-    expect(await controller.capture(shot)).toMatchObject({ durable: true, queued: false });
+    expect(await finish(controller)).toMatchObject({ durable: true, queued: false });
     expect(calls).toContain('persist');
     expect(calls).not.toContain('handoff');
   });
@@ -96,7 +100,7 @@ describe('capture isolation and gallery gate', () => {
     'does not continue under another account after %s',
     async (step) => {
       const { controller, calls } = setup(step);
-      await controller.capture(shot).catch(() => undefined);
+      await finish(controller).catch(() => undefined);
       expect(calls).not.toContain('handoff');
       if (step === 'permission' || step === 'exclude') expect(calls).not.toContain('take');
       if (step === 'take') expect(calls).not.toContain('persist');
@@ -117,5 +121,39 @@ describe('capture isolation and gallery gate', () => {
     release('file:///camera.jpg');
     await first;
     expect(deps.take).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the next photo while the last one is still saving, and saves them in order', async () => {
+    const { controller, deps } = setup();
+    const uris = ['file:///1.jpg', 'file:///2.jpg'];
+    let ids = 0;
+    deps.makeId = () => `capture-${++ids}`;
+    deps.take = async () => uris.shift()!;
+    const persisted: string[] = [];
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    deps.persist = async (id, _shot, uri) => {
+      if (id === 'capture-1') await slow;
+      persisted.push(`${id} ${uri}`);
+    };
+    const first = await controller.capture(shot);
+    const second = await controller.capture(shot);
+    expect(persisted).toEqual([]);
+    release();
+    await Promise.all([first.saved, second.saved]);
+    expect(persisted).toEqual(['capture-1 file:///1.jpg', 'capture-2 file:///2.jpg']);
+  });
+  it('saves the next photo after one that could not be saved', async () => {
+    const { controller, deps } = setup();
+    deps.persist = jest
+      .fn<CaptureDependencies['persist']>()
+      .mockRejectedValueOnce(new Error('disk'))
+      .mockResolvedValue(undefined);
+    const first = await controller.capture(shot);
+    const second = await controller.capture(shot);
+    await expect(first.saved).rejects.toThrow('free space');
+    expect(await second.saved).toEqual({ durable: true, queued: true });
   });
 });

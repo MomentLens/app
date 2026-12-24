@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Linking,
   Platform,
   Pressable,
@@ -28,6 +29,7 @@ import { eventQueryKey, lostAccess, useEvent } from '@/features/event-shell/use-
 import { nextStatusChange } from '@/features/schedule/schedule';
 import { subEventsQueryKey, useSubEvents } from '@/features/schedule/use-sub-events';
 import { benchMark } from '@/lib/bench-marks';
+import { byPlatform } from '@/lib/copy';
 import { queryClient } from '@/lib/query-client';
 import { useNow } from '@/hooks/use-now';
 import { useAuthStore } from '@/stores/auth';
@@ -37,7 +39,9 @@ import {
   matchesShape,
   nativePictureSize,
   type CaptureMode,
+  type ShotContext,
 } from './context';
+import type { TakenCapture } from './capture';
 import { CameraReadiness } from './camera-readiness';
 import { useCaptureMode } from './mode-store';
 import {
@@ -52,6 +56,9 @@ import type { SessionPhoto } from './session-stack';
 import Viewfinder from './viewfinder';
 
 const EMPTY: SubEvent[] = [];
+// How long Back and Close wait for a shot the shutter accepted (D-211). Closing the screen unbinds
+// the camera, and CameraX then drops a photo it has not handed over yet.
+const LEAVE_WAIT_MS = 3_000;
 const IOS_SIMULATOR = Platform.OS === 'ios' && !isDevice;
 export function ViewfinderScreen({ eventId }: { eventId: string }) {
   const owner = useAuthStore((state) => state.userId);
@@ -113,6 +120,29 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
       },
     });
   }, [router, eventId, live?.id]);
+  const closeNow = useRef(close);
+  useEffect(() => {
+    closeNow.current = close;
+  }, [close]);
+  // Set while the person has asked to leave and a shot is still with the camera.
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leave = useCallback(() => {
+    if (!shooting.current) {
+      closeNow.current();
+      return;
+    }
+    leaving.current ??= setTimeout(() => closeNow.current(), LEAVE_WAIT_MS);
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!shooting.current) return false;
+        leave();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [leave]),
+  );
   useFocusEffect(
     useCallback(() => {
       focusedRef.current = true;
@@ -141,6 +171,8 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (leaving.current) clearTimeout(leaving.current);
+      leaving.current = null;
       gate.cancel();
     };
   }, []);
@@ -229,9 +261,10 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
     });
   }, [owner]);
   async function shutter() {
-    const pressedAt = Date.now();
+    const pressedAt = new Date();
     if (
       shooting.current ||
+      leaving.current ||
       !readiness.current.isReady() ||
       !focused ||
       !active ||
@@ -254,7 +287,7 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
       eventId,
       currentSchedule,
       useCaptureMode.getState().mode,
-      new Date(),
+      pressedAt,
       accessibleNow,
     );
     if (!shot) {
@@ -267,41 +300,55 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
     }
     // The bench build's start of shutter to album, at the press, for a shot the camera will take.
     // A refused press or a Local Only shot never reaches the album, so it leaves no mark (D-196).
-    if (shot.mode === 'public') benchMark('shutter', undefined, pressedAt);
+    if (shot.mode === 'public') benchMark('shutter', undefined, pressedAt.getTime());
     shooting.current = true;
     setBusy(true);
     setProblem(undefined);
-    // Set once the camera has saved the shot, so a later failure (reading its thumbnail) does not
-    // void a photo that is already on its way to the album.
-    let saved = false;
     try {
-      const result = await controller.current!.capture(shot);
-      saved = true;
-      if (shot.mode === 'public' && !result.queued) benchMark('shutter-void');
+      const taken = await controller.current!.capture(shot);
       lastCaptureSubEvent.current = shot.subEventId;
-      if (!mounted.current || useAuthStore.getState().userId !== owner) return;
-      const uri = await (
-        await getCaptures()
-      )
-        .thumbnailUri(shot.userId, result.id)
-        .catch(() => null);
-      if (uri && mounted.current) setPhotos((items) => [...items, { id: result.id, uri }]);
-      if (shot.mode === 'public' && !result.queued)
-        setProblem(
-          'Photo saved on this phone. Open My Media to finish adding it before it uploads.',
-        );
+      void finishSaving(shot, taken);
     } catch (error) {
-      if (shot.mode === 'public' && !saved) benchMark('shutter-void');
-      if (mounted.current && useAuthStore.getState().userId === owner)
-        setProblem(
-          error instanceof Error
-            ? error.message
-            : 'The photo could not be saved. Check free space and try again.',
-        );
+      if (shot.mode === 'public') benchMark('shutter-void');
+      reportLoss(error);
     } finally {
       shooting.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        if (leaving.current) closeNow.current();
+      }
     }
+  }
+  // The save runs on after the shutter is free again, and after the screen has closed.
+  async function finishSaving(shot: ShotContext, taken: TakenCapture) {
+    let queued: boolean;
+    try {
+      ({ queued } = await taken.saved);
+    } catch (error) {
+      if (shot.mode === 'public') benchMark('shutter-void');
+      reportLoss(error);
+      return;
+    }
+    if (shot.mode === 'public' && !queued) benchMark('shutter-void');
+    // My Media shows the photo, a draft included, so a closed screen has nothing left to say.
+    if (!mounted.current || useAuthStore.getState().userId !== owner) return;
+    const uri = await getCaptures()
+      .then((captures) => captures.thumbnailUri(shot.userId, taken.id))
+      .catch(() => null);
+    if (!mounted.current) return;
+    if (uri) setPhotos((items) => [...items, { id: taken.id, uri }]);
+    if (shot.mode === 'public' && !queued)
+      setProblem('Photo saved on this phone. Open My Media to finish adding it before it uploads.');
+  }
+  // A shot the shutter accepted and nothing kept. Once the screen is gone, an alert says so.
+  function reportLoss(error: unknown) {
+    if (useAuthStore.getState().userId !== owner) return;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'The photo could not be saved. Check free space and try again.';
+    if (mounted.current) setProblem(message);
+    else Alert.alert(byPlatform('Photo Not Saved', 'Photo not saved'), message);
   }
   async function cameraReady() {
     const selected = facing;
@@ -453,7 +500,7 @@ function CameraSession({ owner, eventId }: { owner: string | null; eventId: stri
         ready={ready && focused && active && accessible && Boolean(live)}
         top={insets.top}
         bottom={insets.bottom}
-        onClose={close}
+        onClose={leave}
         onShutter={() => void shutter()}
         onMode={setMode}
         onFlip={() => {
