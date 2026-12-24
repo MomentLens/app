@@ -11,7 +11,7 @@ import type { GetEventResponse, ListSubEventsResponse } from '@momentlens/shared
 import { eventQueryKey, recheckEvent } from '@/features/event-shell/use-event';
 import { EVENTS_QUERY_KEY } from '@/features/events/use-events';
 import { completeUpload, preflightUpload } from '@/lib/api';
-import { queryClient } from '@/lib/query-client';
+import { queryClient, recheckOnline } from '@/lib/query-client';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/auth';
 import { CaptureStore } from '@/features/capture/capture-store';
@@ -97,7 +97,9 @@ const preferences = createMMKV({ id: 'device-preferences' });
 const MOBILE_DATA_KEY = 'uploadOverMobileData';
 
 async function gate(): Promise<NetworkGate> {
-  const online = onlineManager.isOnline();
+  // Offline is asked again before a pass stops on it, in case the phone missed the event that said
+  // the network came back.
+  const online = onlineManager.isOnline() || (await recheckOnline());
   const mobileData = preferences.getBoolean(MOBILE_DATA_KEY) !== false;
   if (!online || mobileData) return gateFor(online, mobileData, undefined);
   try {
@@ -187,6 +189,7 @@ const runner = new UploadRunner(
     },
     // Read lazily: the coordinator below wraps this runner.
     activity: (userId, activity) => coordinator.activity(userId, activity),
+    log: (message) => console.log(message),
     warn: (message, error) => console.warn(message, error),
   },
   UPLOAD_LANES,

@@ -945,6 +945,55 @@ describe('waiting, backoff and release', () => {
     expect((await only()).state).toBe('uploaded');
   });
 
+  it.each(['offline', 'cellular'] as const)(
+    'looks at a gate closed by %s again after 15 s, with no network event',
+    async (closed) => {
+      await store.enqueue('A', EVENT, SUB, photo);
+      const runner = createRunner();
+      gate = closed;
+      await runner.run();
+      const live = () => timers.filter((timer) => !timer.cancelled);
+      expect(live().map((timer) => timer.at - clock)).toEqual([15_000]);
+      await fireNextTimer(runner);
+      expect(live()).toHaveLength(1);
+      expect(server.calls).toEqual([]);
+      gate = 'open';
+      await fireNextTimer(runner);
+      expect((await only()).state).toBe('uploaded');
+    },
+  );
+
+  it('looks again for a photo that was backing off, and not at all with nothing to send', async () => {
+    const runner = createRunner();
+    gate = 'offline';
+    await runner.run();
+    expect(timers).toEqual([]);
+    const item = await store.enqueue('A', EVENT, SUB, photo);
+    await store.update('A', item.id, { nextRetryAt: clock + 300_000, retryCount: 6 });
+    await runner.run();
+    expect(timers.map((timer) => timer.at - clock)).toEqual([15_000]);
+    runner.suspend();
+    expect(timers[0]!.cancelled).toBe(true);
+  });
+
+  it('logs each change of state once, naming nothing', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    const lines: string[] = [];
+    const runner = createRunner({ log: (line) => lines.push(line) });
+    gate = 'offline';
+    await runner.run();
+    await runner.run();
+    gate = 'open';
+    await runner.run();
+    runner.suspend();
+    expect(lines).toEqual([
+      'Uploads: offline',
+      'Uploads: uploading',
+      'Uploads: idle',
+      'Uploads: suspended',
+    ]);
+  });
+
   it.each(['waiting_album', 'waiting_verification'] as const)(
     'release moves %s photos of that event back to queued, and they upload',
     async (state) => {

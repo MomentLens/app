@@ -68,6 +68,9 @@ export interface RunnerDeps {
   schedule(wake: () => void, delayMs: number): () => void;
   // What the runner is doing for an account. S-14's coordinator reads it (D-158).
   activity?(userId: string, activity: RunnerActivity): void;
+  // One line each time the runner's state changes, for a phone's log. It names no photo, event or
+  // account.
+  log?(message: string): void;
   warn?(message: string, error: unknown): void;
 }
 
@@ -89,8 +92,12 @@ export type RunnerActivity =
 // - cancelled: the account changed or the runner was suspended. Nothing was written.
 type Attempt = 'next' | 'outage' | 'session' | 'cancelled';
 // How a pass ended, which decides whether a timer wakes the runner. The last four wait for
-// something outside the runner.
+// something outside the runner, and a closed gate is also looked at again every 15 seconds.
 type Pass = 'idle' | 'paused' | 'offline' | 'cellular' | 'session' | 'error';
+
+// How soon a pass that met a closed network gate looks again, while photos wait. The phone's network
+// event normally wakes the runner first; this covers one that never came.
+const GATE_RECHECK_MS = 15_000;
 
 const PHOTO_TYPE = 'image/jpeg';
 const THUMBNAIL_TYPE = 'image/webp';
@@ -121,6 +128,9 @@ export class UploadRunner {
 
   // Wakes a lane that found nothing to do while the other still had a photo.
   private wake: () => void = () => undefined;
+
+  // The last state logged.
+  private logged = '';
 
   // `lanes` is how many photos upload at the same time.
   constructor(
@@ -189,6 +199,7 @@ export class UploadRunner {
   // again.
   suspend(): void {
     this.suspended = true;
+    this.log('suspended');
     this.controller?.abort();
     this.cancelTimer?.();
     this.cancelTimer = null;
@@ -236,7 +247,19 @@ export class UploadRunner {
     }
   }
 
-  // Sets the timer for a pause or the next backoff, and reports what the runner now waits for. A
+  private log(state: string): void {
+    if (state === this.logged) return;
+    this.logged = state;
+    this.deps.log?.(`Uploads: ${state}`);
+  }
+
+  private report(userId: string, activity: RunnerActivity): void {
+    this.log(activity);
+    this.deps.activity?.(userId, activity);
+  }
+
+  // Sets the timer for a pause, the next backoff or a closed gate, and reports what the runner now
+  // waits for. A
   // pass cut short by a suspension or an account change reports nothing: its report would belong
   // to the protection or the account that ended.
   private async wakeLater(userId: string, pass: Pass): Promise<void> {
@@ -246,6 +269,14 @@ export class UploadRunner {
     } else if (pass === 'idle') {
       try {
         at = await (await this.deps.store()).nextWake(userId, this.deps.now());
+      } catch {
+        at = null;
+      }
+    } else if (pass === 'offline' || pass === 'cellular') {
+      try {
+        const store = await this.deps.store();
+        const waiting = await store.nextUpload(userId, Number.MAX_SAFE_INTEGER, []);
+        if (waiting) at = this.deps.now() + GATE_RECHECK_MS;
       } catch {
         at = null;
       }
@@ -262,7 +293,7 @@ export class UploadRunner {
         Math.max(0, at - this.deps.now()),
       );
     }
-    this.deps.activity?.(userId, at !== null || pass === 'paused' ? 'backoff' : pass);
+    this.report(userId, pass === 'paused' || (pass === 'idle' && at !== null) ? 'backoff' : pass);
   }
 
   private live(userId: string, signal: AbortSignal): boolean {
@@ -360,7 +391,7 @@ export class UploadRunner {
             ended = 'idle';
             break;
           }
-          this.deps.activity?.(userId, 'uploading');
+          this.report(userId, 'uploading');
           const attempt = await this.attempt(store, item, signal, copyInFlight);
           if (attempt === 'outage') {
             this.pausedUntil = this.deps.now() + RUNNER_PAUSE_MS;
