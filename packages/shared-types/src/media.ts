@@ -357,9 +357,9 @@ export type ListUploadersResponse = z.infer<typeof ListUploadersResponse>;
  * - Allowed while the album is closed or the event is archived.
  *
  * Refusals, in order (hb §5.3): 401 `no_session`; 400 `invalid_request` for a non-uuid path id;
- * 404 `not_found` for an unknown, unprocessed or soft-deleted photo, or a soft-deleted event;
- * 403 `not_member` for a non-active member of the photo's event; 403 `wrong_role` for a
- * Photographer.
+ * 404 `not_found` for an unknown, unprocessed or soft-deleted photo, a soft-deleted event, or a
+ * caller who is not an active member of the photo's event, so they learn nothing about the id;
+ * 403 `wrong_role` for a Photographer.
  */
 export const MediaDetailResponse = z.object({
   hasPrivacyBlur: z.boolean(),
