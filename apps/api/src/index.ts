@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node';
 import { pino } from 'pino';
 
 import { createApp } from './app';
@@ -6,6 +7,7 @@ import { createDatabase } from './db/sql';
 import { createKeyFetcher, createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
 import { createR2 } from './lib/r2';
 import { createTokenVerifier } from './middleware/auth';
+import { createApiServer, stopServer } from './server';
 import { createAlbumStore } from './services/album';
 import { createAttendeeStore } from './services/attendees';
 import { createBlurRegionStore } from './services/blur-regions';
@@ -24,7 +26,7 @@ import {
   createSetAvatar,
   createUpdateProfile,
 } from './services/profiles';
-import { createNotifier, createPushStore } from './services/push';
+import { createNotifier, createPushStore, trackSends } from './services/push';
 import { createReferenceStore } from './services/references';
 import { createReviewQueueStore } from './services/review-queue';
 import { createSubEventStore } from './services/sub-events';
@@ -72,8 +74,9 @@ const fetchKeys = createKeyFetcher(config.env.SUPABASE_URL, config.env.SUPABASE_
   timeoutMs: SUPABASE_TIMEOUT_MS,
 });
 const r2 = createR2(r2Settings(config.env));
+const pushes = trackSends(createNotifier({ store: createPushStore(sql), logger }));
 
-createApp({
+const app = createApp({
   logger,
   checkDatabase: createDatabaseCheck(sql, logger),
   verifyToken: createTokenVerifier(authClient, fetchKeys),
@@ -82,7 +85,7 @@ createApp({
   setAvatar: createSetAvatar(sql),
   consent: createConsentStore(sql),
   pushTokens: createPushTokenStore(sql),
-  notifier: createNotifier({ store: createPushStore(sql), logger }),
+  notifier: pushes.notifier,
   events: createEventStore(sql),
   attendees: createAttendeeStore(sql),
   joinRequests: createJoinRequestStore(sql),
@@ -103,10 +106,29 @@ createApp({
   objectExists: r2.objectExists,
   objectSize: r2.objectSize,
   deleteObject: r2.deleteObject,
-}).listen(config.port, (error) => {
-  if (error) {
-    logger.fatal(error, 'API failed to start');
-    process.exit(1);
-  }
-  logger.info({ port: config.port }, 'API listening');
 });
+
+const server = createApiServer(app);
+server.once('error', (error) => {
+  logger.fatal(error, 'API failed to start');
+  process.exit(1);
+});
+server.listen(config.port, () => logger.info({ port: config.port }, 'API listening'));
+
+// systemd sends SIGTERM on every deploy and restart, and a terminal sends SIGINT.
+async function stop(signal: NodeJS.Signals): Promise<void> {
+  logger.info({ signal }, 'API stopping');
+  const finished = await stopServer(
+    server,
+    async () => {
+      await pushes.settled();
+      await sql.end();
+      await Sentry.close(2000);
+    },
+    { logger },
+  );
+  if (!finished) logger.warn('API stopped with work still running');
+  process.exit(0);
+}
+process.once('SIGTERM', (signal) => void stop(signal));
+process.once('SIGINT', (signal) => void stop(signal));

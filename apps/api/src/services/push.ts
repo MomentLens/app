@@ -318,6 +318,32 @@ export function createNotifier({ store, logger, fetch: send = fetch }: NotifierD
   };
 }
 
+// The same notifier, with a way to wait for the sends it has started. No request waits for its push,
+// so a stopping API has to (server.ts).
+export function trackSends(notifier: Notifier): {
+  notifier: Notifier;
+  settled: () => Promise<void>;
+} {
+  const running = new Set<Promise<void>>();
+  const track = (send: Promise<void>): Promise<void> => {
+    running.add(send);
+    void send.finally(() => running.delete(send));
+    return send;
+  };
+  return {
+    notifier: {
+      joinRequested: (...args) => track(notifier.joinRequested(...args)),
+      requestsDecided: (...args) => track(notifier.requestsDecided(...args)),
+      albumChanged: (...args) => track(notifier.albumChanged(...args)),
+      eventArchived: (...args) => track(notifier.eventArchived(...args)),
+      eventDeleted: (...args) => track(notifier.eventDeleted(...args)),
+    },
+    settled: async () => {
+      await Promise.all(running);
+    },
+  };
+}
+
 interface ExpoMessage {
   to: string;
   title: string;
