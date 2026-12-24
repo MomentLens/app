@@ -5,7 +5,8 @@
 // It reads two URLs. TEST_DATABASE_URL is the momentlens_api login, which every store uses.
 // TEST_ADMIN_DATABASE_URL is a role that can insert into auth.users, which is how these tests
 // create accounts, since Auth is not in the loop. Without both, the file is skipped. Plain
-// `pnpm test` skips it. Accounts use @store.test, and afterAll deletes them.
+// `pnpm test` skips it, and verify.mjs's rls check runs it beside rls.test.ts on the throwaway
+// Postgres. Accounts use @store.test, and afterAll deletes them.
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
@@ -288,6 +289,10 @@ describeDb('the API stores against Postgres', () => {
       }),
     ]);
     expect(served[0]?.processedAt).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+\+00:00$/);
+    // Asked for under another event, this event's photo is not there (root invariant 3).
+    expect(
+      await createMediaImagesStore(sql).findForServing(randomUUID(), [mediaId], guestId),
+    ).toEqual([]);
   });
 
   // The serving read's subject join on the real schema (hb §5.2, D-63). Two subjects in one photo,

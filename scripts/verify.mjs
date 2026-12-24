@@ -283,7 +283,8 @@ add('worker', 'worker ruff format', () => py(), ['-m', 'ruff', 'format', '--chec
   need: pyNeed,
 });
 add('worker', 'worker pytest', () => py(), ['-m', 'pytest'], { cwd: 'worker', need: pyNeed });
-// Against CI's throwaway database (scripts/localdb.mjs sets RLS_LOCAL_DB) it runs rls.test.ts alone:
+// Against CI's throwaway database (scripts/localdb.mjs sets RLS_LOCAL_DB) it runs rls.test.ts and
+// database.test.ts, the one test of the image-serving query on a real Postgres:
 // r2-bucket.test.ts needs the real bucket, and runs with test:rls through the tunnel (D-197).
 const localDb = process.env.RLS_LOCAL_DB === '1';
 add(
@@ -301,11 +302,19 @@ add(
         '--experimental-vm-modules',
         'node_modules/jest/bin/jest.js',
         'tests/integration/rls.test.ts',
+        'tests/integration/database.test.ts',
         '--maxConcurrency=16',
       ]
     : ['--filter', 'api', 'test:rls'],
   {
-    env: localDb ? { REQUIRE_SUPABASE: '1' } : {},
+    // database.test.ts reads the two logins under names of its own, and skips without them.
+    env: localDb
+      ? {
+          REQUIRE_SUPABASE: '1',
+          TEST_DATABASE_URL: process.env.API_DATABASE_URL,
+          TEST_ADMIN_DATABASE_URL: process.env.DATABASE_URL,
+        }
+      : {},
     gate: () => gate(['supabase/', 'apps/api/', ...SUITE_TOOLING]),
     need: () => {
       // The five settings rls.test.ts reads (D-164).

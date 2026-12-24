@@ -475,6 +475,8 @@ git push --force-with-lease
 
 The force push drops the PR's approval, so wait for its checks and get it approved once more, then merge it. A code owner's own bottom PR merges with `--admin` instead.
 
+**Planted bugs show whether a test would notice.** `node scripts/mutate.mjs` plants one bug at a time from `scripts/mutations.mjs` in a temporary copy, runs that package's tests and prints which bugs they missed, for each root invariant and human-read surface. A pull request that changes a line named in that list updates the list too, because CI fails until every planted bug matches the code again. CI does not run the bugs themselves. Run them by hand with `--inv`, `--surface` or `--suite` after changing code an invariant covers.
+
 **Conventional commits** (`feat:`, `fix:`, `chore:`). Makes `git log` useful when you are trying to remember why something changed three weeks ago. Never put anyone's name in a collaboration list or include co-author trailers (`Co-authored-by:`) in commits. PR titles and descriptions carry no tool attribution either, such as a "Generated with Claude Code" line.
 
 **Issue tracking:** GitHub Projects, a simple Kanban board mapped to the phases in §14. Do not reach for Jira.
