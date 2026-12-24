@@ -6582,7 +6582,7 @@ if (project === null) {
         expect(ok.error).toBeNull();
       });
 
-      it('refuses in the contract order and sends exactly one message per add and remove', async () => {
+      it('refuses in the contract order, and sends no second message while one waits', async () => {
         const f = await fixture();
         const unprocessed = await seedPhoto(f.event.id, f.subEventId, f.a.id, { processed: false });
         const deleted = await seedPhoto(f.event.id, f.subEventId, f.a.id);
@@ -6650,14 +6650,23 @@ if (project === null) {
 
           // A closed album takes a region (D-170).
           await tx`update public.event set album_open = false where id = ${f.event.id}`;
-          await expect(api.add(f.a.id, f.photo)).resolves.toMatchObject({ outcome: 'added' });
-          expect(await messagesFor(tx, f.photo)).toBe(2);
+          // The first message still waits, so it covers this region and nothing else is sent.
+          await expect(api.add(f.a.id, f.photo)).resolves.toEqual({
+            outcome: 'added',
+            role: 'admin',
+            message_id: null,
+          });
+          expect(await messagesFor(tx, f.photo)).toBe(1);
 
           // Another Guest cannot remove it; its drawer can, once.
           await expect(api.remove(f.g2.id, mine)).resolves.toMatchObject({
             outcome: 'not_drawer',
             media_id: null,
           });
+          // Once a worker has read the message it may have missed the change, so a new one is sent.
+          await tx`
+            update pgmq.q_jobs set read_ct = 1
+            where message->>'job' = 'blur_region' and message->>'media_id' = ${f.photo}`;
           await expect(api.remove(f.g.id, mine)).resolves.toEqual({
             outcome: 'removed',
             role: 'guest',
@@ -6665,14 +6674,21 @@ if (project === null) {
             message_id: expect.any(Number),
           });
           await expect(api.remove(f.g.id, mine)).resolves.toMatchObject({ outcome: 'not_found' });
-          expect(await messagesFor(tx, f.photo)).toBe(3);
+          expect(await messagesFor(tx, f.photo)).toBe(2);
 
           // The Admin removes a departed drawer's region.
           await expect(api.remove(f.a.id, departed)).resolves.toMatchObject({
             outcome: 'removed',
             role: 'admin',
+            message_id: null,
           });
-          expect(await messagesFor(tx, f.photo)).toBe(4);
+          expect(await messagesFor(tx, f.photo)).toBe(2);
+
+          // A message for another photo covers nothing here.
+          await expect(api.add(f.g.id, second)).resolves.toMatchObject({
+            outcome: 'added',
+            message_id: expect.any(Number),
+          });
 
           // A deleted event is 404 for its Admin too.
           await tx`update public.event set deleted_at = now() where id = ${f.event.id}`;
@@ -6757,6 +6773,49 @@ if (project === null) {
         await expect(regionIds(photo)).resolves.toEqual([mine]);
         expect(await messagesFor(owner, photo)).toBe(1);
         await dropMessages(photo);
+      });
+
+      // Root invariant 6: a worker that read the waiting message before the new region committed
+      // would rebuild the photo without it, and nothing would rebuild it again.
+      it('keeps the waiting message from every worker until the region it covers is saved', async () => {
+        const f = await fixture();
+        // Hidden for ten minutes, so the dev server's worker leaves it alone. It counts as waiting.
+        await owner`
+          select pgmq.send(
+            'jobs', jsonb_build_object('job', 'blur_region', 'media_id', ${f.photo}::text), 600)`;
+        // What pgmq.read does to take a message, for this photo's alone. The definition is checked, so
+        // a pgmq that takes messages another way fails here.
+        const [read] = await owner<{ body: string }[]>`
+          select string_agg(pg_get_functiondef(p.oid), '') as body
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'pgmq' and p.proname = 'read'`;
+        expect(read?.body).toMatch(/FOR UPDATE SKIP LOCKED/i);
+        const take = (sql: Sql | postgres.TransactionSql) => sql`
+          select msg_id from pgmq.q_jobs
+          where message->>'job' = 'blur_region' and message->>'media_id' = ${f.photo}
+          for update skip locked`;
+        expect(await take(owner)).toHaveLength(1);
+
+        await rolledBack(async (_tx, api) => {
+          await expect(api.add(f.g.id, f.photo)).resolves.toMatchObject({
+            outcome: 'added',
+            message_id: null,
+          });
+          expect(await take(owner)).toHaveLength(0);
+        });
+        expect(await take(owner)).toHaveLength(1);
+
+        // The other way round: a worker is taking the message, so the region sends its own at once.
+        await owner.begin(async (worker) => {
+          expect(await take(worker)).toHaveLength(1);
+          await rolledBack(async (_tx, api) => {
+            await expect(api.add(f.g.id, f.photo)).resolves.toMatchObject({
+              outcome: 'added',
+              message_id: expect.any(Number),
+            });
+          });
+        });
+        await dropMessages(f.photo);
       });
 
       it('answers not_found to an add that waited on a delete of its photo (the media row lock)', async () => {
