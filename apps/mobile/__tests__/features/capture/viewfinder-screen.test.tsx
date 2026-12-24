@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createElement, type ReactElement } from 'react';
-import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { Alert, AppState, BackHandler, Platform, type AppStateStatus } from 'react-native';
 import { ViewfinderScreen } from '@/features/capture/viewfinder-screen';
 import { discardCameraPhoto } from '@/features/capture/runtime';
 import { renderer, type TestTree } from '../../../test-support/renderer';
@@ -9,6 +9,7 @@ const mockTake = jest.fn(async () => ({ uri: 'file:///photo.jpg', width: 4000, h
 const mockSizes = jest.fn(async () => ['4000x3000']);
 const mockPermission = jest.fn(async () => true);
 const mockDismiss = jest.fn();
+const mockPersist = jest.fn(async () => undefined);
 const mockEvent = { event: { id: 'event' } };
 const mockSchedule = {
   subEvents: [{ id: 'sub', startsAt: '2026-10-10T00:00:00Z', endsAt: '2026-10-11T00:00:00Z' }],
@@ -101,7 +102,7 @@ jest.mock('@/features/capture/runtime', () => ({
       permission: () => mockPermission(),
       exclude: async () => {},
       take,
-      persist: async () => {},
+      persist: () => mockPersist(),
       claimGallery: async () => true,
       saveGallery: async () => {},
       galleryResult: async () => {},
@@ -112,6 +113,7 @@ jest.mock('@/features/capture/runtime', () => ({
 
 let tree: TestTree;
 let changeState: (state: AppStateStatus) => void;
+let pressBack: () => boolean | null | undefined;
 const viewfinder = () => tree.root.findByType('Viewfinder');
 const camera = () => tree.root.findByType('Camera');
 const problem = () =>
@@ -138,6 +140,8 @@ beforeEach(() => {
   AppState.currentState = 'active';
   mockMounts.count = 0;
   mockTake.mockClear();
+  mockDismiss.mockClear();
+  mockPersist.mockReset().mockResolvedValue(undefined);
   mockSizes.mockClear();
   jest.mocked(discardCameraPhoto).mockClear();
   mockPermission.mockReset().mockResolvedValue(true);
@@ -145,6 +149,11 @@ beforeEach(() => {
     changeState = listener;
     return { remove: jest.fn() };
   });
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_type, listener) => {
+    pressBack = listener as typeof pressBack;
+    return { remove: jest.fn() };
+  });
+  jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 });
 afterEach(async () => {
   if (tree) await flush(() => tree.unmount());
@@ -243,5 +252,99 @@ describe('native viewfinder lifecycle', () => {
     await flush(() => grant(true));
     await flush(() => tree.unmount());
     expect(mockTake).not.toHaveBeenCalled();
+  });
+
+  // A shot the camera hands over when the test says so.
+  function slowShot() {
+    let hand!: (photo: { uri: string; width: number; height: number }) => void;
+    mockTake.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          hand = resolve;
+        }),
+    );
+    return () => hand({ uri: 'file:///photo.jpg', width: 4000, height: 3000 });
+  }
+
+  it.each(['Back', 'Close'])('%s right after the shutter waits for the photo', async (way) => {
+    await open();
+    const hand = slowShot();
+    await flush(() => viewfinder().props.onShutter());
+    await flush(() => {
+      if (way === 'Back') expect(pressBack()).toBe(true);
+      else viewfinder().props.onClose();
+    });
+    expect(mockDismiss).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType('Camera')).toHaveLength(1);
+    await flush(hand);
+    expect(mockPersist).toHaveBeenCalledTimes(1);
+    expect(mockDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves at once when no shot is with the camera', async () => {
+    await open();
+    expect(pressBack()).toBe(false);
+    await flush(() => viewfinder().props.onClose());
+    expect(mockDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting after 3 s, and says so if the photo never came', async () => {
+    await open();
+    let fail!: (error: Error) => void;
+    mockTake.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    await flush(() => viewfinder().props.onShutter());
+    await flush(() => viewfinder().props.onClose());
+    await flush(() => jest.advanceTimersByTime(2_999));
+    expect(mockDismiss).not.toHaveBeenCalled();
+    await flush(() => jest.advanceTimersByTime(1));
+    expect(mockDismiss).toHaveBeenCalledTimes(1);
+    await flush(() => tree.unmount());
+    await flush(() => fail(new Error('The camera could not take the photo.')));
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Photo not saved',
+      'The camera could not take the photo.',
+    );
+  });
+
+  it('frees the shutter while the photo saves, and saves it after the screen closes', async () => {
+    await open();
+    let save!: () => void;
+    mockPersist.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          save = () => resolve(undefined);
+        }),
+    );
+    await flush(() => viewfinder().props.onShutter());
+    expect(viewfinder().props.busy).toBe(false);
+    await flush(() => viewfinder().props.onShutter());
+    expect(mockTake).toHaveBeenCalledTimes(2);
+    await flush(() => tree.unmount());
+    await flush(save);
+    expect(mockPersist).toHaveBeenCalledTimes(2);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('says a photo was not saved when the save fails after the screen closed', async () => {
+    await open();
+    let fail!: () => void;
+    mockPersist.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new Error('disk'));
+        }),
+    );
+    await flush(() => viewfinder().props.onShutter());
+    await flush(() => tree.unmount());
+    await flush(fail);
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Photo not saved',
+      expect.stringContaining('Check free space'),
+    );
   });
 });
