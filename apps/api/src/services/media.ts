@@ -624,18 +624,17 @@ export async function completeUpload(
 }
 
 // GET /media/{mediaId} (spec §2.5.6, arch:media, D-179). Viewer-scoped blur and flag booleans for
-// active Guests and the event Admin; Photographers get 403 wrong_role.
+// active Guests and the event Admin; Photographers get 403 wrong_role, everyone else 404.
 export async function getMediaDetail(
   media: MediaStore,
   userId: string,
   mediaId: string,
 ): Promise<MediaDetailResponse> {
   const found = await media.detail(mediaId, userId);
-  if (found.outcome === 'not_found') {
+  // One answer for both, so nobody outside the event learns that the photo exists. The phone rechecks
+  // the event on a 404 as on a 403, so a removed member still reaches Access Removed.
+  if (found.outcome !== 'active') {
     throw new ApiError('not_found', 'No such photo');
-  }
-  if (found.outcome === 'not_member') {
-    throw new ApiError('not_member', 'Not an active member of this event');
   }
   if (found.role === 'photographer') {
     throw new ApiError('wrong_role', 'Photographers cannot view photo detail');
