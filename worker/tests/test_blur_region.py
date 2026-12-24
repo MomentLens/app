@@ -457,3 +457,26 @@ def test_each_face_records_the_subject_the_rebuilt_files_blur_it_for(monkeypatch
     drain(make_worker(store, storage))
 
     assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [None, b]
+
+
+@pytest.mark.parametrize("status", ["removed", "blocked"])
+def test_a_former_member_with_do_not_publish_on_stays_blurred_when_a_region_is_drawn(
+    monkeypatch, status
+):
+    """The job plans against flagged references, never the active members' ones (D-175)."""
+    monkeypatch.setattr(matching, "MATCH_THRESHOLD", 0.9)
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _ = photo(store, storage, version=1)
+    with_faces(store, media_id)
+    event_id = store.state.media[media_id]["event_id"]
+    gone = store.add_member(event_id, unit(0), status=status, dnp=True)
+    upload = storage.objects[f"{media_id}/upload.jpg"]
+
+    drain(make_worker(store, storage))
+
+    row = store.state.media[media_id]
+    out = decoded(storage.objects[row["public_key"]])
+    ref = decoded(blur.encode_full(images.decode(upload)))
+    assert core_changed(out, ref, FACE_CORES[0]) > 40
+    assert core_changed(out, ref, FACE_CORES[1]) < 3
+    assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [gone, None]

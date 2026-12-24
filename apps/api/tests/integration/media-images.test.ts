@@ -407,6 +407,44 @@ describe('POST /events/:eventId/media/images', () => {
     expect(Object.keys(body.images)).toEqual([publishedId]);
   });
 
+  // A published row with one of its public files missing. Nothing should write one, and if
+  // something does, the photo is left out: the upload is the unblurred file (root invariants 3, 13).
+  for (const [size, missing] of [
+    ['full', { publicKey: null }],
+    ['thumbnail', { publicThumbKey: null }],
+  ] as const) {
+    it(`leaves out a processed photo with no public file for ${size}, never the upload`, async () => {
+      const mediaId = randomUUID();
+      mediaImagesStore.records = [
+        {
+          id: mediaId,
+          eventId,
+          uploaderUserId: GUEST,
+          uploadKey: `${mediaId}/upload.jpg`,
+          uploadThumbKey: `${mediaId}/upload_thumb.webp`,
+          publicKey: `${mediaId}/public_v1.jpg`,
+          publicThumbKey: `${mediaId}/public_thumb_v1.webp`,
+          variantVersion: 1,
+          processedAt: '2026-10-06T10:00:00.000Z',
+          deletedAt: null,
+          ...missing,
+        },
+      ];
+
+      // The uploader, another Guest and the Admin alike.
+      for (const token of ['token-guest', 'token-other-guest', 'token-admin']) {
+        const res = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mediaIds: [mediaId], size }),
+        });
+        expect(res.status).toBe(200);
+        expect(MediaImagesResponse.parse(await res.json()).images).toEqual({});
+      }
+      expect(signedGets).toEqual([]);
+    });
+  }
+
   it('allows a Photographer to get only their own published photos signed, omitting others', async () => {
     const ownPhotoId = randomUUID();
     const guestPhotoId = randomUUID();
