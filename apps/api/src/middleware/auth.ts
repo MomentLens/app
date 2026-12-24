@@ -5,6 +5,8 @@ import type { Request, RequestHandler } from 'express';
 import { z } from 'zod';
 
 import type { Supabase } from '../db/supabase';
+import { createKeyFinder } from '../lib/signing-keys';
+import type { SigningKey } from '../lib/signing-keys';
 import { ApiError } from './errors';
 
 export interface AuthUser {
@@ -40,10 +42,10 @@ function rejectsToken(error: unknown): boolean {
 }
 
 // Checks a Supabase access token with getClaims (D-109). The project signs with an asymmetric key,
-// so getClaims verifies the signature and expiry against the project's JWKS, which it fetches once
-// and caches for ten minutes. It falls back to asking Auth only for a token it cannot check
-// locally, an HS256 token or a kid the project does not publish, and Auth rejects any token it did
-// not sign.
+// so getClaims verifies the signature and expiry against the key Auth publishes for the token's kid,
+// which lib/signing-keys.ts finds and getClaims is handed. On its own getClaims asks Auth about any
+// token it cannot check locally, an HS256 token or a kid the project does not publish, so anyone
+// could make the API call Auth with every forged token. Such a token is refused before getClaims.
 //
 // Neither getClaims nor this check can see a sign-out: an access token stays valid until it
 // expires, up to an hour (D-109, Cost).
@@ -54,9 +56,11 @@ function rejectsToken(error: unknown): boolean {
 // once and remembered ones when they expire, within the hour a sign-out already takes.
 export function createTokenVerifier(
   supabase: Supabase,
+  fetchKeys: () => Promise<unknown>,
   { now = Date.now, max = MAX_REMEMBERED }: { now?: () => number; max?: number } = {},
 ): VerifyToken {
   const remembered = new Map<string, { id: string; exp: number }>();
+  const findKey = createKeyFinder(fetchKeys, now);
 
   return async (token) => {
     const digest = hash('sha256', token, 'base64');
@@ -67,14 +71,21 @@ export function createTokenVerifier(
       remembered.delete(digest);
     }
 
+    let key: SigningKey | null;
+    try {
+      key = await findKey(token);
+    } catch (cause) {
+      throw new Error('Could not check the access token with Supabase Auth', { cause });
+    }
+    if (key === null) return null;
+
     let result: Awaited<ReturnType<Supabase['auth']['getClaims']>>;
     try {
-      result = await supabase.auth.getClaims(token);
+      result = await supabase.auth.getClaims(token, { jwks: { keys: [key] } });
     } catch {
       // getClaims throws instead of returning an error for some malformed tokens: a header or
-      // payload that is base64url but not JSON, a header that is not an object, an alg it has no
-      // algorithm for. Its network failures come back as returned errors, so every throw here is
-      // about the token.
+      // payload that is base64url but not JSON. It has its key, so it makes no request, and every
+      // throw here is about the token.
       return null;
     }
     if (result.error) {

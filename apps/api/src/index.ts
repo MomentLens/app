@@ -3,7 +3,7 @@ import { pino } from 'pino';
 import { createApp } from './app';
 import { loadEnv, r2Settings } from './config';
 import { createDatabase } from './db/sql';
-import { createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
+import { createKeyFetcher, createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
 import { createR2 } from './lib/r2';
 import { createTokenVerifier } from './middleware/auth';
 import { createAlbumStore } from './services/album';
@@ -68,12 +68,15 @@ const authClient = createServerClient(
   config.env.SUPABASE_PUBLISHABLE_KEY,
   { timeoutMs: SUPABASE_TIMEOUT_MS },
 );
+const fetchKeys = createKeyFetcher(config.env.SUPABASE_URL, config.env.SUPABASE_PUBLISHABLE_KEY, {
+  timeoutMs: SUPABASE_TIMEOUT_MS,
+});
 const r2 = createR2(r2Settings(config.env));
 
 createApp({
   logger,
   checkDatabase: createDatabaseCheck(sql, logger),
-  verifyToken: createTokenVerifier(authClient),
+  verifyToken: createTokenVerifier(authClient, fetchKeys),
   findProfile: createFindProfile(sql),
   updateProfile: createUpdateProfile(sql),
   setAvatar: createSetAvatar(sql),
