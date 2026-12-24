@@ -5,7 +5,7 @@ import type {
   PersistedClient,
   PersistQueryClientOptions,
 } from '@tanstack/react-query-persist-client';
-import { addNetworkStateListener, type NetworkState } from 'expo-network';
+import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import { AppState, Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
@@ -150,6 +150,25 @@ export function isOnline(state: NetworkState): boolean {
   return state.isConnected !== false && state.isInternetReachable !== false;
 }
 
+// Asks the phone for its network now. expo-network's event is the only other thing that changes the
+// answer, and a phone that misses the event saying the network came back stays offline to the whole
+// app until the next change. Returns the current answer when the phone cannot be asked.
+//
+// Android can go on naming a network it has just lost as the active one (expo/expo#37972). Believed
+// then, that answer would mark the phone online, and the real return would no longer be a change that
+// wakes anything. So a fresh report of being offline stands for LOSS_SETTLES_MS.
+const LOSS_SETTLES_MS = 5_000;
+let wentOfflineAt = -Infinity;
+export async function recheckOnline(): Promise<boolean> {
+  if (Date.now() - wentOfflineAt < LOSS_SETTLES_MS) return onlineManager.isOnline();
+  try {
+    onlineManager.setOnline(isOnline(await getNetworkStateAsync()));
+  } catch {
+    // Keeps the last answer.
+  }
+  return onlineManager.isOnline();
+}
+
 // React Native has no browser online event, so TanStack Query would believe the phone is always
 // online and never refetch on reconnect. expo-network tells it instead, and the event, the Events
 // list and the schedule refetch when the network comes back (D-118, D-121).
@@ -158,7 +177,15 @@ onlineManager.setEventListener((setOnline) => {
     return undefined;
   }
   const subscription = addNetworkStateListener((state) => {
-    setOnline(isOnline(state));
+    const online = isOnline(state);
+    if (!online) wentOfflineAt = Date.now();
+    setOnline(online);
   });
-  return () => subscription.remove();
+  const appState = AppState.addEventListener('change', (state) => {
+    if (state === 'active') void recheckOnline();
+  });
+  return () => {
+    subscription.remove();
+    appState.remove();
+  };
 });

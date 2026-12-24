@@ -35,6 +35,7 @@ const mockPreflight = jest.fn(async (..._args: unknown[]) => ({
   photoUploadUrl: 'https://r2.example.test/photo?sig=1',
   thumbnailUploadUrl: 'https://r2.example.test/thumb?sig=1',
 }));
+const mockRecheckOnline = jest.fn(async () => false);
 const mockComplete = jest.fn(async () => ({ status: 'completed' as const }));
 
 jest.mock('../../../modules/local-media', () => ({ excludeMediaFromBackup: () => mockExclude() }));
@@ -72,6 +73,7 @@ jest.mock('react-native-mmkv', () => ({
 }));
 jest.mock('@/lib/query-client', () => ({
   queryClient: mockQueryClient,
+  recheckOnline: () => mockRecheckOnline(),
 }));
 jest.mock('@/lib/supabase', () => ({
   supabase: {
@@ -486,6 +488,28 @@ describe('a failed backup exclusion', () => {
     expect(await queue.listForEvent('A', EVENT)).toMatchObject([
       { state: 'uploaded', mediaId: MEDIA },
     ]);
+  });
+});
+
+describe('a phone that missed the event saying it is back online (#298)', () => {
+  it('asks the phone again before a pass stops, and uploads', async () => {
+    let online!: typeof import('@tanstack/react-query').onlineManager;
+    jest.isolateModules(() => {
+      queue = jest.requireActual<typeof QueueModule>('@/features/upload-queue/queue');
+      auth = jest.requireActual<typeof AuthModule>('@/stores/auth');
+      online =
+        jest.requireActual<typeof import('@tanstack/react-query')>(
+          '@tanstack/react-query',
+        ).onlineManager;
+    });
+    auth.useAuthStore.setState({ status: 'signedIn', userId: 'A' });
+    online.setOnline(false);
+    await queue.enqueue('A', EVENT, SUB, { uri: 'file:///picker/photo.jpg', capturedAt: null });
+    await queue.runUploads();
+    expect(mockPreflight).not.toHaveBeenCalled();
+    mockRecheckOnline.mockResolvedValue(true);
+    await queue.runUploads();
+    expect(await queue.listForEvent('A', EVENT)).toMatchObject([{ state: 'uploaded' }]);
   });
 });
 

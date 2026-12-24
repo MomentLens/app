@@ -6,6 +6,8 @@ import {
   persistQueryClientSubscribe,
 } from '@tanstack/react-query-persist-client';
 
+import { AppState, type AppStateStatus } from 'react-native';
+
 import type * as LogoutModule from '@/features/auth/logout';
 import type * as QueryClientModule from '@/lib/query-client';
 import type * as StoreModule from '@/stores/auth';
@@ -41,11 +43,13 @@ jest.mock('@/features/join/pending-invite', () => ({ clearPendingInvite: () => u
 // The listener query-client.ts hands expo-network, so a test can say the network came or went.
 let mockNetworkListener:
   ((state: { isConnected?: boolean; isInternetReachable?: boolean }) => void) | null = null;
+const mockNetworkState = jest.fn<() => Promise<{ isConnected?: boolean }>>();
 jest.mock('expo-network', () => ({
   addNetworkStateListener: (listener: typeof mockNetworkListener) => {
     mockNetworkListener = listener;
     return { remove: () => undefined };
   },
+  getNetworkStateAsync: () => mockNetworkState(),
 }));
 
 const EVENT_ID = '6f1c2a4e-8d3b-4c5a-9e7f-0a1b2c3d4e5f';
@@ -269,6 +273,45 @@ describe('reconnect', () => {
       mockNetworkListener?.({ isConnected: true });
       expect(onlineManager.isOnline()).toBe(true);
     });
+  });
+
+  it('asks the phone again when the app comes back, in case the event was missed (#298)', async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = [];
+    const listen = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((_type, listener) => {
+        listeners.push(listener);
+        return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+      });
+    let lib!: typeof QueryClientModule;
+    let online!: typeof import('@tanstack/react-query').onlineManager;
+    jest.isolateModules(() => {
+      lib = jest.requireActual<typeof QueryClientModule>('@/lib/query-client');
+      online =
+        jest.requireActual<typeof import('@tanstack/react-query')>(
+          '@tanstack/react-query',
+        ).onlineManager;
+    });
+    launched.push({ lib } as App);
+    listen.mockRestore();
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(1_000_000);
+    mockNetworkListener?.({ isConnected: false, isInternetReachable: false });
+    mockNetworkState.mockResolvedValue({ isConnected: true });
+    // Android can still name the lost network for a moment, so a fresh loss is believed.
+    now.mockReturnValue(1_004_999);
+    expect(await lib.recheckOnline()).toBe(false);
+    now.mockReturnValue(1_005_000);
+    for (const listener of listeners) listener('background');
+    expect(online.isOnline()).toBe(false);
+    for (const listener of listeners) listener('active');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(online.isOnline()).toBe(true);
+    // A phone that cannot be asked keeps the last answer.
+    mockNetworkState.mockRejectedValue(new Error('no network service'));
+    expect(await lib.recheckOnline()).toBe(true);
+    now.mockRestore();
   });
 
   it('never pauses a query or a write for want of a network, so an Admin write is refused, not queued', () => {
