@@ -12,7 +12,7 @@ Detail in Handbook §5 and §7. Tables and who may see what: `docs/ARCHITECTURE.
 
 This is not ceremony. It means "is this event's guest limit reached" is testable without an HTTP server, and it is what keeps three people out of one giant `routes.ts`.
 
-Auth middleware verifies the Supabase JWT with supabase-js `getClaims`, which checks it against the project's cached signing keys, and attaches the user to `req.user` (D-109). A token that passed is remembered under its SHA-256 until it expires, so its next request skips that check (D-207). Do not hand-roll JWT verification. Nothing downstream re-checks identity.
+Auth middleware verifies the Supabase JWT with supabase-js `getClaims`, which checks it against the project's cached signing keys, and attaches the user to `req.user` (D-109). A token that passed is remembered under its SHA-256 until it expires, so its next request skips that check (D-207). A token that names a key Auth does not publish, or another algorithm, is refused before `getClaims`, so a forged one never makes the API call Auth (`src/lib/signing-keys.ts`). Do not hand-roll JWT verification. Nothing downstream re-checks identity.
 
 Request and response shapes are zod schemas in `packages/shared-types`, imported by both sides. Paths, the one error body and the status codes are Handbook §5.3; follow it for every endpoint. The repo has no OpenAPI generator, and adding one is separate project work, so a slice does not add it (D-152, D-156, D-157).
 
@@ -31,7 +31,7 @@ A store takes the `Sql` pool from `src/db/sql.ts` and queries with postgres.js t
 - A statement still running after 3 seconds is cancelled with code `57014`.
 - A unit test fakes the SQL with `tests/support/fake-sql.ts`. `tests/integration/database.test.ts` runs the stores against a real Postgres with Supabase's roles.
 
-Every endpoint ships with a negative authorization test: another user, another event, the wrong role. Those tests do the job RLS would otherwise do.
+Every endpoint ships with a negative authorization test: another user, another event, the wrong role. Those tests do the job RLS would otherwise do. `tests/integration/routes.test.ts` fails for a route that names none.
 
 The app cannot read or write tables directly (root invariant 14). When a screen needs data, add an endpoint. Never add an RLS policy to make a client query work.
 
@@ -114,7 +114,7 @@ On the client's completion call, look up the row first. A row that no longer exi
 - **Only the uploader or the event's Admin deletes a photo, and the delete is permanent** (D-130). `DELETE /media/{mediaId}` answers anyone else 403 and calls `delete_media`, which sets `deleted_at` and enqueues `media_delete`. No endpoint clears `deleted_at`.
 - **Refuse to delete the last accepted reference in an event while Do Not Publish is on in that event** (root invariant 8, D-87, D-129, D-141). References belong to one event: matching, Find My Photos and the activation check read only that event's rows, and the profile photo is never one. A new reference photo is inserted `pending`; the worker accepts or rejects it, and the app polls its status (D-91).
 - **Blur regions** (D-83): any Guest or the Admin creates one on a photo they can see; only its drawer or the Admin deletes one; each change enqueues `blur_region`. A Photographer never draws one.
-- `pino` for logging, `helmet` for headers.
+- `pino` for logging, `helmet` for headers. Every request logs one line with its route pattern, status and milliseconds, and never an id, a query string or a user (`src/middleware/request-log.ts`).
 - **Sentry starts in `src/instrument.ts`, preloaded with `node --import`** by `pnpm dev` and the systemd unit. Never import it from `index.ts` or call `Sentry.init` anywhere else. ESM runs a module's imports before its code, so Sentry would start after express had loaded and events would lose their request. It reports errors only. Sentry 11 collects request bodies, cookies, the caller's IP and SQL parameters unless `dataCollection` turns each off, so `instrument.ts` sets every category and `tests/unit/verification.test.ts` checks that no body, cookie, auth header or IP reaches an event (D-89). Keep `setupExpressErrorHandler` after the last route and before any other error middleware; Sentry 11 deprecates it and Sentry 12 removes it.
 - One Supabase database, self-hosted on the server, serves development and the demo (D-163, D-201).
 - **The phone talks to the dev server**, `api.momentlens.me`, not to your machine. To try an API change on a phone before it merges, push the slice's migration if it has one, then deploy the branch to the dev server and put `main` back afterwards, telling the team both times (Handbook §13.4, D-116).
