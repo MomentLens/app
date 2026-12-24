@@ -564,6 +564,16 @@ describe('400 invalid_request and 404 not_found checks', () => {
     }
   });
 
+  // The cursor's own check would otherwise tell someone outside the event whether it decodes.
+  it.each(['flags', 'blur-regions'])(
+    'refuses anyone but the Admin before it reads the %s cursor',
+    async (list) => {
+      const path = `/events/${eventId}/review-queue/${list}?cursor=tampered`;
+      await expectError(await call('GET', path, 'guest'), 403, 'wrong_role');
+      await expectError(await call('GET', path, 'removed'), 403, 'not_member');
+    },
+  );
+
   it('refuses unknown event, unknown/unprocessed/deleted photo, or removed region with 404', async () => {
     const unknown = randomUUID();
     await expectError(
