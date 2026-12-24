@@ -6,6 +6,12 @@ import { createPresigner } from './presign';
 const GET_URL_SECONDS = 3600;
 const PUT_URL_SECONDS = 900;
 
+// How long one HEAD or DELETE may take, the SDK's own retries included. The phone gives up after
+// 10 s, so a stalled request fails here first. A connection that has not opened after a second is
+// dropped, which leaves the retry time to finish.
+export const R2_TIMEOUT_MS = 4000;
+const CONNECT_TIMEOUT_MS = 1000;
+
 export interface R2Settings {
   accountId: string;
   accessKeyId: string;
@@ -61,14 +67,20 @@ export function createR2(settings: R2Settings): R2 {
     // R2 takes a checksum only where the S3 API requires one.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
+    requestHandler: { connectionTimeout: CONNECT_TIMEOUT_MS },
   });
 
   const presign = createPresigner(settings);
+  // A new deadline for each request. The SDK has none of its own.
+  const deadline = () => ({ abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) });
 
   // The HEAD's answer for one key, or null on a 404.
   const head = async (key: string) => {
     try {
-      return await client.send(new HeadObjectCommand({ Bucket: settings.bucket, Key: key }));
+      return await client.send(
+        new HeadObjectCommand({ Bucket: settings.bucket, Key: key }),
+        deadline(),
+      );
     } catch (error) {
       if (isNotFound(error)) {
         return null;
@@ -96,7 +108,7 @@ export function createR2(settings: R2Settings): R2 {
       return found.ContentLength;
     },
     deleteObject: async (key) => {
-      await client.send(new DeleteObjectCommand({ Bucket: settings.bucket, Key: key }));
+      await client.send(new DeleteObjectCommand({ Bucket: settings.bucket, Key: key }), deadline());
     },
   };
 }

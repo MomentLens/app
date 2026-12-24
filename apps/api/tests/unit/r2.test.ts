@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { DeleteObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
-import { createR2 } from '../../src/lib/r2';
+import { createR2, R2_TIMEOUT_MS } from '../../src/lib/r2';
 import { TEST_R2 } from '../support/app';
 
 const KEY =
@@ -116,5 +116,30 @@ describe('deleteObject', () => {
     const error = sdkError('InternalError', 500);
     jest.spyOn(S3Client.prototype, 'send').mockRejectedValue(error as never);
     await expect(createR2(TEST_R2).deleteObject(PHOTO)).rejects.toBe(error);
+  });
+});
+
+describe('a request R2 never answers', () => {
+  // The SDK's send, stalled until the caller's signal aborts it. The deadline is fired by hand, so
+  // the test does not wait for it.
+  it.each([
+    ['objectExists', (r2: ReturnType<typeof createR2>) => r2.objectExists(KEY)],
+    ['objectSize', (r2: ReturnType<typeof createR2>) => r2.objectSize(KEY)],
+    ['deleteObject', (r2: ReturnType<typeof createR2>) => r2.deleteObject(KEY)],
+  ])('fails %s at the deadline, before the phone gives up', async (_name, call) => {
+    const clock = new AbortController();
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal);
+    jest.spyOn(S3Client.prototype, 'send').mockImplementation(
+      ((_command: unknown, options?: { abortSignal?: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          if (options?.abortSignal === undefined) resolve({ ContentLength: 1 });
+          options?.abortSignal?.addEventListener('abort', () => reject(new Error('aborted')));
+        })) as never,
+    );
+    const pending = expect(call(createR2(TEST_R2))).rejects.toThrow('aborted');
+    clock.abort();
+    await pending;
+    expect(timeout).toHaveBeenCalledWith(R2_TIMEOUT_MS);
+    expect(R2_TIMEOUT_MS).toBeLessThan(10_000);
   });
 });
