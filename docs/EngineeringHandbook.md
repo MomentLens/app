@@ -197,13 +197,7 @@ There is no `dedup.py` and no `variant.py`. Deduplication is a SHA-256 lookup in
 
 **Auth middleware.** Every authenticated route verifies the Supabase JWT from the `Authorization` header using Supabase's server SDK. Do not hand-roll JWT verification. The middleware attaches the verified user to `req.user`; nothing downstream re-checks identity.
 
-**API contract.** Generate an OpenAPI spec from your zod schemas with `zod-to-openapi` so every endpoint's shape is documented and machine-checkable rather than tribal knowledge.
-
-**S-05 exception (D-152).** Ukasha approved shipping S-05's tested shared zod contracts without generated OpenAPI on 2026-10-09. The current API has no generator dependency or artifact, and S-05 adds neither. This exception also covers the same requirement in `apps/api/AGENTS.md`; the generator remains separate project work.
-
-**S-16 exception (D-156).** Ukasha approved the same tested-shared-contract exception for S-16 on 2026-10-11. Its Venue QR endpoints add no generator dependency or artifact; this also covers the API instructions.
-
-**S-17 exception (D-157).** Ukasha approved the same tested-shared-contract exception for S-17 on 2026-10-12. Its manual check-in endpoint and attendee filter add no generator dependency or artifact; this also covers the API instructions. Generator setup remains separate project work.
+**API contract.** The zod schemas in `packages/shared-types` are the contract, and the API and the app both import them. There is no OpenAPI generator, and a slice does not add one.
 
 ### 5.1 Authorization and RLS
 
@@ -888,7 +882,7 @@ API (apps/api)
   postgres                     # postgres.js, every query (D-164)
   @supabase/supabase-js        # getClaims only
   @aws-sdk/client-s3           # presigned R2 upload URLs
-  zod, @asteasolutions/zod-to-openapi
+  zod
   pino, helmet
   tsx, esbuild                 # dev server, and the dist/index.js bundle (§13)
 
