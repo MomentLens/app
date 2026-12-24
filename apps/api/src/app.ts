@@ -166,6 +166,11 @@ export function createApp(deps: AppDeps): Express {
   const app = express();
   app.use(requestLog(deps.logger));
   app.use(helmet());
+  // Every answer depends on who asked, an error's too, so none may be cached.
+  app.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   const auth = requireAuth(deps.verifyToken);
   app.use(healthRouter(healthController(deps.checkDatabase)));
   app.use(
