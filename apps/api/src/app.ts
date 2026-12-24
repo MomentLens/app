@@ -87,6 +87,7 @@ import type { DeleteObject, ObjectExists, ObjectSize, PresignGet, PresignPut } f
 import { optionalAuth, requireAuth } from './middleware/auth';
 import type { VerifyToken } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errors';
+import { requestLog } from './middleware/request-log';
 import { attendeesRouter } from './routes/attendees';
 import { blurRegionsRouter } from './routes/blur-regions';
 import { eventsRouter } from './routes/events';
@@ -163,6 +164,7 @@ export interface AppDeps {
 // from apps/api/AGENTS.md.
 export function createApp(deps: AppDeps): Express {
   const app = express();
+  app.use(requestLog(deps.logger));
   app.use(helmet());
   const auth = requireAuth(deps.verifyToken);
   app.use(healthRouter(healthController(deps.checkDatabase)));

@@ -799,7 +799,8 @@ describe('S-15 preflight verification', () => {
     const written = JSON.stringify(media.starts);
     expect(written).not.toContain('accuracyM');
     expect(written).not.toContain('recordedAt');
-    expect(logs).toEqual([]);
+    // The request's own line names only its route and status (request-log.test.ts).
+    expect(logs.filter((line) => line.msg !== 'request')).toEqual([]);
   });
 
   it('records Y while a photo in X still answers 409 unverified', async () => {
@@ -946,7 +947,8 @@ describe('S-16 QR preflight', () => {
         },
       ],
     });
-    expect(logs).toEqual([]);
+    // The request's own line names only its route and status (request-log.test.ts).
+    expect(logs.filter((line) => line.msg !== 'request')).toEqual([]);
   });
 
   it.each([
