@@ -10,8 +10,9 @@ import type { QueueCounts } from './types';
 // - Protection starts only while the app is visible and the runner has work it can do now or
 //   after a backoff. iOS begins a finite background task; Android starts a dataSync foreground
 //   service whose Headless JS task holds the JavaScript timers open (hold() below).
-// - Protection ends when the runner goes quiet (idle, offline, waiting for Wi-Fi, a 401 or a
-//   database failure), when the account changes, or when the system ends it. In the background
+// - Protection ends when the runner goes quiet (idle, waiting for Wi-Fi, a 401 or a database
+//   failure), when the phone has been offline for `offlineGraceMs`, when the account changes, or
+//   when the system ends it. In the background
 //   the runner then suspends, and nothing restarts it before the foreground.
 // - Each task carries an id and belongs to the account that started it. A callback for any other
 //   task changes nothing.
@@ -35,6 +36,9 @@ export interface CoordinatorDeps {
   makeId(): string;
   // Android's notification prompt, asked once on this device (askNotificationsOnce).
   askNotifications?(): Promise<void>;
+  // How long a task outlasts the network (D-211). Zero ends it as soon as the runner is offline.
+  offlineGraceMs?: number;
+  schedule?(wake: () => void, delayMs: number): () => void;
   warn?(message: string, error: unknown): void;
 }
 
@@ -57,6 +61,8 @@ export class BackgroundCoordinator {
   // refusing gets one request per foreground rather than one per report.
   private refused: string | null = null;
   private blocked = false;
+  // Running only while the phone is offline and a task outlasts it (inGrace).
+  private cancelGrace: (() => void) | null = null;
   private stopped = false;
   private listeners = new Set<() => void>();
 
@@ -109,6 +115,7 @@ export class BackgroundCoordinator {
     const task = this.task;
     if (!task || task.id !== taskId) return;
     this.task = null;
+    this.endGrace();
     release(task);
     if (reason === 'refused') this.refuse(task.userId);
     this.sync();
@@ -144,8 +151,12 @@ export class BackgroundCoordinator {
   private sync(): void {
     if (this.stopped) return;
     const userId = this.deps.userId();
+    const activity = this.report?.userId === userId ? this.report?.activity : undefined;
+    if (activity !== 'offline') this.endGrace();
     const working =
-      userId !== null && this.report?.userId === userId && WORKING.has(this.report.activity);
+      userId !== null &&
+      activity !== undefined &&
+      (WORKING.has(activity) || (activity === 'offline' && this.inGrace()));
     if (this.task && (!working || this.task.userId !== userId)) this.end();
     if (!this.task && working && this.visible && !this.blocked) void this.start(userId);
     // Background work needs a task. A start still waiting on the system counts, and its answer
@@ -154,6 +165,25 @@ export class BackgroundCoordinator {
       this.report = null;
       this.deps.runner.suspend();
     }
+  }
+
+  // A task that was already running when the phone went offline is kept for `offlineGraceMs`, once,
+  // so a short loss of signal does not leave the photos waiting until the app is opened (D-211).
+  // Being offline never starts one.
+  private inGrace(): boolean {
+    const { offlineGraceMs = 0, schedule } = this.deps;
+    if (!this.task || offlineGraceMs <= 0 || !schedule) return false;
+    this.cancelGrace ??= schedule(() => {
+      this.cancelGrace = null;
+      this.end();
+      this.sync();
+    }, offlineGraceMs);
+    return true;
+  }
+
+  private endGrace(): void {
+    this.cancelGrace?.();
+    this.cancelGrace = null;
   }
 
   private async start(userId: string): Promise<void> {
@@ -190,6 +220,7 @@ export class BackgroundCoordinator {
     const task = this.task;
     if (!task) return;
     this.task = null;
+    this.endGrace();
     release(task);
     if (task.granted) void this.stopNative(task.id);
   }

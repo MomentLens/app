@@ -4,7 +4,7 @@ import { File } from 'expo-file-system';
 import { addNetworkStateListener, getNetworkStateAsync } from 'expo-network';
 import { openDatabaseAsync } from 'expo-sqlite';
 import { useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 import type { GetEventResponse, ListSubEventsResponse } from '@momentlens/shared-types';
 
@@ -195,6 +195,10 @@ const runner = new UploadRunner(
   UPLOAD_LANES,
 );
 
+// Android's foreground service lasts through a short loss of signal (D-211). iOS gives a background
+// task about 30 seconds in all, so there it still ends at once.
+const OFFLINE_GRACE_MS = 90_000;
+
 // Keeps the runner going in the background while the system allows it, and suspends it once
 // protection ends (D-158). It starts suspended when the app loads in the background.
 const coordinator = new BackgroundCoordinator(
@@ -206,6 +210,11 @@ const coordinator = new BackgroundCoordinator(
     // Android's notification prompt, asked once on this device by whichever needs it first: the
     // upload service (D-158) or push (D-186).
     askNotifications: askNotificationsOnceOnDevice,
+    offlineGraceMs: Platform.OS === 'android' ? OFFLINE_GRACE_MS : 0,
+    schedule: (wake, delayMs) => {
+      const timer = setTimeout(wake, delayMs);
+      return () => clearTimeout(timer);
+    },
     warn: (message, error) => console.warn(message, error),
   },
   AppState.currentState !== 'background',
