@@ -433,6 +433,8 @@ export async function listFlaggedPhotos(
   userId: string,
   request: ListFlaggedPhotosRequest,
 ): Promise<ListFlaggedPhotosResponse> {
+  await requireAdmin(events, eventId, userId, ADMIN_REFUSAL);
+
   let cursor: { latestFlaggedAt: string; mediaId: string } | undefined;
   if (request.cursor !== undefined) {
     const decoded = decodeFlaggedPhotosCursor(request.cursor);
@@ -441,8 +443,6 @@ export async function listFlaggedPhotos(
     }
     cursor = { latestFlaggedAt: decoded.latestFlaggedAt, mediaId: decoded.mediaId };
   }
-
-  await requireAdmin(events, eventId, userId, ADMIN_REFUSAL);
 
   const page = await store.listFlags(eventId, { cursor, limit: MAX_REVIEW_QUEUE_PAGE });
   const hasNextPage = page.rows.length > MAX_REVIEW_QUEUE_PAGE;
@@ -500,6 +500,8 @@ export async function listReviewBlurRegions(
   userId: string,
   request: ListReviewBlurRegionsRequest,
 ): Promise<ListReviewBlurRegionsResponse> {
+  await requireAdmin(events, eventId, userId, ADMIN_REFUSAL);
+
   let cursor: { createdAt: string; regionId: string } | undefined;
   if (request.cursor !== undefined) {
     const decoded = decodeReviewBlurRegionsCursor(request.cursor);
@@ -508,8 +510,6 @@ export async function listReviewBlurRegions(
     }
     cursor = { createdAt: decoded.createdAt, regionId: decoded.regionId };
   }
-
-  await requireAdmin(events, eventId, userId, ADMIN_REFUSAL);
 
   const page = await store.listBlurRegions(eventId, { cursor, limit: MAX_REVIEW_QUEUE_PAGE });
   const hasNextPage = page.rows.length > MAX_REVIEW_QUEUE_PAGE;
