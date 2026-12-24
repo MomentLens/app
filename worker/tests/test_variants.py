@@ -4,8 +4,6 @@ The files go to R2 side by side, so a failure can come from any of them, not onl
 photo with two subjects sends six: the public file, each subject's file, and a thumbnail each.
 """
 
-from uuid import uuid4
-
 import numpy as np
 import pytest
 from fakes import FakeStorage, FakeStore, drain, make_worker, noise_jpeg
@@ -52,9 +50,7 @@ def test_a_photo_does_not_commit_when_any_one_of_its_uploads_fails(file):
     storage.objects[row["upload_key"]] = noise_jpeg(WIDTH, HEIGHT)
     for i, x in enumerate((0.1, 0.6)):
         store.add_face(media_id, x, 0.2, 0.2, 0.3, embedding=unit(i))
-    a, b = sorted(
-        (store.add_member(row["event_id"], unit(i), dnp=True) for i in range(2)), key=str
-    )
+    a, b = sorted((store.add_member(row["event_id"], unit(i), dnp=True) for i in range(2)), key=str)
     msg_id = store.send({"job": "blur_region", "media_id": str(media_id)})
     names = [
         "public_v2.jpg",

@@ -33,7 +33,8 @@ def test_an_image_over_the_longest_edge_fails():
 
 
 def test_the_longest_edge_itself_passes():
-    assert images.dimensions(jpeg(MAX_EDGE, 10)) == (MAX_EDGE, 10)
+    # Written out, because the app sends photos up to exactly this edge (root invariant 9).
+    assert images.dimensions(jpeg(4096, 10)) == (4096, 10)
 
 
 def test_the_pixel_cap_is_set_before_opencv_loads():

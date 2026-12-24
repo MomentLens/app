@@ -672,6 +672,19 @@ describe('GET /events/:eventId/media with personId or clusterId', () => {
     }
   });
 
+  it('binds the cursor to the event it was made in', async () => {
+    fullPage();
+    const page = ListAlbumResponse.parse(await (await get('')).json());
+    const cursor = encodeURIComponent(page.nextCursor!);
+    // The same Guest is an active member of the other event too.
+    events.events.set(otherEventId, events.events.get(eventId)!);
+    const res = await fetch(`${app.baseUrl}/events/${otherEventId}/media?cursor=${cursor}`, {
+      headers: { Authorization: 'Bearer token-guest' },
+    });
+    expect(res.status).toBe(400);
+    expect(ErrorResponse.parse(await res.json()).error.code).toBe('invalid_request');
+  });
+
   it('binds the cursor to the cluster filter it was made under', async () => {
     fullPage();
     const first = await get(`?clusterId=${CLUSTER}`);

@@ -125,6 +125,9 @@ def test_do_not_publish_turned_on_after_upload_blurs_the_subject_everywhere_but_
     assert msg_id not in store.state.messages
     assert store.state.archived == {} and worker.report.calls == []
     assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [a, s, None]
+    # Both keep their match, which is how each finds the photo themselves. Who else may see it is
+    # decided when it is read (D-46, root invariant 4).
+    assert [f["matched_subject_id"] for f in store.state.faces[media_id]] == [a, s, None]
 
 
 def test_a_new_reference_blurs_a_subjects_real_face_when_a_wrong_match_already_named_them(
@@ -410,6 +413,28 @@ def test_a_removed_subject_with_do_not_publish_stays_blurred(world, threshold):
     face = store.state.faces[media_id][0]
     assert face["matched_subject_id"] is None and face["dnp_subject_id"] == s
     assert store.state.media[media_id]["variant_version"] == 1 and storage.puts == []
+
+
+def test_a_photo_that_loses_its_only_subject_goes_back_to_the_upload(world, threshold):
+    store, storage = world
+    event_id = uuid4()
+    a = store.add_member(event_id, embedding(0), dnp=True)
+    media_id = publish(store, storage, event_id)
+    assert blurred(store, storage, media_id) == {None: {0}, a: set()}
+
+    # A keeps a reference that matches no face here, and deletes the one that did (D-178).
+    (matched,) = store.state.references
+    store.add_reference(
+        event_id=event_id, subject_id=a, status="accepted", embedding=list(embedding(9))
+    )
+    del store.state.references[matched]
+    send(store, a, event_id)
+    drain(make_worker(store, storage))
+
+    row = store.state.media[media_id]
+    assert files(store, media_id) == {None: (row["upload_key"], row["upload_thumb_key"])}
+    assert row["variant_version"] == 2
+    assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [None, None, None]
 
 
 def test_a_rerun_with_nothing_changed_writes_nothing(world, threshold):

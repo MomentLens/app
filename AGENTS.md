@@ -116,6 +116,7 @@ pnpm --filter mobile start            # Metro, which serves the JS to that build
 pnpm --filter api dev
 node scripts/verify.mjs --file <path>  # one file's lint, types and tests, while you write it
 node scripts/verify.mjs api mobile    # what CI runs, for those packages; also docs format packages worker rls worker-sql all
+node scripts/mutate.mjs --inv 6       # plants bugs in a copy and shows which ones the tests miss
 node scripts/slice.mjs                # a slice's branch, issue, PR, ledger and merge steps
 node scripts/server.mjs status        # the dev server: up, down, deploy, logs, worker, migrate, sql, tunnel
 node scripts/phone.mjs see            # a phone's screen as text; open, tap, type, scroll, shot, log

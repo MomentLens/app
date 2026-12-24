@@ -297,6 +297,22 @@ def test_a_flagged_member_of_any_status_is_still_blurred(detected, threshold, st
     assert store.state.faces[media_id][0]["matched_subject_id"] is None
 
 
+def test_an_active_flagged_member_keeps_their_match_so_they_can_find_the_photo(detected, threshold):
+    """Do Not Publish hides a match from other viewers when it is read, never by leaving it out of
+    the row: the subject is the one person who needs it (D-46, root invariant 4)."""
+    detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, event_id, _ = photo(store, storage)
+    hidden = store.add_member(event_id, embedding(0), dnp=True)
+
+    drain(make_worker(store, storage))
+
+    face = store.state.faces[media_id][0]
+    assert face["dnp_subject_id"] == hidden
+    assert face["matched_subject_id"] == hidden
+    assert face["similarity"] == pytest.approx(1.0, abs=1e-5)
+
+
 def test_an_active_member_without_do_not_publish_is_recognised_and_not_blurred(detected, threshold):
     detected()
     store, storage = FakeStore(), FakeStorage()
