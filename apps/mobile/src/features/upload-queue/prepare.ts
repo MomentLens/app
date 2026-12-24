@@ -1,4 +1,3 @@
-import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
 import { File } from 'expo-file-system';
 
 import { encodeUploadJpeg } from '@/lib/upload-jpeg';
@@ -10,11 +9,6 @@ const UPLOAD_NAME = 'upload.jpg';
 export interface PreparedUpload {
   photoPath: string;
   contentHash: string;
-}
-
-// SHA-256 as the 64 lower-case hex characters ContentHash takes.
-function hex(buffer: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 // Stage 1, the same for every role (spec §4.8.1, D-58). encodeUploadJpeg draws the photo upright
@@ -35,8 +29,9 @@ export async function prepareUpload(
   try {
     const target = new File(files.uri(photoPath));
     await cached.copy(target, { overwrite: true });
-    const bytes = await target.bytes();
-    return { photoPath, contentHash: hex(await digest(CryptoDigestAlgorithm.SHA256, bytes)) };
+    // Native code reads and hashes the file, so its megabytes never enter JavaScript. The answer is
+    // 64 lower-case hex characters on both platforms, which is what ContentHash takes.
+    return { photoPath, contentHash: await target.digest('SHA-256') };
   } finally {
     try {
       if (cached.exists) cached.delete();
