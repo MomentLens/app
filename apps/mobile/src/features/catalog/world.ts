@@ -286,7 +286,9 @@ export function photoNumber(mediaIdValue: string): number | null {
 export function mediaDetail(n: number, state: CatalogState) {
   const photo = PHOTOS.find((p) => p.n === n);
   return {
-    hasPrivacyBlur: dnp(state) && photo?.showsMe === true,
+    // As the API answers it: true only when another person's face is blurred in this viewer's file,
+    // so never for the subject on their own photo.
+    hasPrivacyBlur: state === 'dnp-other' && photo?.showsMe === true,
     hasManualBlur: false,
     flaggedByMe: false,
   };

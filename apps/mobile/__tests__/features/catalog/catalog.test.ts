@@ -260,6 +260,14 @@ describe('the screen catalog', () => {
 
   // Both use the query client from the same module registry as the session, so they read the flag
   // enterCatalog set rather than a fresh copy that is always off.
+  it('shows the privacy notice to everyone but the person who is blurred for them', () => {
+    const notices = (state: World.CatalogState) =>
+      [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => world.mediaDetail(n, state).hasPrivacyBlur).length;
+    expect(notices('dnp-other')).toBeGreaterThan(0);
+    expect(notices('dnp-subject')).toBe(0);
+    expect(notices('loaded')).toBe(0);
+  });
+
   it('never saves the query cache while it is on', async () => {
     enter('loaded');
     // The fixture user's kept consent is the one thing the catalog stores on purpose.

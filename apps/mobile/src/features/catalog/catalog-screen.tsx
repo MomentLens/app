@@ -10,6 +10,7 @@ import { Keyboard, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Row, Section } from '@/components/ui/grouped';
+import { catalogAllowed } from '@/features/catalog/allowed';
 import { focusedRoute, markWhenDrawn, type DrawnTarget } from '@/features/catalog/drawn';
 import { CATALOG_ENTRIES, type CatalogEntry } from '@/features/catalog/entries';
 import {
@@ -68,7 +69,26 @@ async function open(
   };
 }
 
+// Under the real app id the link does nothing but say so.
 export function CatalogScreen() {
+  return catalogAllowed() ? <Catalog /> : <NotHere />;
+}
+
+function NotHere() {
+  const insets = useSafeAreaInsets();
+  return (
+    <View className="flex-1 bg-background px-5" style={{ paddingTop: insets.top + 16 }}>
+      <Text accessibilityRole="header" className="font-h1 text-h1 text-textPrimary">
+        Screen catalog
+      </Text>
+      <Text className="font-body text-body text-textSecondary">
+        The catalog opens only in the test app, because it would change this one&apos;s data.
+      </Text>
+    </View>
+  );
+}
+
+function Catalog() {
   const params = useLocalSearchParams<{
     screen?: string;
     state?: string;
