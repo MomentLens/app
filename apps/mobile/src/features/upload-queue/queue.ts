@@ -32,6 +32,7 @@ import { BackgroundCoordinator } from './background';
 import { registerBackgroundHold } from './background-task';
 import { queueFiles } from './files';
 import { prepareUpload } from './prepare';
+import { uploadEnded, uploadProgressed, uploadStarted } from './progress';
 import { gateFor, UploadRunner, type NetworkGate, type PutResult } from './runner';
 import { stallGuard } from './stall';
 import { QueueStore } from './store';
@@ -125,17 +126,24 @@ async function put(
   if (!file.exists) return 'missing';
   if (signal.aborted) return 'failed';
   const guard = stallGuard(signal, PUT_STALL_MS);
+  // My Media shows the photo's own progress. The thumbnail beside it is a few kilobytes.
+  const itemId = contentType === 'image/jpeg' ? (path.split('/')[1] ?? null) : null;
+  if (itemId !== null) uploadStarted(itemId);
   try {
     const result = await file.upload(url, {
       httpMethod: 'PUT',
       headers: { 'Content-Type': contentType },
-      onProgress: guard.progress,
+      onProgress: ({ bytesSent, totalBytes }) => {
+        guard.progress();
+        if (itemId !== null) uploadProgressed(itemId, bytesSent, totalBytes);
+      },
       signal: guard.signal,
     });
     return result.status >= 200 && result.status < 300 ? 'ok' : 'failed';
   } catch {
     return 'failed';
   } finally {
+    if (itemId !== null) uploadEnded(itemId);
     guard.dispose();
   }
 }

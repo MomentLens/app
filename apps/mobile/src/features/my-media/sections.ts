@@ -70,8 +70,13 @@ const REASONS: Record<StoppedReason, string> = {
   not_member: 'Your access was removed',
   not_found: 'This event is no longer available',
 };
-export function tileStatus(item: MyMediaItem): {
-  kind: 'clock' | 'spinner' | 'check' | 'phone' | 'reason';
+// `percent` is how much of the photo has been sent, while it is being sent. It takes the spinner's
+// place, so a photo on its way out reads differently from one the server is still working on.
+export function tileStatus(
+  item: MyMediaItem,
+  percent?: number,
+): {
+  kind: 'clock' | 'spinner' | 'percent' | 'check' | 'phone' | 'reason';
   label: string;
 } {
   switch (item.state) {
@@ -92,7 +97,9 @@ export function tileStatus(item: MyMediaItem): {
     case 'uploaded':
       return { kind: 'spinner', label: 'Processing' };
     case 'uploading':
-      return { kind: 'spinner', label: 'Uploading' };
+      return percent === undefined
+        ? { kind: 'spinner', label: 'Uploading' }
+        : { kind: 'percent', label: `Uploading, ${percent}%` };
     case 'published':
       return moving(item)
         ? { kind: 'spinner', label: 'Moving to this phone' }

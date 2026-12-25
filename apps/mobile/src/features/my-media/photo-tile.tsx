@@ -12,6 +12,7 @@ import {
 import type { MenuAnchor, MenuItem } from '@/components/ui/anchored-menu';
 import { Glyph } from '@/components/ui/glyph';
 import { Icon } from '@/components/ui/icon';
+import { useUploadPercent } from '@/features/upload-queue/progress';
 import { tileStatus, type MyMediaItem } from './sections';
 
 // One photo in My Media. A tap opens it full screen, every tile alike (D-160). A long press offers
@@ -29,7 +30,8 @@ export function PhotoTile({
   onMenu: (anchor: MenuAnchor) => void;
 }) {
   const ref = useRef<ViewInstance>(null);
-  const status = tileStatus(item);
+  const percent = useUploadPercent(item.id);
+  const status = tileStatus(item, percent);
   const href = {
     pathname: '/my-media/[eventId]/[itemId]',
     params: { eventId, itemId: item.id },
@@ -63,6 +65,10 @@ export function PhotoTile({
       {status.kind === 'reason' ? (
         <View className="absolute bottom-0 left-0 right-0 bg-scrim/75 px-2 py-2">
           <Text className="font-caption text-caption text-onPhoto">{status.label}</Text>
+        </View>
+      ) : status.kind === 'percent' ? (
+        <View className="absolute bottom-2 right-2 min-h-7 min-w-7 items-center justify-center rounded-full border border-onPhoto/60 bg-scrim/60 px-2">
+          <Text className="font-caption text-caption text-onPhoto">{percent}%</Text>
         </View>
       ) : (
         <View
