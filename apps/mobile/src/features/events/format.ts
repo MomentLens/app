@@ -99,6 +99,13 @@ export function deletedWindowEnd(deletedAt: string): Date {
   return new Date(Date.parse(deletedAt) + DELETED_EVENT_WINDOW_DAYS * 86_400_000);
 }
 
+// The day to name in "save by". The window ends partway through its last day, at the hour the event
+// was deleted, so the day before is the last one a person can count on to the end.
+export function lastSaveDay(deletedAt: string): Date {
+  const end = deletedWindowEnd(deletedAt);
+  return new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
+}
+
 // A single date in the phone's zone and locale: "Oct 17, 2026".
 export function formatShortDate(value: Date): string {
   return date(value, DAY_YEAR);
