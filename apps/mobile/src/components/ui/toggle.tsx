@@ -1,6 +1,7 @@
 import { Switch } from '@expo/ui';
 
 import { TintedHost } from '@/components/ui/tinted-host';
+import { toggleName } from '@/components/ui/toggle-name';
 
 interface ToggleProps {
   value: boolean;
@@ -32,6 +33,7 @@ export function Toggle({
         value={value}
         onValueChange={onValueChange}
         disabled={disabled}
+        modifiers={toggleName(accessibilityLabel)}
       />
     </TintedHost>
   );
