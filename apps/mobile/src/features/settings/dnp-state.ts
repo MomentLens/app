@@ -33,6 +33,18 @@ export function dnpActivationState({
   return checked ? 'ready' : 'unchecked';
 }
 
+// Do Not Publish on this event as the phone knows it. The event's answer may not have arrived, and
+// an event opened from the Events list draws without this field, so nothing known is never `off`: a
+// person who turned it on would read that they are not protected.
+export type DnpKnown = 'on' | 'off' | 'loading' | 'failed';
+export function dnpKnown(
+  event: Pick<GetEventResponse, 'dnpActivatedAt'> | undefined,
+  isFetching: boolean,
+): DnpKnown {
+  if (event?.dnpActivatedAt !== undefined) return event.dnpActivatedAt === null ? 'off' : 'on';
+  return isFetching ? 'loading' : 'failed';
+}
+
 export function dnpProblem(error: unknown): string {
   if (error instanceof AccountChangedError) {
     return 'The signed-in account changed. Open Do Not Publish again.';

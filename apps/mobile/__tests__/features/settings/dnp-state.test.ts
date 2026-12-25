@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Reference } from '@momentlens/shared-types';
 
-import { dnpActivationState, dnpProblem } from '@/features/settings/dnp-state';
+import { dnpActivationState, dnpKnown, dnpProblem } from '@/features/settings/dnp-state';
 import { AccountChangedError, ApiError } from '@/lib/api';
 
 jest.mock('react-native-mmkv', () => ({
@@ -78,5 +78,21 @@ describe('Do Not Publish activation state (S-29)', () => {
     expect(dnpProblem(new ApiError('missing', 404, 'not_found'))).toMatch(/no longer available/i);
     expect(dnpProblem(new AccountChangedError())).toMatch(/account changed/i);
     expect(dnpProblem(new Error('offline'))).toMatch(/try again/i);
+  });
+});
+
+describe('what Event Preferences says about Do Not Publish', () => {
+  it('is Off only when the API said so', () => {
+    expect(dnpKnown({ dnpActivatedAt: null }, false)).toBe('off');
+    expect(dnpKnown({ dnpActivatedAt: null }, true)).toBe('off');
+    expect(dnpKnown({ dnpActivatedAt: '2026-11-22T10:00:00.000Z' }, true)).toBe('on');
+  });
+
+  it.each([
+    ['no event yet', undefined],
+    ['an event drawn from the Events list', {}],
+  ])('is never Off with %s', (_case, event) => {
+    expect(dnpKnown(event, true)).toBe('loading');
+    expect(dnpKnown(event, false)).toBe('failed');
   });
 });

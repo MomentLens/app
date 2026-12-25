@@ -16,7 +16,7 @@ import { useTokenColor } from '@/hooks/use-token-color';
 import { byPlatform } from '@/lib/copy';
 import { useAuthStore } from '@/stores/auth';
 
-import { wasDnpJustActivated } from './dnp-state';
+import { dnpKnown, wasDnpJustActivated } from './dnp-state';
 
 const IOS = Platform.OS === 'ios';
 
@@ -32,16 +32,24 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
   const background = useTokenColor('background');
 
   const eventName = eventQuery.data?.event.name ?? 'this event';
-  const dnpActive = eventQuery.data?.dnpActivatedAt != null;
+  const dnp = dnpKnown(eventQuery.data, eventQuery.isFetching);
+  const dnpActive = dnp === 'on';
   const blurringNow = dnpActive && wasDnpJustActivated(owner, eventId);
   const summary = summarize(referencesQuery.data?.references ?? []);
 
-  const referencesValue = referencesQuery.isPending ? undefined : String(summary.ready);
+  // A list that could not be read is not a list of none.
+  const referencesValue = referencesQuery.isPending
+    ? undefined
+    : referencesQuery.data === undefined
+      ? 'Could not load'
+      : String(summary.ready);
   const referencesSubtitle = referencesQuery.isPending
     ? 'Loading'
-    : summary.checking > 0 && summary.ready === 0
-      ? `${summary.checking} checking`
-      : `${summary.ready} ready`;
+    : referencesQuery.data === undefined
+      ? 'Could not load'
+      : summary.checking > 0 && summary.ready === 0
+        ? `${summary.checking} checking`
+        : `${summary.ready} ready`;
 
   const footer = dnpActive
     ? `Everyone else sees a blur where your face is in ${eventName}'s photos. It can't be turned off for this event. Your other events aren't affected.`
@@ -179,6 +187,15 @@ export function EventPreferencesScreen({ eventId }: { eventId: string }) {
                 </View>
               }
               accessibilityLabel="Do Not Publish, Active"
+            />
+          ) : dnp !== 'off' ? (
+            <Row
+              testID="event-preferences.do-not-publish-unknown"
+              leading={<Icon name="shield-check" size={20} className="text-accentText" />}
+              title="Do Not Publish"
+              subtitle={dnp === 'loading' ? 'Loading' : 'Could not load. Tap to try again.'}
+              trailing={dnp === 'loading' ? <ActivityIndicator /> : undefined}
+              onPress={dnp === 'failed' ? () => void eventQuery.refetch() : undefined}
             />
           ) : (
             <Row
