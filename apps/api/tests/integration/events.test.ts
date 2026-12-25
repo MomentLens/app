@@ -662,6 +662,14 @@ describe('POST /events', () => {
     expect(text).not.toContain('supabase');
   });
 
+  it('refuses a body over 100 kB with 400 invalid_request, even of a valid request', async () => {
+    const padded = JSON.stringify(validRequest()) + ' '.repeat(100 * 1024);
+    const response = await send('POST', '/events', 'token-a', padded);
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe('invalid_request');
+    expect(store.creates).toEqual([]);
+  });
+
   describe('refuses a body past a limit with 400 invalid_request, and creates nothing', () => {
     const cases: [string, unknown][] = [
       ['no sub-events', validRequest({ subEvents: [], venues: [validRequest().venues[0]!] })],

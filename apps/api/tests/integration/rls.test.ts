@@ -8771,7 +8771,9 @@ if (project === null) {
           outcome: 'active',
           role: 'photographer',
         });
-        await expect(media.detail(f.photo, f.out.id)).resolves.toEqual({ outcome: 'not_member' });
+        for (const user of [f.pen, f.blk, f.rem, f.out]) {
+          await expect(media.detail(f.photo, user.id)).resolves.toEqual({ outcome: 'not_member' });
+        }
         await expect(media.detail(randomUUID(), f.g.id)).resolves.toEqual({ outcome: 'not_found' });
       });
 
