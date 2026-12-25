@@ -504,6 +504,18 @@ if (project === null) {
       expect([...open]).toEqual([]);
     });
 
+    // Most functions take the user as a parameter and check no caller, so one a phone could call
+    // would act for anyone. active_event_role answers only for the caller, and the policies use it.
+    it('lets the app call no function in public but active_event_role (root invariant 14)', async () => {
+      const callable = await owner`
+        select distinct p.proname as name
+        from pg_catalog.pg_proc p
+        cross join (values ('anon'), ('authenticated')) as app (role)
+        where p.pronamespace = 'public'::regnamespace
+          and has_function_privilege(app.role, p.oid, 'execute')`;
+      expect([...callable]).toEqual([{ name: 'active_event_role' }]);
+    });
+
     it('shows the publishable key no rows and lets it write nothing', async () => {
       const own = await createNamedUser();
       await expectNoAccess(anon, own.id);

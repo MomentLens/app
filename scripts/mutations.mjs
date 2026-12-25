@@ -2255,7 +2255,7 @@ export const BUGS = [
     plant: 'grant execute on function public.activate_dnp(uuid, uuid) to authenticated;',
     undo: 'revoke execute on function public.activate_dnp(uuid, uuid) from authenticated;',
     tests:
-      'activate_dnp preconditions|last accepted reference|refuses in the contract order and sends exactly one message per new reference',
+      'lets the app call no function|activate_dnp preconditions|last accepted reference|refuses in the contract order and sends exactly one message per new reference',
   },
   {
     id: 'sql-list-people-client',
