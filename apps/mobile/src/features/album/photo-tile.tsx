@@ -63,6 +63,10 @@ export const PhotoTile = memo(function PhotoTile({
       className="aspect-square w-full overflow-hidden bg-surfaceMuted active:opacity-80">
       <Image
         source={presignedSource(image)}
+        // FlashList hands a scrolled-off tile to another photo. A new key clears the old picture at
+        // once instead of keeping it until the new one loads. It carries `variant_version`, so a
+        // regenerated photo clears the file from before the blur too (root invariant 2).
+        recyclingKey={image.cacheKey}
         onError={() => onError(mediaId)}
         // The bench build's end of shutter to album (D-196). expo-image fires onDisplay when the
         // photo itself is drawn, from cache or the network, and never for a placeholder. Other
