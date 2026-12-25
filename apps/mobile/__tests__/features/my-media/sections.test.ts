@@ -155,6 +155,13 @@ describe('My Media sections', () => {
       label: 'This event is full',
     });
     expect(tileStatus({ ...item('live'), state: 'uploaded' }).kind).toBe('spinner');
+    // Being sent and being processed never look the same.
+    expect(tileStatus({ ...item('live'), state: 'uploading' }, 40)).toEqual({
+      kind: 'percent',
+      label: 'Uploading, 40%',
+    });
+    expect(tileStatus({ ...item('live'), state: 'uploading' }).kind).toBe('spinner');
+    expect(tileStatus({ ...item('live'), state: 'uploaded' }, 100).label).toBe('Processing');
     expect(tileStatus({ ...item('live'), state: 'published' }).kind).toBe('check');
   });
   it('starts the list with its own top row so no section header sits at the list origin', () => {
