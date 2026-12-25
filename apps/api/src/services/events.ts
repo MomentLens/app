@@ -35,7 +35,7 @@ import type {
 import { isForeignKeyViolation } from '../db/sql';
 import type { Sql } from '../db/sql';
 import { coverKey } from '../lib/keys';
-import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
+import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import type { Notifier } from './push';
 
@@ -877,9 +877,12 @@ export async function startCoverUpload(
 // PUT /events/{eventId}/cover. The key comes from the path's event and the uploadId, never from
 // the body, so an uploadId presigned for another event names an object that is not there
 // (root invariant 12). The HEAD runs after the Admin check, so nobody else learns what exists.
+// A 0-byte object is deleted before answering upload_missing so retries do not loop on R2's 412,
+// propagating a delete error as 500 (D-212).
 export async function setEventCover(
   store: EventStore,
-  objectExists: ObjectExists,
+  objectSize: ObjectSize,
+  deleteObject: DeleteObject,
   presignGet: PresignGet,
   userId: string,
   eventId: string,
@@ -887,7 +890,11 @@ export async function setEventCover(
 ): Promise<SetEventCoverResponse> {
   await requireAdmin(store, eventId, userId, COVER_REFUSAL);
   const key = coverKey(eventId, uploadId);
-  if (!(await objectExists(key))) {
+  const size = await objectSize(key);
+  if (size === null || size === 0) {
+    if (size === 0) {
+      await deleteObject(key);
+    }
     throw new ApiError('upload_missing', 'No cover has been uploaded for this uploadId');
   }
   if (!(await store.setCover(eventId, key))) {

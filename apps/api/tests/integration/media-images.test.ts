@@ -832,3 +832,175 @@ describe('POST /events/:eventId/media/images, a deleted event inside its window'
     expect(signedGets).toEqual([]);
   });
 });
+
+// S-40: worker thumbnails and attempt-token keys (D-69, D-103, D-212, root invariants 2, 3, 13).
+describe('POST /events/:eventId/media/images, S-40 thumbnail guard and attempt tokens', () => {
+  const ATTEMPT = 'a1b2c3d4e5f6';
+
+  it('never signs upload_thumb_key when a row points public_thumb_key at it, while still serving full', async () => {
+    const id = randomUUID();
+    const uploadKey = `${id}/upload.jpg`;
+    const uploadThumbKey = `${id}/upload_thumb.webp`;
+    mediaImagesStore.records = [
+      {
+        id,
+        eventId,
+        uploaderUserId: PHOTOGRAPHER,
+        uploadKey,
+        uploadThumbKey,
+        // Face-free full photo validly points at upload_key; pre-S-40 or corrupted public_thumb_key
+        // pointing at upload_thumb_key must never be signed (root invariant 13, D-212).
+        publicKey: uploadKey,
+        publicThumbKey: uploadThumbKey,
+        variantVersion: 1,
+        processedAt: '2026-12-26T10:00:00.000Z',
+        deletedAt: null,
+      },
+    ];
+
+    for (const token of ['token-photographer', 'token-guest', 'token-other-guest', 'token-admin']) {
+      const thumbRes = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+      });
+      expect(thumbRes.status).toBe(200);
+      const thumbText = await thumbRes.text();
+      expect(MediaImagesResponse.parse(JSON.parse(thumbText)).images).toEqual({});
+      expect(thumbText).not.toContain(uploadThumbKey);
+    }
+    expect(signedGets).toEqual([]);
+
+    const fullRes = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-guest', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'full' }),
+    });
+    expect(fullRes.status).toBe(200);
+    expect(MediaImagesResponse.parse(await fullRes.json()).images[id]).toEqual({
+      url: `https://r2.test/${uploadKey}?signed=true`,
+      cacheKey: `${uploadKey}#v1`,
+      isOwnVariant: false,
+    });
+  });
+
+  it('never signs upload_thumb_key even if a corrupted dnp_subject row points variant_thumb_key at it', async () => {
+    const id = randomUUID();
+    const uploadThumbKey = `${id}/upload_thumb.webp`;
+    mediaImagesStore.records = [
+      {
+        id,
+        eventId,
+        uploaderUserId: ADMIN,
+        uploadKey: `${id}/upload.jpg`,
+        uploadThumbKey,
+        publicKey: `${id}/public_v1_${ATTEMPT}.jpg`,
+        publicThumbKey: `${id}/public_thumb_v1_${ATTEMPT}.webp`,
+        variantVersion: 1,
+        processedAt: '2026-12-26T10:00:00.000Z',
+        deletedAt: null,
+      },
+    ];
+    mediaImagesStore.subjects.push({
+      mediaId: id,
+      userId: OTHER_GUEST,
+      variantKey: `${id}/${randomUUID()}_v1_${ATTEMPT}.jpg`,
+      variantThumbKey: uploadThumbKey,
+    });
+
+    const res = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-other-guest', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(MediaImagesResponse.parse(JSON.parse(text)).images).toEqual({});
+    expect(text).not.toContain(uploadThumbKey);
+    expect(signedGets).toEqual([]);
+  });
+
+  it('serves attempt-token keys for DNP subject vs other viewer and still blocks non-member, other-event, and Photographer', async () => {
+    const id = randomUUID();
+    const subjectId = randomUUID();
+    const publicKey = `${id}/public_v2_${ATTEMPT}.jpg`;
+    const publicThumbKey = `${id}/public_thumb_v2_${ATTEMPT}.webp`;
+    const variantKey = `${id}/${subjectId}_v2_${ATTEMPT}.jpg`;
+    const variantThumbKey = `${id}/${subjectId}_thumb_v2_${ATTEMPT}.webp`;
+
+    mediaImagesStore.records = [
+      {
+        id,
+        eventId,
+        uploaderUserId: ADMIN,
+        uploadKey: `${id}/upload.jpg`,
+        uploadThumbKey: `${id}/upload_thumb.webp`,
+        publicKey,
+        publicThumbKey,
+        variantVersion: 2,
+        processedAt: '2026-12-26T10:00:00.000Z',
+        deletedAt: null,
+      },
+    ];
+    mediaImagesStore.subjects.push({
+      mediaId: id,
+      userId: OTHER_GUEST,
+      variantKey,
+      variantThumbKey,
+    });
+
+    const subjectThumb = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-other-guest', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+    });
+    expect(subjectThumb.status).toBe(200);
+    expect(MediaImagesResponse.parse(await subjectThumb.json()).images[id]).toEqual({
+      url: `https://r2.test/${variantThumbKey}?signed=true`,
+      cacheKey: `${variantThumbKey}#v2`,
+      isOwnVariant: true,
+    });
+
+    const otherGuestThumb = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-guest', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+    });
+    expect(otherGuestThumb.status).toBe(200);
+    const otherText = await otherGuestThumb.text();
+    expect(MediaImagesResponse.parse(JSON.parse(otherText)).images[id]).toEqual({
+      url: `https://r2.test/${publicThumbKey}?signed=true`,
+      cacheKey: `${publicThumbKey}#v2`,
+      isOwnVariant: false,
+    });
+    expect(otherText).not.toContain(variantThumbKey);
+
+    const photographerRes = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-photographer', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+    });
+    expect(photographerRes.status).toBe(200);
+    expect(MediaImagesResponse.parse(await photographerRes.json()).images).toEqual({});
+
+    const outsiderRes = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-outsider', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+    });
+    expect(outsiderRes.status).toBe(403);
+
+    events.events.set(otherEventId, {
+      deleted: false,
+      albumOpen: true,
+      members: new Map([[OTHER_GUEST, { role: 'guest', status: 'active' }]]),
+    });
+    const otherEventRes = await fetch(`${app.baseUrl}/events/${otherEventId}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token-other-guest', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size: 'thumbnail' }),
+    });
+    expect(otherEventRes.status).toBe(200);
+    expect(MediaImagesResponse.parse(await otherEventRes.json()).images).toEqual({});
+  });
+});

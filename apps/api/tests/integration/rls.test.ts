@@ -7423,6 +7423,7 @@ if (project === null) {
         x: number;
         subjectId?: string;
         clusterId?: string;
+        dnpShared?: boolean;
       }
 
       // Face rows as the worker writes them, in one statement: a match carries its similarity.
@@ -7433,16 +7434,18 @@ if (project === null) {
           matched_subject_id: f.subjectId ?? null,
           similarity: f.subjectId === undefined ? null : 0.9,
           cluster_id: f.clusterId ?? null,
+          dnp_shared: f.dnpShared ?? false,
         }));
         await owner`
           insert into public.face
-            (media_id, x, y, width, height, embedding, matched_subject_id, similarity, cluster_id)
+            (media_id, x, y, width, height, embedding, matched_subject_id, similarity, cluster_id,
+              dnp_shared)
           select r.media_id, r.x, 0.1, 0.05, 0.05,
             array_fill(0.01::real, array[512])::extensions.vector,
-            r.matched_subject_id, r.similarity, r.cluster_id
+            r.matched_subject_id, r.similarity, r.cluster_id, r.dnp_shared
           from jsonb_to_recordset(${owner.json(rows)}) as r(
             media_id uuid, x double precision, matched_subject_id uuid,
-            similarity double precision, cluster_id uuid)`;
+            similarity double precision, cluster_id uuid, dnp_shared boolean)`;
       }
 
       // One event where the subject has Do Not Publish on, with every case the card names, and
@@ -7698,6 +7701,50 @@ if (project === null) {
             limit: 50,
           }),
         ).rejects.toMatchObject({ code: '22023' });
+      }, 120_000);
+
+      it('hides dnp_shared faces in list_album, list_people and list_photo_faces for every viewer without surfacing them as Unknown (D-212)', async () => {
+        const f = await fixture();
+        const sharedOnly = photo(f.event.id, f.subEventId, f.a.id);
+        const sharedClusterPhoto = photo(f.event.id, f.subEventId, f.a.id);
+        const inserted = await admin.from('media').insert([sharedOnly, sharedClusterPhoto]);
+        expect(inserted.error).toBeNull();
+        const sSub = IdRow.parse(
+          (await owner`select id from public.subject where user_id = ${f.s.id}`)[0],
+        ).id;
+        const sharedCluster = randomUUID();
+        await faces([
+          { mediaId: sharedOnly.id, x: 0.25, subjectId: sSub, dnpShared: true },
+          { mediaId: sharedClusterPhoto.id, x: 0.5, clusterId: sharedCluster, dnpShared: true },
+        ]);
+
+        // Even the matched DNP subject cannot find the shared-only photo via Find My Photos,
+        // People count excludes it, and Recognized Faces never lists it as person or Unknown.
+        for (const viewer of [f.s.id, f.a.id, f.g.id]) {
+          const byPerson = await albumStore.query(f.event.id, {
+            viewerId: viewer,
+            personId: f.s.id,
+            limit: 50,
+          });
+          expect(ids(byPerson)).not.toContain(sharedOnly.id);
+          if (viewer === f.s.id) {
+            expect(ids(byPerson)).toEqual([f.m1, f.m2].sort());
+            expect(byPerson.sectionCounts).toEqual([{ subEventId: f.subEventId, count: 2 }]);
+          }
+
+          const byCluster = await albumStore.query(f.event.id, {
+            viewerId: viewer,
+            clusterId: sharedCluster,
+            limit: 50,
+          });
+          expect(byCluster).toEqual({ media: [], sectionCounts: [] });
+
+          expect(await faceStore.photoFaces(f.event.id, sharedOnly.id, viewer)).toEqual([]);
+          expect(await faceStore.photoFaces(f.event.id, sharedClusterPhoto.id, viewer)).toEqual([]);
+        }
+
+        const peopleForSelf = await faceStore.people(f.event.id, f.s.id);
+        expect(peopleForSelf.find((p) => p.userId === f.s.id)?.photoCount).toBe(2);
       }, 120_000);
 
       it('keeps the new functions from the publishable key and signed-in clients', async () => {
@@ -8847,6 +8894,53 @@ if (project === null) {
           await expect(media.detail(f.photo, user.id)).resolves.toEqual({ outcome: 'not_member' });
         }
         await expect(media.detail(randomUUID(), f.g.id)).resolves.toEqual({ outcome: 'not_found' });
+      });
+
+      it('counts face.dnp_shared toward media.detail hasPrivacyBlur for every viewer, sole subject included (D-212)', async () => {
+        const f = await fixture();
+        const subjects = await owner<{ id: string; user_id: string }[]>`
+          insert into public.subject (user_id) values (${f.g.id})
+          on conflict (user_id) do update set user_id = excluded.user_id
+          returning id, user_id`;
+        const gSubject = subjects[0]!.id;
+
+        // Sole DNP subject with no shared face: false for f.g, true for others.
+        await owner`
+          insert into public.dnp_subject (media_id, subject_id, variant_key, variant_thumb_key)
+          values (
+            ${f.photo}, ${gSubject},
+            ${`${f.photo}/${gSubject}_v1_a1b2c3d4e5f6.jpg`},
+            ${`${f.photo}/${gSubject}_thumb_v1_a1b2c3d4e5f6.webp`}
+          )`;
+        await expect(media.detail(f.photo, f.g.id)).resolves.toMatchObject({
+          outcome: 'active',
+          detail: { hasPrivacyBlur: false },
+        });
+
+        // Adding a dnp_shared face makes hasPrivacyBlur true for f.g too, and even with no
+        // dnp_subject rows at all every viewer sees hasPrivacyBlur true.
+        await owner`
+          insert into public.face
+            (media_id, x, y, width, height, embedding, matched_subject_id, similarity, dnp_shared)
+          values (
+            ${f.photo}, 0.2, 0.2, 0.1, 0.1,
+            array_fill(0.01::real, array[512])::extensions.vector,
+            ${gSubject}, 0.9, true
+          )`;
+        for (const viewer of [f.g.id, f.g2.id, f.a.id]) {
+          await expect(media.detail(f.photo, viewer)).resolves.toMatchObject({
+            outcome: 'active',
+            detail: { hasPrivacyBlur: true },
+          });
+        }
+
+        await owner`delete from public.dnp_subject where media_id = ${f.photo}`;
+        for (const viewer of [f.g.id, f.g2.id, f.a.id]) {
+          await expect(media.detail(f.photo, viewer)).resolves.toMatchObject({
+            outcome: 'active',
+            detail: { hasPrivacyBlur: true },
+          });
+        }
       });
 
       // GET /media/{mediaId} is a read in D-184's window, and DELETE /media/{mediaId} a write that

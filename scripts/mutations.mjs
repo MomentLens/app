@@ -755,8 +755,9 @@ export const BUGS = [
     inv: [5],
     what: 'The upload URL does not fix the content type',
     file: 'apps/api/src/lib/r2.ts',
-    find: 'expiresIn: PUT_URL_SECONDS, contentType }',
-    put: 'expiresIn: PUT_URL_SECONDS }',
+    find: `          expiresIn: PUT_URL_SECONDS,
+          contentType,`,
+    put: `          expiresIn: PUT_URL_SECONDS,`,
   },
   {
     id: 'api-serve-half-variant',

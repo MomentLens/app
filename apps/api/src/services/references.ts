@@ -15,7 +15,7 @@ import type {
 
 import type { Sql } from '../db/sql';
 import { referenceKey } from '../lib/keys';
-import type { DeleteObject, ObjectExists, PresignGet, PresignPut } from '../lib/r2';
+import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { requireMember, toTimestamp } from './events';
 import type { EventStore } from './events';
@@ -173,7 +173,7 @@ export interface ReferenceDeps {
   references: ReferenceStore;
   presignGet: PresignGet;
   presignPut: PresignPut;
-  objectExists: ObjectExists;
+  objectSize: ObjectSize;
   deleteObject: DeleteObject;
   logger: Logger;
 }
@@ -252,7 +252,11 @@ export async function addReference(
     return { created: false, response: await listFor(deps, eventId, userId) };
   }
   const key = referenceKey(userId, eventId, referenceId);
-  if (!(await deps.objectExists(key))) {
+  const size = await deps.objectSize(key);
+  if (size === null || size === 0) {
+    if (size === 0) {
+      await deps.deleteObject(key);
+    }
     throw new ApiError('upload_missing', 'No reference photo has been uploaded for this uploadId');
   }
   const outcome = await deps.references.add(referenceId, eventId, userId, key);
