@@ -7,6 +7,7 @@ import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Row, Section } from '@/components/ui/grouped';
 import { Icon } from '@/components/ui/icon';
 import { SheetHandle, SheetToolbar } from '@/components/ui/sheet-toolbar';
+import { couldNotLoad } from '@/features/event-shell/could-not-load';
 import { useEvent } from '@/features/event-shell/use-event';
 import { formatSubEventTimes } from '@/features/events/format';
 import { directionsUrl, romanNumeral, schedulePermissions } from '@/features/schedule/schedule';
@@ -63,7 +64,26 @@ export function SubEventDetail({ eventId, subEventId }: SubEventDetailProps) {
 
   let body;
   if (subEvent === undefined) {
-    body = schedule.isPending ? (
+    body = couldNotLoad(schedule) ? (
+      <View className="items-start gap-4 px-5">
+        <View className="gap-2">
+          <Text accessibilityRole="header" className="font-h2 text-h2 text-textPrimary">
+            The schedule could not be loaded
+          </Text>
+          <Text className="font-body text-body text-textSecondary">
+            Check the connection and try again.
+          </Text>
+        </View>
+        <Button
+          testID="sub-event-detail.try-again"
+          label={byPlatform('Try Again', 'Try again')}
+          variant="secondary"
+          size="small"
+          busy={schedule.fetchStatus === 'fetching'}
+          onPress={() => void schedule.refetch()}
+        />
+      </View>
+    ) : schedule.isPending ? (
       <View className="items-center py-10">
         <ActivityIndicator className="text-textSecondary" />
       </View>

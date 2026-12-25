@@ -21,6 +21,8 @@ let mockRole = 'guest';
 let mockOwner = 'A';
 let mockGranted = true;
 let mockRefused = false;
+let mockLoaded = true;
+const mockRefetch = jest.fn();
 let mockSchedule = [sub];
 let mockCamera: { onBarcodeScanned?: (event: { data: string }) => void };
 const mockPush = jest.fn();
@@ -51,19 +53,24 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('@/components/ui/glyph', () => ({ GLYPH: { close: {}, check: {} }, Glyph: () => null }));
 jest.mock('@/components/ui/button', () => ({
-  Button: ({ label }: { label: string }) =>
-    jest.requireActual<typeof import('react')>('react').createElement('Text', null, label),
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) =>
+    jest
+      .requireActual<typeof import('react')>('react')
+      .createElement('Text', { onPress } as object, label),
 }));
 jest.mock('@/components/ui/form-message', () => ({
   FormMessage: ({ message }: { message: string }) =>
     jest.requireActual<typeof import('react')>('react').createElement('Text', null, message),
 }));
 jest.mock('@/features/event-shell/use-event', () => ({
-  lostAccess: (error: unknown) => (error ? 'not_member' : null),
+  lostAccess: (error?: { status?: number }) => (error?.status === 403 ? 'not_member' : null),
   useEvent: () => ({
-    data: { event: { role: mockRole }, verification: { everySubEvent: false, subEventIds: [] } },
+    data: mockLoaded
+      ? { event: { role: mockRole }, verification: { everySubEvent: false, subEventIds: [] } }
+      : undefined,
     isPending: false,
-    error: mockRefused ? { status: 403 } : undefined,
+    error: mockRefused ? { status: 403 } : mockLoaded ? undefined : { status: 500 },
+    refetch: mockRefetch,
   }),
 }));
 jest.mock('@/hooks/use-now', () => ({ useNow: () => new Date('2026-10-11T12:30:00.000Z') }));
@@ -101,6 +108,7 @@ beforeEach(() => {
   mockOwner = 'A';
   mockGranted = true;
   mockRefused = false;
+  mockLoaded = true;
   mockSchedule = [sub];
   mockSave.mockReset().mockResolvedValue(sub);
   mockRelease.mockClear();
@@ -190,4 +198,15 @@ describe('full-screen venue scanner', () => {
     expect(mockRelease).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
   });
+});
+
+it('says the event could not be loaded, not that scanning is for Guests, and tries again', async () => {
+  mockLoaded = false;
+  await open();
+  const drawn = JSON.stringify(tree!.toJSON());
+  expect(drawn).toContain('The event could not be loaded');
+  expect(drawn).not.toContain('for Guests');
+  const [retry] = tree!.root.findAll((node) => node.props.children === 'Try Again');
+  await flush(() => (retry!.props.onPress as () => void)());
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
 });

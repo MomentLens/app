@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
 import { GLYPH, Glyph } from '@/components/ui/glyph';
+import { couldNotLoad } from '@/features/event-shell/could-not-load';
 import { lostAccess, useEvent } from '@/features/event-shell/use-event';
 import { nextStatusChange } from '@/features/schedule/schedule';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
@@ -45,6 +46,7 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
     !lostAccess(event.error) &&
     !lostAccess(schedule.error),
   );
+  const missing = [event, schedule].filter(couldNotLoad);
   const [permission, requestPermission, refreshPermission] = useCameraPermissions();
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(AppState.currentState === 'active');
@@ -191,7 +193,22 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
             </Text>
           </View>
         </View>
-        {event.isPending || schedule.isPending || !permission ? (
+        {missing.length > 0 ? (
+          <View className="gap-4 px-8 pt-12">
+            <Text className="font-h2 text-h2 text-onPhoto">The event could not be loaded</Text>
+            <Text className="font-body text-body text-onPhoto">
+              Check the connection and try again. Your waiting photos stay on this phone.
+            </Text>
+            <Button
+              testID="scan-venue.try-again"
+              label={Platform.OS === 'ios' ? 'Try Again' : 'Try again'}
+              busy={missing.some((query) => query.fetchStatus === 'fetching')}
+              onPress={() => {
+                for (const query of missing) void query.refetch();
+              }}
+            />
+          </View>
+        ) : event.isPending || schedule.isPending || !permission ? (
           <ActivityIndicator className="mt-16 text-onPhoto" />
         ) : !allowed || !live.length ? (
           <View className="gap-4 px-8 pt-12">
