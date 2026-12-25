@@ -206,6 +206,12 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
   }
 
   const profileLoaded = profile.status === 'success';
+  // In place of a notification switch while its setting is unknown: a switch would show a guess.
+  const waiting = profile.isPending ? <ActivityIndicator /> : undefined;
+  const unread =
+    profile.data === undefined && !profile.isPending
+      ? byPlatform('Not Loaded', 'Not loaded')
+      : undefined;
   const versionLabel = appVersionLabel();
 
   const content: ReactNode = (
@@ -273,36 +279,46 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
           testID="account-settings.approval-alerts"
           leading={<Icon name="bell" size={20} className="text-accentText" />}
           title={byPlatform('Approval Alerts', 'Approval alerts')}
+          value={unread}
           trailing={
-            <Toggle
-              testID="account-settings.approval-alerts-2"
-              accessibilityLabel={byPlatform('Approval Alerts', 'Approval alerts')}
-              value={
-                pendingNotification?.field === 'notifyApproval'
-                  ? pendingNotification.value
-                  : (profile.data?.notifyApproval ?? true)
-              }
-              disabled={!profileLoaded || savingNotifications}
-              onValueChange={(value) => void updateNotification('notifyApproval', value)}
-            />
+            profile.data === undefined ? (
+              waiting
+            ) : (
+              <Toggle
+                testID="account-settings.approval-alerts-2"
+                accessibilityLabel={byPlatform('Approval Alerts', 'Approval alerts')}
+                value={
+                  pendingNotification?.field === 'notifyApproval'
+                    ? pendingNotification.value
+                    : profile.data.notifyApproval
+                }
+                disabled={!profileLoaded || savingNotifications}
+                onValueChange={(value) => void updateNotification('notifyApproval', value)}
+              />
+            )
           }
         />
         <Row
           testID="account-settings.album-opens-and-closes"
           leading={<Icon name="images" size={20} className="text-accentText" />}
           title={byPlatform('Album Opens and Closes', 'Album opens and closes')}
+          value={unread}
           trailing={
-            <Toggle
-              testID="account-settings.album-opens-and-closes-2"
-              accessibilityLabel={byPlatform('Album Opens and Closes', 'Album opens and closes')}
-              value={
-                pendingNotification?.field === 'notifyAlbum'
-                  ? pendingNotification.value
-                  : (profile.data?.notifyAlbum ?? true)
-              }
-              disabled={!profileLoaded || savingNotifications}
-              onValueChange={(value) => void updateNotification('notifyAlbum', value)}
-            />
+            profile.data === undefined ? (
+              waiting
+            ) : (
+              <Toggle
+                testID="account-settings.album-opens-and-closes-2"
+                accessibilityLabel={byPlatform('Album Opens and Closes', 'Album opens and closes')}
+                value={
+                  pendingNotification?.field === 'notifyAlbum'
+                    ? pendingNotification.value
+                    : profile.data.notifyAlbum
+                }
+                disabled={!profileLoaded || savingNotifications}
+                onValueChange={(value) => void updateNotification('notifyAlbum', value)}
+              />
+            )
           }
         />
       </Section>
