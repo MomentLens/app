@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Linking } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
@@ -16,6 +16,28 @@ const ASKED = 'locationVerificationPermissionAsked';
 export const GPS_CHECK_INTERVAL_MS = 60_000;
 const EMPTY: GpsContext['subEvents'] = [];
 const permissionListeners = new Set<() => void>();
+
+// Events whose first check since they opened, or since location was turned on, has not ended. My
+// Media says the phone is finding its location, not that the person is not checked in.
+const locating = new Set<string>();
+const locatingListeners = new Set<() => void>();
+// A phone indoors can look for minutes. After this, "Not checked in" is the more useful answer.
+const LOCATING_LIMIT_MS = 20_000;
+function setLocating(eventId: string, value: boolean): void {
+  if (locating.has(eventId) === value) return;
+  if (value) locating.add(eventId);
+  else locating.delete(eventId);
+  for (const listener of locatingListeners) listener();
+}
+function subscribeLocating(listener: () => void): () => void {
+  locatingListeners.add(listener);
+  return () => {
+    locatingListeners.delete(listener);
+  };
+}
+export function useLocating(eventId: string): boolean {
+  return useSyncExternalStore(subscribeLocating, () => locating.has(eventId));
+}
 
 // One foreground checker per open event. Cached server state and the SQLite fixes decide when
 // it stops; a new sub-event, a consumed fix or a fresh schedule starts it again (D-155).
@@ -62,7 +84,13 @@ export function useGpsCheck(eventId: string): void {
     let lastAttempt: number | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe: (() => void) | undefined;
+    let first = true;
+    let limit: ReturnType<typeof setTimeout> | undefined;
 
+    function stopLocating() {
+      clearTimeout(limit);
+      setLocating(eventId, false);
+    }
     function clearTimer() {
       clearTimeout(timer);
       timer = undefined;
@@ -90,10 +118,18 @@ export function useGpsCheck(eventId: string): void {
           return;
         }
         lastAttempt = Date.now();
+        if (first) {
+          setLocating(eventId, true);
+          clearTimeout(limit);
+          limit = setTimeout(() => setLocating(eventId, false), LOCATING_LIMIT_MS);
+        }
         try {
           await checker.run();
         } catch {
           // Location disabled or unavailable leaves photos on the phone. No reading is logged.
+        } finally {
+          first = false;
+          stopLocating();
         }
         if (!disposed && (await checker.pending()))
           timer = setTimeout(reconsider, GPS_CHECK_INTERVAL_MS);
@@ -105,7 +141,10 @@ export function useGpsCheck(eventId: string): void {
         });
     }
     wake.current = reconsider;
-    const permissionChanged = () => reconsider(true);
+    const permissionChanged = () => {
+      first = true;
+      reconsider(true);
+    };
     permissionListeners.add(permissionChanged);
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') reconsider(true);
@@ -119,6 +158,7 @@ export function useGpsCheck(eventId: string): void {
     reconsider(true);
     return () => {
       disposed = true;
+      stopLocating();
       checker.dispose();
       permissionListeners.delete(permissionChanged);
       clearTimer();

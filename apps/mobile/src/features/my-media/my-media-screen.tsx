@@ -29,7 +29,7 @@ import { BottomTabInset } from '@/lib/platform';
 import { useAuthStore } from '@/stores/auth';
 import { checkInNotice } from '@/features/verification/notice';
 import { useHeldReadings } from '@/features/verification/use-held-readings';
-import { useLocationCheck } from '@/features/verification/use-gps-check';
+import { useLocating, useLocationCheck } from '@/features/verification/use-gps-check';
 import { checkInRows } from './check-in-banner';
 import { pickMedia, pickedCapturedAt } from './picker';
 import { PhotoTile } from './photo-tile';
@@ -78,6 +78,7 @@ function MediaContent({ eventId }: { eventId: string }) {
   const queue = useQueue(eventId);
   const checkIn = checkInNotice(subEvents, now, event.data?.verification, heldIds, queue.items);
   const location = useLocationCheck(Boolean(checkIn?.liveNames.length));
+  const finding = useLocating(eventId);
   // Only this account's refusal, and only while this event has photos that would upload now
   // (D-158).
   const refusedAccount = useRefusedBackgroundAccount();
@@ -410,7 +411,7 @@ function MediaContent({ eventId }: { eventId: string }) {
                     counts={queue.counts}
                     rows={[
                       ...(albumClosed ? [ALBUM_CLOSED_ROW] : []),
-                      ...checkInRows(checkIn, location, () =>
+                      ...checkInRows(checkIn, { ...location, finding }, () =>
                         router.push({ pathname: '/scan-venue/[eventId]', params: { eventId } }),
                       ),
                       ...(keepOpen ? [KEEP_OPEN_ROW] : []),

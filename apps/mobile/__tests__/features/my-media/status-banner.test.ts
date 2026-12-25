@@ -7,7 +7,7 @@ import type { CheckInNotice } from '@/features/verification/notice';
 // D-159 merges the queue and check-in banners into one. Which messages show, and the words D-157
 // fixed, stay as they were.
 
-const location = { off: false, busy: false, enable: async () => undefined };
+const location = { off: false, finding: false, busy: false, enable: async () => undefined };
 const notice = (overrides: Partial<CheckInNotice> = {}): CheckInNotice => ({
   liveNames: [],
   endedPhotos: 0,
@@ -44,6 +44,18 @@ describe('the check-in rows', () => {
     expect(rows[0]!.detail).toBe('Still waiting? Ask the organizer to check you in.');
     rows[0]!.actions![0]!.onPress();
     expect(onScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the phone is finding its location until the first check ends, and still offers the scanner', () => {
+    const live = notice({ liveNames: ['Mehndi'] });
+    const [row, ...rest] = checkInRows(live, { ...location, finding: true }, () => undefined);
+    expect(rest).toEqual([]);
+    expect(row).toMatchObject({ key: 'scan', title: 'Finding your location · Mehndi' });
+    expect(row!.detail).toBeUndefined();
+    expect(row!.actions).toHaveLength(1);
+    // With location off nothing is being found.
+    const off = checkInRows(live, { ...location, finding: true, off: true }, () => undefined);
+    expect(off.map((each) => each.title)).toEqual(['Location is off', 'Not checked in · Mehndi']);
   });
 
   it('puts Turn On Location first when location is off, with its error under it', () => {
