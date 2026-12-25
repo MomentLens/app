@@ -8,6 +8,7 @@ import { AnchoredMenu, type MenuAnchor, type MenuItem } from '@/components/ui/an
 import { Button } from '@/components/ui/button';
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Row } from '@/components/ui/grouped';
+import { TIME } from '@/features/schedule/time-style';
 import { formatTime } from '@/features/events/format';
 import { romanNumeral } from '@/features/schedule/schedule';
 
@@ -69,12 +70,14 @@ export function ScheduleRow({
       <View className="w-[76px]">
         <Text
           numberOfLines={1}
-          className="font-fieldLabel text-bodySecondary tabular-nums text-textPrimary">
+          className="font-fieldLabel text-bodySecondary text-textPrimary"
+          style={TIME}>
           {startsAt}
         </Text>
         <Text
           numberOfLines={1}
-          className="font-caption text-caption tabular-nums text-textSecondary">
+          className="font-caption text-caption text-textSecondary"
+          style={TIME}>
           {endsAt}
         </Text>
       </View>

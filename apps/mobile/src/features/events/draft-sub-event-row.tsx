@@ -4,6 +4,7 @@ import { Row } from '@/components/ui/grouped';
 import type { DraftSubEvent } from '@/features/events/draft';
 import { formatDay, formatRadius, formatTime } from '@/features/events/format';
 import { romanNumeral } from '@/features/schedule/schedule';
+import { TIME } from '@/features/schedule/time-style';
 
 interface DraftSubEventRowProps {
   subEvent: DraftSubEvent;
@@ -31,7 +32,8 @@ export function DraftSubEventRow({ subEvent, number, onPress }: DraftSubEventRow
           </Text>
           <Text
             numberOfLines={1}
-            className="font-caption text-caption tabular-nums text-textSecondary">
+            className="font-caption text-caption text-textSecondary"
+            style={TIME}>
             {formatTime(subEvent.startsAt)}
           </Text>
         </View>

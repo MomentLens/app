@@ -136,7 +136,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
     { value: undefined, label: 'All' },
     { value: 'guest' as const, label: 'Guests' },
     { value: 'photographer' as const, label: 'Photographers' },
-    { value: 'admin' as const, label: 'Organizer' },
+    { value: 'admin' as const, label: 'Admin' },
   ];
 
   return (

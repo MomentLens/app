@@ -93,7 +93,7 @@ type AttendeeListItem =
 export function attendeeListItems(attendees: AttendeeWithVerification[]): AttendeeListItem[] {
   const unique = [...new Map(attendees.map((person) => [person.userId, person])).values()];
   const groups = [
-    { role: 'admin', title: 'Organizer' },
+    { role: 'admin', title: 'Admin' },
     { role: 'photographer', title: 'Photographers' },
     { role: 'guest', title: 'Guests' },
   ] as const;
