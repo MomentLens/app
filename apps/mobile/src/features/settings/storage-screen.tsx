@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Platform, Text, View } from 'react-native';
 import { Button } from '@/components/ui/button';
 import { Row, Section } from '@/components/ui/grouped';
 import { byPlatform } from '@/lib/copy';
+import { useAuthStore } from '@/stores/auth';
 
 import { clearImageCache, formatBytes, measureStorage, type StorageBreakdown } from './storage';
 import { SubScreenFrame } from './sub-screen-frame';
@@ -14,13 +15,14 @@ const IOS = Platform.OS === 'ios';
 // Storage breakdown and cache clearing (spec §4.19, D-140, D-183). Shows Image Cache and Local
 // Only & Upload Queue files (binary app size omitted per D-183).
 export function StorageScreen() {
+  const userId = useAuthStore((state) => state.userId);
   const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
   const [clearing, setClearing] = useState(false);
 
   const refresh = useCallback(async () => {
-    const measured = await measureStorage();
+    const measured = await measureStorage(userId);
     setBreakdown(measured);
-  }, []);
+  }, [userId]);
 
   useFocusEffect(
     useCallback(() => {
