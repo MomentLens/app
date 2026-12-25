@@ -631,19 +631,18 @@ describe('POST /events/{eventId}/media/preflight', () => {
   );
 
   describe('refuses a body the contract refuses with 400 invalid_request, and reaches no store', () => {
-    it.each([
-      ['an empty body', {}],
-      ['no hash', { subEventId }],
-      ['an uppercase hash', { contentHash: hash().toUpperCase(), subEventId }],
-      ['a 63-character hash', { contentHash: hash().slice(1), subEventId }],
-      ['no sub-event', { contentHash: hash() }],
-      ['a sub-event that is not a uuid', { contentHash: hash(), subEventId: 'mehndi' }],
-      [
-        'a capture time with no zone',
-        { contentHash: hash(), subEventId, capturedAt: '2026-12-10T15:42:07' },
-      ],
+    // Each body is built inside its test: subEventId has no value yet when this table is read, and a
+    // body without one is refused whatever else is wrong with it.
+    it.each<[string, () => Record<string, unknown>]>([
+      ['an empty body', () => ({})],
+      ['no hash', () => ({ subEventId })],
+      ['an uppercase hash', () => preflightBody({ contentHash: hash().toUpperCase() })],
+      ['a 63-character hash', () => preflightBody({ contentHash: hash().slice(1) })],
+      ['no sub-event', () => ({ contentHash: hash() })],
+      ['a sub-event that is not a uuid', () => preflightBody({ subEventId: 'mehndi' })],
+      ['a capture time with no zone', () => preflightBody({ capturedAt: '2026-12-10T15:42:07' })],
     ])('%s', async (_case, body) => {
-      const response = await send('POST', preflightPath(), 'token-guest', body);
+      const response = await send('POST', preflightPath(), 'token-guest', body());
       expect(response.status).toBe(400);
       await expect(errorCode(response)).resolves.toBe('invalid_request');
       expect(media.starts).toEqual([]);
@@ -1177,6 +1176,13 @@ describe('POST /media/{mediaId}/complete', () => {
     const response = await send('POST', completePath(row.id), undefined);
     expect(response.status).toBe(401);
     await expect(errorCode(response)).resolves.toBe('no_session');
+  });
+
+  it('reads no body, so image bytes sent to it are never held in memory (root invariant 5)', async () => {
+    const row = seedUpload(GUEST);
+    const response = await send('POST', completePath(row.id), 'token-guest', 'not JSON');
+    expect(response.status).toBe(200);
+    expect(media.completes).toHaveLength(1);
   });
 
   it('answers 400 invalid_request for an id that is not a uuid', async () => {

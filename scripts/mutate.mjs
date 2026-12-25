@@ -315,7 +315,12 @@ const runsOf = (suite, bug, { root, copy, local }) => {
     const cwd = join(copy, 'apps', suite);
     const args = [...(suite === 'api' ? ['--experimental-vm-modules'] : []), jest, '--bail'];
     const env = { NODE_PATH, REQUIRE_SUPABASE: '' };
-    const related = bug && ['-i', '--findRelatedTests', join(copy, bug.file)];
+    // Jest finds related tests only for a file inside the app, not in packages/shared-types.
+    const related = bug?.file.startsWith(`apps/${suite}/`) && [
+      '-i',
+      '--findRelatedTests',
+      join(copy, bug.file),
+    ];
     return [
       ...(related ? [() => node([...args, ...related], env)({ cwd })] : []),
       () => node([...args, '--maxWorkers=2'], env)({ cwd }),
