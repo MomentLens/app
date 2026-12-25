@@ -38,7 +38,11 @@ export function ScanResultScreen({ eventId, subEventId }: { eventId: string; sub
       <View className="gap-5 px-6 pb-4 pt-6 ios:items-center">
         <View className="flex-row items-center gap-3 ios:flex-col">
           <View className="h-14 w-14 items-center justify-center rounded-full bg-accentTint ios:h-16 ios:w-16">
-            <Glyph name={GLYPH.check} tone="accentText" size={28} />
+            <Glyph
+              name={confirmed || recorded ? GLYPH.check : GLYPH.clock}
+              tone="accentText"
+              size={28}
+            />
           </View>
           <Text
             accessibilityRole="header"
