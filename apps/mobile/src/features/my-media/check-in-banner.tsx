@@ -9,6 +9,8 @@ const IOS = Platform.OS === 'ios';
 
 export interface LocationCheck {
   off: boolean;
+  // The first check since the event opened is still running.
+  finding: boolean;
   busy: boolean;
   error?: string;
   enable(): Promise<void>;
@@ -45,11 +47,15 @@ export function checkInRows(
           },
         ],
       });
+    // Until the first check ends nobody knows whether the person is at the venue. The scanner stays
+    // offered, since a code works without a location.
+    const finding = location.finding && !location.off;
     rows.push({
       key: 'scan',
-      glyph: GLYPH.qr,
-      title: `Not checked in · ${notice.liveNames.join(', ')}`,
-      detail: location.off ? undefined : 'Still waiting? Ask the organizer to check you in.',
+      glyph: finding ? GLYPH.location : GLYPH.qr,
+      title: `${finding ? 'Finding your location' : 'Not checked in'} · ${notice.liveNames.join(', ')}`,
+      detail:
+        location.off || finding ? undefined : 'Still waiting? Ask the organizer to check you in.',
       actions: [
         {
           label: IOS ? 'Scan Venue QR' : 'Scan venue QR',

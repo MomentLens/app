@@ -4,7 +4,7 @@ import { createElement, useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { LocationObject } from 'expo-location';
 
-import { useGpsCheck, useLocationCheck } from '@/features/verification/use-gps-check';
+import { useGpsCheck, useLocating, useLocationCheck } from '@/features/verification/use-gps-check';
 import { renderer, type TestTree } from '../../../test-support/renderer';
 
 const EVENT = '00000000-0000-4000-8000-000000000001';
@@ -170,6 +170,47 @@ describe('GPS lifecycle and cadence', () => {
     });
     expect(mockRequest).toHaveBeenCalledTimes(1);
     expect(mockAsked).toBe(true);
+  });
+  describe('finding the location', () => {
+    let finding: boolean[];
+    function LocatingProbe() {
+      useGpsCheck(EVENT);
+      const now = useLocating(EVENT);
+      useEffect(() => {
+        finding.push(now);
+      }, [now]);
+      return null;
+    }
+    const openProbe = () =>
+      flush(() => {
+        finding = [];
+        tree = renderer.create(createElement(LocatingProbe));
+      });
+
+    it('lasts from the first check to its end, and later checks say nothing', async () => {
+      let found!: (value: LocationObject) => void;
+      mockPosition.mockImplementationOnce(() => new Promise((resolve) => (found = resolve)));
+      await openProbe();
+      expect(finding).toEqual([false, true]);
+      await flush(() => found(fix()));
+      expect(finding).toEqual([false, true, false]);
+      await flush(() => jest.advanceTimersByTime(60_000));
+      expect(mockPosition).toHaveBeenCalledTimes(2);
+      expect(finding).toEqual([false, true, false]);
+    });
+
+    it('gives up after 20 seconds, and when the location cannot be read', async () => {
+      mockPosition.mockImplementationOnce(() => new Promise(() => undefined));
+      await openProbe();
+      await flush(() => jest.advanceTimersByTime(19_999));
+      expect(finding.at(-1)).toBe(true);
+      await flush(() => jest.advanceTimersByTime(1));
+      expect(finding.at(-1)).toBe(false);
+      await flush(() => tree!.unmount());
+      mockPosition.mockRejectedValueOnce(new Error('no provider'));
+      await openProbe();
+      expect(finding.at(-1)).toBe(false);
+    });
   });
   it('reads once on open and every 60 seconds despite cache and queue updates', async () => {
     await open();
