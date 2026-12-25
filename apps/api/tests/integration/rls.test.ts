@@ -487,6 +487,23 @@ if (project === null) {
       await expect(countSubjects(ownId)).resolves.toBe(0);
     }
 
+    // Reads the catalog, so a policy on any table fails here, even one that shows a user only their
+    // own row, which the reads below pass when that user has no row yet.
+    it('gives the app two SELECT policies, on event and media, with RLS on for every table (root invariant 14)', async () => {
+      const policies = await owner`
+        select tablename as table, policyname as name, cmd, roles::text[] as roles
+        from pg_catalog.pg_policies where schemaname = 'public' order by tablename`;
+      expect([...policies]).toEqual([
+        { table: 'event', name: 'event_select_realtime', cmd: 'SELECT', roles: ['authenticated'] },
+        { table: 'media', name: 'media_select_realtime', cmd: 'SELECT', roles: ['authenticated'] },
+      ]);
+      const open = await owner`
+        select relname from pg_catalog.pg_class
+        where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+          and not relrowsecurity`;
+      expect([...open]).toEqual([]);
+    });
+
     it('shows the publishable key no rows and lets it write nothing', async () => {
       const own = await createNamedUser();
       await expectNoAccess(anon, own.id);
@@ -3855,6 +3872,22 @@ if (project === null) {
         await expect(countMedia(event.id)).resolves.toBe(2);
       });
 
+      it('takes the same photo into two events (root invariant 7)', async () => {
+        const a = await createNamedUser();
+        const first = await eventWithSchedule(a.id);
+        const second = await eventWithSchedule(a.id);
+        const contentHash = hash();
+        for (const { event, mehndi } of [first, second]) {
+          const upload = newUpload(event.id, mehndi, a.id, { role: 'admin', contentHash });
+          await expect(media.start(upload, UPLOAD_LIMITS)).resolves.toMatchObject({
+            outcome: 'created',
+          });
+          await expect(media.complete(upload.mediaId, a.id, 1000)).resolves.toMatchObject({
+            outcome: 'completed',
+          });
+        }
+      });
+
       it('completes once: one message, the size and uploaded_at set, processed_at still null, and a repeat changes nothing', async () => {
         const a = await createNamedUser();
         const { event, mehndi } = await eventWithSchedule(a.id);
@@ -3883,6 +3916,31 @@ if (project === null) {
         const sent = both.filter((r) => r.outcome === 'completed' && r.messageId !== null);
         expect(both.map((r) => r.outcome)).toEqual(['completed', 'completed']);
         expect(sent).toHaveLength(1);
+      });
+
+      it('completes once by queueing face_process for that photo (root invariant 1)', async () => {
+        const a = await createNamedUser();
+        const { event, mehndi } = await eventWithSchedule(a.id);
+        const upload = newUpload(event.id, mehndi, a.id, { role: 'admin' });
+        started(await media.start(upload, UPLOAD_LIMITS));
+        // Read before a commit, so the dev server's worker cannot take the message first.
+        const undo = new Error('rolled back on purpose');
+        await owner
+          .begin(async (tx) => {
+            const [done] = await tx<{ message_id: string }[]>`
+              select message_id from public.complete_upload(
+                p_media_id => ${upload.mediaId}, p_user_id => ${a.id}, p_size_bytes => 10
+              )`;
+            const queued = await tx`
+              select message from pgmq.q_jobs where msg_id = ${done!.message_id}`;
+            expect([...queued]).toEqual([
+              { message: { job: 'face_process', media_id: upload.mediaId } },
+            ]);
+            throw undo;
+          })
+          .catch((error: unknown) => {
+            if (error !== undo) throw error;
+          });
       });
 
       it.each(['removed', 'blocked'] as const)(
