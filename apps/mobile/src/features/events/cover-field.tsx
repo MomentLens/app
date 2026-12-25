@@ -26,7 +26,8 @@ interface CoverFieldProps {
   onPreparingChange?: (preparing: boolean) => void;
 }
 
-// A small pill over the photo, on a dark shade so it reads on any cover.
+// A small pill over the photo, on a dark shade so it reads on any cover. The button around it is
+// the platform's full touch height.
 function PhotoPill({
   label,
   accessibilityLabel = `${label} cover photo`,
@@ -44,10 +45,11 @@ function PhotoPill({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
-      hitSlop={6}
       onPress={onPress}
-      className={`min-h-9 justify-center rounded-full bg-scrim/45 px-3.5 active:opacity-80 ${disabled ? 'opacity-60' : ''}`}>
-      <Text className="font-fieldLabel text-bodySecondary text-onPhoto">{label}</Text>
+      className={`min-h-11 justify-center active:opacity-80 android:min-h-12 ${disabled ? 'opacity-60' : ''}`}>
+      <View className="min-h-9 justify-center rounded-full bg-scrim/45 px-3.5">
+        <Text className="font-fieldLabel text-bodySecondary text-onPhoto">{label}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -110,7 +112,7 @@ export function CoverField({
             contentFit="cover"
             accessibilityIgnoresInvertColors
           />
-          <View className="absolute right-3 top-3 flex-row gap-2">
+          <View className="absolute right-3 top-2 flex-row gap-2 android:top-1.5">
             {clearLabel ? (
               <PhotoPill
                 label={clearLabel}

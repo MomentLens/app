@@ -36,7 +36,8 @@ export function SearchField({ placeholder, value, onChangeText, ...input }: Sear
           testID={`${input.testID}.clear`}
           accessibilityRole="button"
           accessibilityLabel="Clear"
-          hitSlop={10}
+          // 16 and 16 on each side make the 48dp Material asks for, and iOS's 44pt.
+          hitSlop={16}
           onPress={() => onChangeText('')}>
           <Glyph name={GLYPH.close} size={16} tone="textSecondary" />
         </Pressable>
