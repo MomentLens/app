@@ -1,4 +1,5 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { Platform, useWindowDimensions } from 'react-native';
 
 import { useTokenColor } from '@/hooks/use-token-color';
 
@@ -60,7 +61,22 @@ interface GlyphProps {
   tone?: string;
 }
 
+// Android draws a symbol as a character of a font, which grows with the phone's text size while the
+// box around it does not, so at 200% it was cut off. expo-symbols has no switch for that, so the
+// size it is given is divided by the scale Android is about to multiply it by.
+export function drawnSize(size: number, fontScale: number, os: typeof Platform.OS): number {
+  return os === 'android' && fontScale > 0 ? size / fontScale : size;
+}
+
 export function Glyph({ name, size = 24, tone = 'textPrimary' }: GlyphProps) {
   const tint = useTokenColor(tone);
-  return <SymbolView name={name} size={size} tintColor={tint} />;
+  const { fontScale } = useWindowDimensions();
+  return (
+    <SymbolView
+      name={name}
+      size={drawnSize(size, fontScale, Platform.OS)}
+      tintColor={tint}
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+    />
+  );
 }
