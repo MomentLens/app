@@ -10,6 +10,7 @@ import { GlassButton } from '@/components/ui/glass-button';
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { BlurEditor, NO_DRAFT } from '@/features/blur-regions/blur-editor';
 import { toFractions, type PointRect, type Size } from '@/features/blur-regions/geometry';
+import { useBlurLeave } from '@/features/blur-regions/use-blur-leave';
 import {
   useAlbumItem,
   useBlurEditing,
@@ -50,24 +51,13 @@ export function BlurScreen({ eventId, mediaId }: { eventId: string; mediaId: str
     () => (regions.data?.regions ?? []).filter((region) => !editing.removing.has(region.id)),
     [regions.data, editing.removing],
   );
-  const failedCount = editing.pending.filter((region) => region.failed).length;
 
   function close() {
     if (router.canGoBack()) router.back();
     else router.replace(tabHref(eventId, 'home'));
   }
 
-  function leave() {
-    if (failedCount === 0) return close();
-    Alert.alert(
-      failedCount === 1 ? 'One blur was not saved' : `${failedCount} blurs were not saved`,
-      'If you leave now, these areas stay visible to everyone.',
-      [
-        { text: 'Stay', style: 'cancel' },
-        { text: 'Leave', style: 'destructive', onPress: close },
-      ],
-    );
-  }
+  const { leave, waiting } = useBlurLeave(editing.pending, editing.problem !== null, close);
 
   function blur() {
     const rect = toFractions(draft.get(), frame.current);
@@ -179,19 +169,29 @@ export function BlurScreen({ eventId, mediaId }: { eventId: string; mediaId: str
         {IOS ? (
           <GlassButton
             testID="blur.leave"
-            label={hasDraft ? 'Cancel' : 'Done'}
+            label={waiting ? 'Saving the blur' : hasDraft ? 'Cancel' : 'Done'}
             onPress={leave}
             wide>
-            <Text className="font-body text-body text-onPhoto">{hasDraft ? 'Cancel' : 'Done'}</Text>
+            {waiting ? (
+              <ActivityIndicator className="text-onPhoto" />
+            ) : (
+              <Text className="font-body text-body text-onPhoto">
+                {hasDraft ? 'Cancel' : 'Done'}
+              </Text>
+            )}
           </GlassButton>
         ) : (
           <Pressable
             testID="blur.close"
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={waiting ? 'Saving the blur' : 'Close'}
             onPress={leave}
             className="h-12 w-12 items-center justify-center">
-            <Glyph name={GLYPH.close} tone="onPhoto" />
+            {waiting ? (
+              <ActivityIndicator className="text-onPhoto" />
+            ) : (
+              <Glyph name={GLYPH.close} tone="onPhoto" />
+            )}
           </Pressable>
         )}
         <Text
