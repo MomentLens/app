@@ -1188,24 +1188,24 @@ export const BUGS = [
     inv: [7],
     what: 'The hash is taken over the photo as picked, not the file that is sent',
     file: 'apps/mobile/src/features/upload-queue/prepare.ts',
-    find: 'const bytes = await target.bytes();',
-    put: 'const bytes = await new File(files.uri(sourcePath)).bytes();',
+    find: "await target.digest('SHA-256')",
+    put: "await new File(files.uri(sourcePath)).digest('SHA-256')",
   },
   {
     id: 'mobile-hash-sha1',
     inv: [7],
     what: 'The hash is SHA-1',
     file: 'apps/mobile/src/features/upload-queue/prepare.ts',
-    find: 'CryptoDigestAlgorithm.SHA256',
-    put: 'CryptoDigestAlgorithm.SHA1',
+    find: "digest('SHA-256')",
+    put: "digest('SHA-1')",
   },
   {
     id: 'mobile-hash-drops-zeros',
     inv: [7],
     what: 'A byte under 16 loses its leading zero in the hash',
     file: 'apps/mobile/src/features/upload-queue/prepare.ts',
-    find: ".padStart(2, '0')",
-    put: '',
+    find: "contentHash: await target.digest('SHA-256')",
+    put: "contentHash: (await target.digest('SHA-256')).replace(/(..)/g, (b) => b.replace(/^0/, ''))",
   },
   {
     id: 'mobile-hash-before-encode',
@@ -1601,8 +1601,7 @@ export const BUGS = [
     inv: [6],
     what: 'Removing a region queues no job',
     fn: 'remove_blur_region',
-    find: `  select pgmq.send('jobs', jsonb_build_object('job', 'blur_region', 'media_id', media_id), 0)
-  into message_id;
+    find: `  message_id := public.enqueue_blur_region(media_id);
 `,
     put: '',
     tests: 'S-19',
@@ -1818,8 +1817,7 @@ export const BUGS = [
     inv: [6],
     what: 'Drawing a region queues no job',
     fn: 'add_blur_region',
-    find: `  select pgmq.send('jobs', jsonb_build_object('job', 'blur_region', 'media_id', p_media_id), 0)
-  into message_id;
+    find: `  message_id := public.enqueue_blur_region(p_media_id);
 `,
     put: '',
     tests: 'S-19',
