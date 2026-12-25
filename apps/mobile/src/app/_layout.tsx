@@ -21,6 +21,7 @@ import { startMoveResume } from '@/features/my-media/move-runtime';
 import { useBenchReady } from '@/lib/bench-marks';
 import { catalogFlag } from '@/lib/catalog-flag';
 import { persistOptions, queryClient } from '@/lib/query-client';
+import { SYMBOL_FONT } from '@/lib/symbol-font';
 import { useAuthStore } from '@/stores/auth';
 import { useServiceStore } from '@/stores/service';
 import { initializeTheme } from '@/stores/theme';
@@ -58,9 +59,11 @@ startMoveResume();
 
 // The keys are the family names tailwind.config.js uses, so `font-h1` resolves to Fraunces_600SemiBold.
 // Each weight is imported from its own path, which keeps the package's other font files out of the
-// bundle. Everything else uses the system font (D-124), which needs no loading.
+// bundle. Everything else uses the system font (D-124), which needs no loading. Android's icons are
+// a font too.
 const FONTS = {
   Fraunces_600SemiBold,
+  ...SYMBOL_FONT,
 };
 
 function RootLayout() {
