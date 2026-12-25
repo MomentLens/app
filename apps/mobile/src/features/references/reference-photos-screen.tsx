@@ -31,6 +31,7 @@ import { queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 import {
   REJECT_MESSAGE,
+  deleteMessage,
   isProtectedLastReference,
   referenceProblem,
   statusLabel,
@@ -227,9 +228,7 @@ export function ReferencePhotosScreen({ eventId }: { eventId: string }) {
       );
       return;
     }
-    const message = reference.rejectReason
-      ? REJECT_MESSAGE[reference.rejectReason]
-      : 'This photo is removed from this event for good.';
+    const message = deleteMessage(reference, dnpActive, eventName);
     Alert.alert(byPlatform('Delete Photo?', 'Delete photo?'), message, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void remove(reference.id) },

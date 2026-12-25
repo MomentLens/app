@@ -4,6 +4,7 @@ import type { Reference } from '@momentlens/shared-types';
 import {
   REJECT_MESSAGE,
   isChecking,
+  deleteMessage,
   isProtectedLastReference,
   referenceProblem,
   statusLabel,
@@ -123,6 +124,23 @@ describe('referenceProblem', () => {
   it('explains last_accepted_reference when Do Not Publish blocks deletion', () => {
     expect(referenceProblem({ status: 409, code: 'last_accepted_reference' }, 'delete')).toMatch(
       /Do Not Publish/i,
+    );
+  });
+});
+
+describe('the confirm before a delete', () => {
+  it('warns that a face may stop being blurred while Do Not Publish is on', () => {
+    const message = deleteMessage(reference('accepted'), true, 'Sana & Bilal');
+    expect(message).toContain('Do Not Publish is on in Sana & Bilal');
+    expect(message).toContain('may stop being blurred');
+    // One still being checked may turn out to be the only match for a face.
+    expect(deleteMessage(reference('pending'), true, undefined)).toContain('may stop being');
+  });
+
+  it('says nothing of blurring when it is off, or for a photo that was never used', () => {
+    expect(deleteMessage(reference('accepted'), false, 'Sana & Bilal')).not.toContain('blurred');
+    expect(deleteMessage(reference('rejected', 'no_face'), true, 'Sana & Bilal')).toContain(
+      'No face detected',
     );
   });
 });
