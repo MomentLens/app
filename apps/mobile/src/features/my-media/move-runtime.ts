@@ -7,6 +7,7 @@ import { getQueue, toLocalOnly } from '@/features/upload-queue/queue';
 import { placeInQueue } from '@/features/upload-queue/files';
 import { deleteMedia, getMediaImages, getMediaStatus } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
+import { TEMPORARY } from '@/lib/temporary-files';
 
 import { excludeMediaFromBackup } from '../../../modules/local-media';
 import { resumeMoves, type MoveDeps } from './move-published';
@@ -46,7 +47,7 @@ export const moveDeps: MoveDeps = {
   // Straight from R2 on the presigned URL, never through the API (root invariant 5). The file goes
   // to the cache folder first; Android may leave a partial file there when a download fails.
   download: async (url, owner, id) => {
-    const target = new File(Paths.cache, `move-${owner}-${id}.${extensionOf(url)}`);
+    const target = new File(Paths.cache, `${TEMPORARY.move}${owner}-${id}.${extensionOf(url)}`);
     try {
       const file = await File.downloadFileAsync(url, target, { idempotent: true });
       return file.uri;

@@ -7,6 +7,7 @@ import * as Sharing from 'expo-sharing';
 import { recheckEvent } from '@/features/event-shell/use-event';
 import { AccountChangedError, ApiError, listVenueQrs, regenerateVenueQr } from '@/lib/api';
 import { queryClient } from '@/lib/query-client';
+import { TEMPORARY } from '@/lib/temporary-files';
 import { useAuthStore } from '@/stores/auth';
 import { venueQrProblem, type QrOutcome } from './venue-qr';
 
@@ -154,7 +155,7 @@ export async function exportVenueQr(
     requireOnline();
     if (!(await Sharing.isAvailableAsync())) throw new ApiError('File sharing is unavailable.');
     requireAccount(owner, started);
-    file = new File(Paths.cache, `venue-check-in-${randomUUID()}.png`);
+    file = new File(Paths.cache, `${TEMPORARY.venueQr}${randomUUID()}.png`);
     file.create();
     // expo-file-system 58 made write async; sharing before it lands sends an empty poster.
     await file.write(png, { encoding: 'base64' });

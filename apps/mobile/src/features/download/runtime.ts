@@ -6,6 +6,7 @@ import { galleryPermission, saveDownloadToGallery } from '@/features/capture/gal
 import { recheckEvent } from '@/features/event-shell/use-event';
 import { getMediaImages } from '@/lib/api';
 import { isOnline } from '@/lib/query-client';
+import { TEMPORARY } from '@/lib/temporary-files';
 import { useAuthStore } from '@/stores/auth';
 
 import { extensionOf } from './model';
@@ -38,7 +39,7 @@ export const downloadDeps: SaveDeps & ShareDeps = {
   // to the cache folder, and Android may leave a partial file there when a download fails.
   download: async (url, owner, id) => {
     downloadCount += 1;
-    const name = `download-${owner}-${id}-${Date.now()}-${downloadCount}.${extensionOf(url)}`;
+    const name = `${TEMPORARY.download}${owner}-${id}-${Date.now()}-${downloadCount}.${extensionOf(url)}`;
     const target = new File(Paths.cache, name);
     try {
       const file = await File.downloadFileAsync(url, target, { idempotent: true });
