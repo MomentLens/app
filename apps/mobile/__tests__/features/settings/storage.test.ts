@@ -10,10 +10,18 @@ jest.mock('expo-image', () => ({
   },
 }));
 
+// The size of each folder, whatever is inside it.
+let mockSizes: Record<string, number> = {};
 jest.mock('expo-file-system', () => ({
-  Directory: class {},
+  Directory: class {
+    exists = true;
+    size: number;
+    constructor(...parts: string[]) {
+      this.size = mockSizes[parts.join('/')] ?? 0;
+    }
+  },
   File: class {},
-  Paths: { cache: {}, document: {} },
+  Paths: { cache: 'cache', document: 'documents' },
 }));
 
 describe('storage measurement & cache clear (S-29)', () => {
@@ -42,7 +50,7 @@ describe('storage measurement & cache clear (S-29)', () => {
       list: () => [],
     });
 
-    const result = await measureStorage({
+    const result = await measureStorage('user-a', {
       cacheDir: () => fakeTree(86_000_000) as never,
       localDir: () => fakeTree(312_000_000) as never,
     });
@@ -52,7 +60,7 @@ describe('storage measurement & cache clear (S-29)', () => {
       totalBytes: 398_000_000,
     });
 
-    const missing = await measureStorage({
+    const missing = await measureStorage('user-a', {
       cacheDir: () => fakeTree(null) as never,
       localDir: () => fakeTree(null) as never,
     });
@@ -61,6 +69,22 @@ describe('storage measurement & cache clear (S-29)', () => {
       localFilesBytes: 0,
       totalBytes: 0,
     });
+  });
+
+  it('counts only the image cache and the signed-in account’s own photos', async () => {
+    mockSizes = {
+      cache: 900,
+      'cache/com.hackemist.SDImageCache/default': 40,
+      'documents/upload-queue': 700,
+      'documents/upload-queue/user-a': 5,
+    };
+    const { measureStorage } = loadStorage();
+    expect(await measureStorage('user-a')).toEqual({
+      imageCacheBytes: 40,
+      localFilesBytes: 5,
+      totalBytes: 45,
+    });
+    expect((await measureStorage(null)).localFilesBytes).toBe(0);
   });
 
   it('clears expo-image memory and disk caches', async () => {

@@ -88,13 +88,13 @@ export function AccountSettingsScreen({ mode, basePath }: AccountSettingsScreenP
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void measureStorage().then((measured) => {
+      void measureStorage(owner).then((measured) => {
         if (active) setStorageLabel(formatBytes(measured.totalBytes));
       });
       return () => {
         active = false;
       };
-    }, []),
+    }, [owner]),
   );
 
   async function setPhoto(source: PhotoSource) {

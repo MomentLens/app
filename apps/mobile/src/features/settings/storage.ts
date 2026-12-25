@@ -1,5 +1,6 @@
 import { Directory, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
+import { Platform } from 'react-native';
 
 export interface StorageBreakdown {
   imageCacheBytes: number;
@@ -9,12 +10,19 @@ export interface StorageBreakdown {
 
 export interface StorageDirs {
   cacheDir: () => Directory;
-  localDir: () => Directory;
+  localDir: (userId: string) => Directory;
 }
 
+// Where expo-image 58 keeps its disk cache: Glide's default folder on Android and SDWebImage's on
+// iOS. Clear Image Cache empties these and nothing else. The rest of the cache folder, such as
+// Metro's bundle and other libraries' files, is not photos, and counting it left a number that
+// clearing never brought down.
+const IMAGE_CACHE =
+  Platform.OS === 'ios' ? ['com.hackemist.SDImageCache', 'default'] : ['image_manager_disk_cache'];
+
 const defaultDirs: StorageDirs = {
-  cacheDir: () => new Directory(Paths.cache),
-  localDir: () => new Directory(Paths.document, 'upload-queue'),
+  cacheDir: () => new Directory(Paths.cache, ...IMAGE_CACHE),
+  localDir: (userId) => new Directory(Paths.document, 'upload-queue', userId),
 };
 
 export function formatBytes(bytes: number): string {
@@ -54,12 +62,16 @@ async function directoryBytes(directory: Directory): Promise<number> {
   }
 }
 
-// Measures image cache (Paths.cache) and Local Only & upload queue files (Paths.document/upload-queue).
-// Binary app size is intentionally omitted per D-183.
-export async function measureStorage(dirs: StorageDirs = defaultDirs): Promise<StorageBreakdown> {
+// Measures the image cache, and the Local Only and queued photos of the signed-in account alone:
+// another account's photos on a shared phone are not this one's to know about. Binary app size is
+// intentionally omitted per D-183.
+export async function measureStorage(
+  userId: string | null,
+  dirs: StorageDirs = defaultDirs,
+): Promise<StorageBreakdown> {
   const [imageCacheBytes, localFilesBytes] = await Promise.all([
     directoryBytes(dirs.cacheDir()),
-    directoryBytes(dirs.localDir()),
+    userId === null ? 0 : directoryBytes(dirs.localDir(userId)),
   ]);
   return {
     imageCacheBytes,
