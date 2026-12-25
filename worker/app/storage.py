@@ -10,7 +10,10 @@ instead of archiving every message it reaches (D-123).
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import secrets
 from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
@@ -44,28 +47,48 @@ PROBE_KEY = "momentlens-worker-probe"
 _REFUSED = (401, 403)
 
 
-def public_key(media_id: UUID, version: int) -> str:
-    """The public file's key at a variant_version (arch §3, D-60).
+def new_attempt() -> str:
+    """A 12-character lowercase hex attempt token for one worker write pass (arch §3, D-212)."""
+    return secrets.token_hex(6)
+
+
+def public_key(media_id: UUID, version: int, attempt: str) -> str:
+    """The public file's key at a variant_version and attempt (arch §3, D-60, D-212).
 
     The worker's one builder for this key family (root invariant 12). Built as a string with `/`,
     never with os.path or Path, which write `\\` on Windows (D-162).
     """
-    return f"{media_id}/public_v{version}.jpg"
+    return f"{media_id}/public_v{version}_{attempt}.jpg"
 
 
-def public_thumb_key(media_id: UUID, version: int) -> str:
-    """The public thumbnail's key at a variant_version (arch §3)."""
-    return f"{media_id}/public_thumb_v{version}.webp"
+def public_thumb_key(media_id: UUID, version: int, attempt: str) -> str:
+    """The public thumbnail's key at a variant_version and attempt (arch §3, D-69, D-212)."""
+    return f"{media_id}/public_thumb_v{version}_{attempt}.webp"
 
 
-def subject_key(media_id: UUID, subject_id: UUID, version: int) -> str:
-    """A Do Not Publish subject's own file at a variant_version (arch §3, D-57, D-60)."""
-    return f"{media_id}/{subject_id}_v{version}.jpg"
+def subject_key(media_id: UUID, subject_id: UUID, version: int, attempt: str) -> str:
+    """A Do Not Publish subject's own file at a variant_version and attempt (arch §3, D-57,
+    D-60, D-212)."""
+    return f"{media_id}/{subject_id}_v{version}_{attempt}.jpg"
 
 
-def subject_thumb_key(media_id: UUID, subject_id: UUID, version: int) -> str:
-    """That subject's own thumbnail at a variant_version (arch §3, D-69)."""
-    return f"{media_id}/{subject_id}_thumb_v{version}.webp"
+def subject_thumb_key(media_id: UUID, subject_id: UUID, version: int, attempt: str) -> str:
+    """That subject's own thumbnail at a variant_version and attempt (arch §3, D-69, D-212)."""
+    return f"{media_id}/{subject_id}_thumb_v{version}_{attempt}.webp"
+
+
+class HashMismatch(Exception):
+    """The uploaded bytes do not match media.content_hash (root invariant 7, D-212)."""
+
+
+def verify_hash(data: bytes, expected_hash: str, key: str) -> None:
+    """Raises HashMismatch when SHA-256 of `data` differs from `expected_hash` (D-212)."""
+    actual = hashlib.sha256(data).hexdigest()
+    if not hmac.compare_digest(actual, expected_hash):
+        raise HashMismatch(
+            f"SHA-256 of {key} ({actual[:12]}...) does not match media.content_hash"
+            f" ({expected_hash[:12]}...)"
+        )
 
 
 def media_prefix(media_id: UUID) -> str:

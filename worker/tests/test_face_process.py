@@ -5,6 +5,8 @@ reference equal to it matches that face at similarity 1 and every other face at 
 needs a match threshold sets its own, never the module's (D-104).
 """
 
+import hashlib
+import re
 from uuid import uuid4
 
 import numpy as np
@@ -13,6 +15,7 @@ from fakes import FakeStorage, FakeStore, drain, face_model, make_worker, noise_
 
 from app import blur, images
 from app.ai import matching, model
+from app.db import DatabaseUnavailable
 from app.jobs import REGISTRY
 
 WIDTH, HEIGHT = 640, 512
@@ -67,13 +70,24 @@ def threshold(monkeypatch):
 
 def photo(store, storage, *, version=0, regions=()):
     event_id = uuid4()
-    media_id = store.add_media(event_id=event_id, variant_version=version)
-    storage.objects[f"{media_id}/upload.jpg"] = noise_jpeg(WIDTH, HEIGHT)
+    upload = noise_jpeg(WIDTH, HEIGHT)
+    media_id = store.add_media(
+        event_id=event_id,
+        variant_version=version,
+        content_hash=hashlib.sha256(upload).hexdigest(),
+    )
+    storage.objects[f"{media_id}/upload.jpg"] = upload
     storage.objects[f"{media_id}/upload_thumb.webp"] = b"client thumbnail"
     for r in regions:
         store.add_region(media_id, *r)
     msg_id = store.send({"job": "face_process", "media_id": str(media_id)})
     return media_id, event_id, msg_id
+
+
+def attempt_of(key: str) -> str:
+    match = re.search(r"_v[1-9][0-9]*_([0-9a-f]{12})\.(?:jpg|webp)$", key)
+    assert match, f"missing 12-hex attempt token in {key}"
+    return match.group(1)
 
 
 def pixels(storage, key):
@@ -127,23 +141,24 @@ def test_two_subjects_give_three_files_and_three_thumbnails(detected, threshold)
 
     row = store.state.media[media_id]
     assert row["variant_version"] == 1 and row["processed_at"] is not None
-    assert row["public_key"] == f"{media_id}/public_v1.jpg"
-    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v1.webp"
+    attempt = attempt_of(row["public_key"])
+    assert row["public_key"] == f"{media_id}/public_v1_{attempt}.jpg"
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v1_{attempt}.webp"
     first, second = sorted((a, b), key=str)
     assert sorted(storage.puts) == sorted(
         [
-            (f"{media_id}/public_v1.jpg", "image/jpeg"),
-            (f"{media_id}/public_thumb_v1.webp", "image/webp"),
-            (f"{media_id}/{first}_v1.jpg", "image/jpeg"),
-            (f"{media_id}/{first}_thumb_v1.webp", "image/webp"),
-            (f"{media_id}/{second}_v1.jpg", "image/jpeg"),
-            (f"{media_id}/{second}_thumb_v1.webp", "image/webp"),
+            (f"{media_id}/public_v1_{attempt}.jpg", "image/jpeg"),
+            (f"{media_id}/public_thumb_v1_{attempt}.webp", "image/webp"),
+            (f"{media_id}/{first}_v1_{attempt}.jpg", "image/jpeg"),
+            (f"{media_id}/{first}_thumb_v1_{attempt}.webp", "image/webp"),
+            (f"{media_id}/{second}_v1_{attempt}.jpg", "image/jpeg"),
+            (f"{media_id}/{second}_thumb_v1_{attempt}.webp", "image/webp"),
         ]
     )
     subjects = {s.subject_id: s for s in store.state.subjects[media_id]}
     assert set(subjects) == {a, b}
-    assert subjects[a].variant_key == f"{media_id}/{a}_v1.jpg"
-    assert subjects[a].variant_thumb_key == f"{media_id}/{a}_thumb_v1.webp"
+    assert subjects[a].variant_key == f"{media_id}/{a}_v1_{attempt}.jpg"
+    assert subjects[a].variant_thumb_key == f"{media_id}/{a}_thumb_v1_{attempt}.webp"
 
     assert blurred_faces(storage, media_id, row["public_key"], row["public_thumb_key"]) == {0, 1}
     own_a = subjects[a]
@@ -242,10 +257,11 @@ def test_with_no_threshold_every_face_is_blurred_and_nobody_is_a_subject(detecte
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
+    attempt = attempt_of(row["public_key"])
     # The two go to R2 at the same time, in either order.
     assert {key for key, _ in storage.puts} == {
-        f"{media_id}/public_v1.jpg",
-        f"{media_id}/public_thumb_v1.webp",
+        f"{media_id}/public_v1_{attempt}.jpg",
+        f"{media_id}/public_thumb_v1_{attempt}.webp",
     }
     assert blurred_faces(storage, media_id, row["public_key"], row["public_thumb_key"]) == {
         0,
@@ -256,12 +272,15 @@ def test_with_no_threshold_every_face_is_blurred_and_nobody_is_a_subject(detecte
     faces = store.state.faces[media_id]
     assert len(faces) == 3
     assert all(
-        f["matched_subject_id"] is None and f["similarity"] is None and f["cluster_id"] is None
+        f["matched_subject_id"] is None
+        and f["similarity"] is None
+        and f["cluster_id"] is None
+        and f["dnp_shared"] is False
         for f in faces
     )
 
 
-def test_no_face_points_the_public_keys_at_the_upload_and_writes_no_object(detected):
+def test_no_face_keeps_upload_key_and_publishes_worker_thumbnail_not_client_thumbnail(detected):
     detected([])
     store, storage = FakeStore(), FakeStorage()
     media_id, _, msg_id = photo(store, storage)
@@ -269,11 +288,17 @@ def test_no_face_points_the_public_keys_at_the_upload_and_writes_no_object(detec
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
+    attempt = attempt_of(row["public_thumb_key"])
     assert row["public_key"] == row["upload_key"]
-    assert row["public_thumb_key"] == row["upload_thumb_key"]
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v1_{attempt}.webp"
+    assert row["public_thumb_key"] != row["upload_thumb_key"]
     assert (row["width"], row["height"]) == (WIDTH, HEIGHT)
     assert row["variant_version"] == 1 and row["processed_at"] is not None
-    assert storage.puts == [] and storage.deletes == []
+    assert storage.puts == [(row["public_thumb_key"], "image/webp")]
+    assert storage.deletes == []
+    assert storage.objects[row["upload_thumb_key"]] == b"client thumbnail"
+    _, expected_thumb = plain(storage, media_id)
+    assert np.array_equal(pixels(storage, row["public_thumb_key"]), expected_thumb)
     assert store.state.faces[media_id] == [] and store.state.subjects[media_id] == []
     assert msg_id not in store.state.messages
 
@@ -322,7 +347,10 @@ def test_an_active_member_without_do_not_publish_is_recognised_and_not_blurred(d
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
-    assert row["public_key"] == row["upload_key"] and storage.puts == []
+    attempt = attempt_of(row["public_thumb_key"])
+    assert row["public_key"] == row["upload_key"]
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v1_{attempt}.webp"
+    assert storage.puts == [(row["public_thumb_key"], "image/webp")]
     face = store.state.faces[media_id][1]
     assert face["matched_subject_id"] == seen
     assert face["similarity"] == pytest.approx(1.0, abs=1e-5)
@@ -339,7 +367,10 @@ def test_a_flagged_member_of_another_event_blurs_nothing(detected, threshold):
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
-    assert row["public_key"] == row["upload_key"] and storage.puts == []
+    attempt = attempt_of(row["public_thumb_key"])
+    assert row["public_key"] == row["upload_key"]
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v1_{attempt}.webp"
+    assert storage.puts == [(row["public_thumb_key"], "image/webp")]
     assert store.state.subjects[media_id] == []
 
 
@@ -352,7 +383,9 @@ def test_a_lone_subject_gets_a_file_at_their_own_key_with_nothing_blurred(detect
     drain(make_worker(store, storage))
 
     (own,) = store.state.subjects[media_id]
-    assert own.variant_key == f"{media_id}/{lone}_v1.jpg"
+    attempt = attempt_of(own.variant_key)
+    assert own.variant_key == f"{media_id}/{lone}_v1_{attempt}.jpg"
+    assert own.variant_thumb_key == f"{media_id}/{lone}_thumb_v1_{attempt}.webp"
     assert own.variant_key != store.state.media[media_id]["upload_key"]
     assert own.variant_key in storage.objects and own.variant_thumb_key in storage.objects
 
@@ -391,7 +424,7 @@ def test_detection_runs_once_and_stores_the_box_as_fractions(detected):
     assert len(first["embedding"]) == 512
 
 
-def test_a_failed_put_writes_no_row_and_the_retry_rewrites_the_same_keys(detected):
+def test_a_failed_put_writes_no_row_and_the_retry_uses_a_fresh_attempt_token(detected):
     detected()
     store, storage = FakeStore(), FakeStorage()
     media_id, _, msg_id = photo(store, storage)
@@ -404,14 +437,18 @@ def test_a_failed_put_writes_no_row_and_the_retry_rewrites_the_same_keys(detecte
     assert store.state.media[media_id] == before
     assert media_id not in store.state.faces
     assert store.state.messages[msg_id].read_ct == 1
+    first_attempts = {attempt_of(key) for key, _ in storage.puts}
+    assert len(first_attempts) == 1
 
     drain(worker)
 
-    full = f"{media_id}/public_v1.jpg"
-    thumb = f"{media_id}/public_thumb_v1.webp"
-    assert sorted(key for key, _ in storage.puts) == sorted([full, thumb] * 2)
+    row = store.state.media[media_id]
+    second_attempt = attempt_of(row["public_key"])
+    assert second_attempt not in first_attempts, "a retry never reuses an attempt token (D-212)"
+    full = f"{media_id}/public_v1_{second_attempt}.jpg"
+    thumb = f"{media_id}/public_thumb_v1_{second_attempt}.webp"
+    assert row["public_key"] == full and row["public_thumb_key"] == thumb
     assert full in storage.objects and thumb in storage.objects
-    assert store.state.media[media_id]["public_key"] == full
     assert len(store.state.faces[media_id]) == 3
 
 
@@ -464,3 +501,132 @@ def test_with_no_threshold_no_face_has_a_dnp_subject(detected):
     drain(make_worker(store, storage))
 
     assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [None, None, None]
+    assert [f["dnp_shared"] for f in store.state.faces[media_id]] == [False, False, False]
+
+
+# --- S-40 negative tests (#305, #303, #307, D-212) ------------------------------------------
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_face_matching_two_flagged_subjects_blurs_in_every_file(detected, threshold, reverse):
+    detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, event_id, _ = photo(store, storage)
+    a, b = sorted((uuid4(), uuid4()), key=str)
+    members = [(a, embedding(0)), (b, embedding(0))]
+    if reverse:
+        members.reverse()
+    for subject_id, vec in members:
+        store.add_member(event_id, vec, dnp=True, subject_id=subject_id)
+    # A also has an unshared face (face 1); B has only the shared face (face 0).
+    store.add_reference(
+        event_id=event_id, subject_id=a, status="accepted", embedding=list(embedding(1))
+    )
+
+    drain(make_worker(store, storage))
+
+    row = store.state.media[media_id]
+    assert blurred_faces(storage, media_id, row["public_key"], row["public_thumb_key"]) == {0, 1}
+    # Only A gets a dnp_subject row, and face 0 stays blurred even in A's own file (D-212).
+    (own_a,) = store.state.subjects[media_id]
+    assert own_a.subject_id == a
+    assert blurred_faces(storage, media_id, own_a.variant_key, own_a.variant_thumb_key) == {0}
+    stored = store.state.faces[media_id]
+    assert [f["dnp_shared"] for f in stored] == [True, False, False]
+    assert [f["dnp_subject_id"] for f in stored] == [a, a, None]
+    assert stored[0]["matched_subject_id"] is not None and stored[0]["cluster_id"] is None
+
+
+def test_a_photo_with_only_a_shared_face_writes_no_subject_variants(detected, threshold):
+    detected([BOXES[0]])
+    store, storage = FakeStore(), FakeStorage()
+    media_id, event_id, _ = photo(store, storage)
+    store.add_member(event_id, embedding(0), dnp=True)
+    store.add_member(event_id, embedding(0), dnp=True)
+
+    drain(make_worker(store, storage))
+
+    row = store.state.media[media_id]
+    assert store.state.subjects[media_id] == []
+    assert len(storage.puts) == 2
+    full_ref, thumb_ref = plain(storage, media_id)
+    assert changed(pixels(storage, row["public_key"]), full_ref, CORES[0]) > 40
+    assert changed(pixels(storage, row["public_thumb_key"]), thumb_ref, THUMB_CORES[0]) > 10
+    assert store.state.faces[media_id][0]["dnp_shared"] is True
+
+
+def test_two_references_of_one_subject_do_not_mark_a_face_shared(detected, threshold):
+    detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, event_id, _ = photo(store, storage)
+    a = store.add_member(event_id, embedding(0), dnp=True)
+    store.add_reference(
+        event_id=event_id, subject_id=a, status="accepted", embedding=list(embedding(0))
+    )
+
+    drain(make_worker(store, storage))
+
+    (own_a,) = store.state.subjects[media_id]
+    assert own_a.subject_id == a
+    assert blurred_faces(storage, media_id, own_a.variant_key, own_a.variant_thumb_key) == set()
+    assert store.state.faces[media_id][0]["dnp_shared"] is False
+
+
+def test_tampered_upload_bytes_archive_on_first_try_before_detection(detected):
+    loaded = detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _, msg_id = photo(store, storage)
+    storage.objects[f"{media_id}/upload.jpg"] = noise_jpeg(WIDTH, HEIGHT, seed=99)
+    worker = make_worker(store, storage)
+
+    drain(worker)
+
+    assert store.state.archived[msg_id].read_ct == 1
+    assert store.state.media[media_id]["processed_at"] is None
+    assert store.state.media[media_id]["variant_version"] == 0
+    assert storage.puts == []
+    assert loaded.detector.calls == 0
+    assert worker.report.calls[0]["kind"] == "hash_mismatch"
+
+
+def test_stale_face_process_deletes_only_its_own_attempt_files(detected, monkeypatch):
+    detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _, _ = photo(store, storage)
+    winner_full = f"{media_id}/public_v1_aaaaaaaaaaaa.jpg"
+    winner_thumb = f"{media_id}/public_thumb_v1_aaaaaaaaaaaa.webp"
+    storage.objects[winner_full] = b"winner full"
+    storage.objects[winner_thumb] = b"winner thumb"
+
+    real_commit = store.transaction
+
+    def beat_it():
+        store.state.media[media_id].update(
+            variant_version=1,
+            public_key=winner_full,
+            public_thumb_key=winner_thumb,
+            processed_at="winner",
+        )
+        return real_commit()
+
+    monkeypatch.setattr(store, "transaction", beat_it)
+    drain(make_worker(store, storage))
+
+    assert len(storage.puts) == 2
+    assert set(storage.deletes) == {k for k, _ in storage.puts}
+    assert storage.objects[winner_full] == b"winner full"
+    assert storage.objects[winner_thumb] == b"winner thumb"
+    assert f"{media_id}/upload.jpg" in storage.objects
+    assert f"{media_id}/upload_thumb.webp" in storage.objects
+
+
+def test_lost_db_connection_during_face_process_commit_deletes_nothing(detected):
+    detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _, _ = photo(store, storage)
+    store.faults["finish_face_process"] = [DatabaseUnavailable("connection dropped")]
+
+    make_worker(store, storage).step()
+
+    assert len(storage.puts) == 2
+    assert storage.deletes == []

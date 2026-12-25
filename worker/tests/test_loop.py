@@ -1,5 +1,6 @@
 """The loop's order, tries, lock, failure path and stop, over fakes (arch §5, D-103, D-123)."""
 
+import hashlib
 import io
 import threading
 from uuid import UUID, uuid4
@@ -17,20 +18,25 @@ from app.storage import Storage, StorageUnavailable
 def photo(store, storage, data=None, **row):
     """A published photo at variant_version 1 with one blur region, so its blur_region message
     reads the upload and writes a version 2."""
-    row = {"variant_version": 1, "processed_at": "earlier"} | row
+    raw = jpeg(400, 300) if data is None else data
+    hashed = raw[-1] if isinstance(raw, list) else raw
+    row = {
+        "variant_version": 1,
+        "processed_at": "earlier",
+        "content_hash": hashlib.sha256(hashed).hexdigest(),
+    } | row
     media_id = store.add_media(**row)
     store.add_region(media_id, 0.25, 0.25, 0.5, 0.5)
-    storage.objects[store.state.media[media_id]["upload_key"]] = (
-        jpeg(400, 300) if data is None else data
-    )
+    storage.objects[store.state.media[media_id]["upload_key"]] = raw
     msg_id = store.send({"job": "blur_region", "media_id": str(media_id)})
     return media_id, msg_id
 
 
 def test_a_failed_message_runs_again_before_a_newer_one():
     store, storage = FakeStore(), FakeStorage()
-    first, _ = photo(store, storage, data=[b"not a jpeg", jpeg(400, 300)])
+    first, _ = photo(store, storage)
     second, _ = photo(store, storage)
+    storage.put_faults = [RuntimeError("PUT failed")]
 
     drain(make_worker(store, storage))
 
@@ -65,15 +71,20 @@ def test_the_next_photos_are_fetched_while_one_is_worked_on():
 def test_each_upload_is_fetched_from_r2_once(monkeypatch):
     """Over the real Storage: a photo fetched early is the one its own job then reads."""
     fetched = []
+    sample = jpeg(400, 300)
 
     class Client:
         def get_object(self, Bucket, Key):
             fetched.append(Key)
-            return {"Body": io.BytesIO(jpeg(400, 300))}
+            return {"Body": io.BytesIO(sample)}
+
+        def put_object(self, **kwargs):
+            return {}
 
     monkeypatch.setattr(face_process.faces, "detect", lambda image: [])
     store = FakeStore()
-    photos = [store.add_media() for _ in range(5)]
+    digest = hashlib.sha256(sample).hexdigest()
+    photos = [store.add_media(content_hash=digest) for _ in range(5)]
     for media_id in photos:
         store.send({"job": "face_process", "media_id": str(media_id)})
 

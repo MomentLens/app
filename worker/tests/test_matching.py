@@ -223,3 +223,36 @@ def test_a_face_from_the_reference_photo_itself_never_scores_over_one():
     for v in unit_vectors:
         (found,) = matching.match([v], [Reference(uuid4(), v)], threshold=0.3)
         assert found is not None and 0.999 < found.similarity <= 1
+
+
+def test_match_all_returns_every_matching_subject_deduplicated_and_ordered():
+    a, b, far = uuid4(), uuid4(), uuid4()
+    face = unit((0, 1), (1, 0.2))
+    refs = [
+        Reference(b, unit((0, 1), (1, 0.6))),
+        Reference(a, unit((0, 1), (1, 0.19))),
+        Reference(a, unit((0, 1), (1, 0.45))),
+        Reference(far, unit((2, 1))),
+    ]
+    (found,) = matching.match_all([face], refs, threshold=MATCH_AT)
+    assert [m.subject_id for m in found] == [a, b]
+    assert found[0].similarity == pytest.approx(float(face @ refs[1].embedding), abs=1e-6)
+    assert found[1].similarity == pytest.approx(float(face @ refs[0].embedding), abs=1e-6)
+
+
+def test_match_all_breaks_equal_scores_deterministically_across_reference_orders():
+    a, b = sorted((uuid4(), uuid4()), key=str)
+    face = unit((0, 1))
+    first = matching.match_all([face], [Reference(a, face), Reference(b, face)], threshold=MATCH_AT)
+    second = matching.match_all(
+        [face], [Reference(b, face), Reference(a, face)], threshold=MATCH_AT
+    )
+    assert [m.subject_id for m in first[0]] == [a, b]
+    assert [m.subject_id for m in second[0]] == [a, b]
+
+
+def test_match_all_fails_closed_without_a_threshold():
+    face = unit((0, 1))
+    assert matching.match_all([face], [Reference(uuid4(), face)], threshold=None) == [[]]
+    assert matching.match_all([], [Reference(uuid4(), face)], threshold=MATCH_AT) == []
+    assert matching.match_all([face], [], threshold=MATCH_AT) == [[]]

@@ -9,9 +9,10 @@ turns a plan into files, so every regeneration applies the same faces and every 
   subject: the worker fails closed (D-104, D-172).
 - With one, a face is a Do Not Publish face when it matches a reference of a subject whose
   membership in the photo's event has Do Not Publish on, whatever that membership's status
-  (D-175). The public file blurs every such face. Each subject's own file blurs the same faces
-  except the ones matched to that subject. N subjects give N+1 files and N+1 thumbnails, never 2^N
-  (root invariant 11).
+  (D-175). The public file blurs every such face. A face matching two or more Do Not Publish
+  subjects (`dnp_shared`) stays blurred in every file. Each subject with at least one unshared
+  face gets their own file, blurring every other hidden face and every shared face. N subjects
+  give at most N+1 files and N+1 thumbnails, never 2^N (root invariant 11, D-212).
 - A face matching a flagged reference at or above the threshold is blurred even when it matches an
   unflagged subject better. Blurring leans toward a match when uncertain (spec §4.11.4.5), so the
   caller passes flagged references only, never the whole event's.
@@ -60,12 +61,14 @@ class Writer(Protocol):
 class Plan:
     # Indexes into the photo's faces, in their order.
     public: tuple[int, ...]
-    # Each subject's own file: the faces it blurs. Ordered by subject_id, so a retry writes the
-    # same keys in the same order.
+    # Each subject's own file: the faces it blurs. Only subjects with at least one unshared face
+    # get an entry (D-212). Ordered by subject_id, so writes keep one deterministic order.
     subjects: dict[UUID, tuple[int, ...]] = field(default_factory=dict)
-    # Each face's Do Not Publish subject, the one it is blurred for, or None. The job stores it as
-    # face.dnp_subject_id, and reprocess rebuilds a photo only where this differs (D-178).
+    # Each face's best-matching Do Not Publish subject, or None, and whether two or more Do Not
+    # Publish subjects matched that face. Reprocess rebuilds a photo when either differs (D-178,
+    # D-212).
     face_subjects: tuple[UUID | None, ...] = ()
+    face_shared: tuple[bool, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,9 @@ class Files:
     public_key: str
     public_thumb_key: str
     subjects: list[DnpSubject]
+    # Every object key written during this attempt, so a lost version check deletes only these
+    # and never an upload key or another attempt's files (D-212).
+    written: tuple[str, ...] = ()
 
 
 def plan(faces: Sequence[Face], flagged: Sequence[Reference], threshold: float | None) -> Plan:
@@ -81,21 +87,36 @@ def plan(faces: Sequence[Face], flagged: Sequence[Reference], threshold: float |
     `threshold` is arch §6's match threshold, or None while it is not measured."""
     if threshold is None:
         # Every face blurred for nobody in particular, so no face has a subject (D-172).
-        return Plan(public=tuple(range(len(faces))), face_subjects=(None,) * len(faces))
+        return Plan(
+            public=tuple(range(len(faces))),
+            face_subjects=(None,) * len(faces),
+            face_shared=(False,) * len(faces),
+        )
     hidden: list[int] = []
     own: dict[UUID, set[int]] = {}
-    matches = matching.match([f.embedding for f in faces], flagged, threshold)
-    for i, match in enumerate(matches):
-        if match is not None:
-            hidden.append(i)
-            own.setdefault(match.subject_id, set()).add(i)
+    face_subjects: list[UUID | None] = []
+    face_shared: list[bool] = []
+    matches = matching.match_all([f.embedding for f in faces], flagged, threshold)
+    for i, matched in enumerate(matches):
+        if not matched:
+            face_subjects.append(None)
+            face_shared.append(False)
+            continue
+        hidden.append(i)
+        best = matched[0].subject_id
+        shared = len(matched) >= 2
+        face_subjects.append(best)
+        face_shared.append(shared)
+        if not shared:
+            own.setdefault(best, set()).add(i)
     return Plan(
         public=tuple(hidden),
         subjects={
             subject: tuple(i for i in hidden if i not in own[subject])
             for subject in sorted(own, key=str)
         },
-        face_subjects=tuple(None if m is None else m.subject_id for m in matches),
+        face_subjects=tuple(face_subjects),
+        face_shared=tuple(face_shared),
     )
 
 
@@ -104,38 +125,45 @@ def write(
     media_id: UUID,
     version: int,
     upload_key: str,
-    upload_thumb_key: str,
     load: Callable[[], np.ndarray],
     faces: Sequence[Face],
     chosen: Plan,
     regions: Sequence[BlurRegion],
 ) -> Files:
-    """Writes the photo's public file and every subject's file, each with its thumbnail, at
-    `version`'s keys, and returns the keys for the row.
+    """Writes the photo's derived files and thumbnails at `version` and a fresh 12-hex attempt
+    token, and returns the keys for the row (arch §3, D-212).
 
-    With no face to blur and no region there is nothing to write: the public keys are the upload
-    keys and there is no subject (arch §3, root invariant 13). `load` is called only otherwise, so
-    that case reads nothing from R2. A lone subject's file is still written at its own key even
-    when it blurs nothing, because a subject's row never points at an upload key
-    (arch:dnp_subject). Thumbnails are cut from each blurred file (arch §5).
+    With no face to blur and no region, `public_key` keeps `upload_key`, there are no subjects,
+    and the worker still cuts and writes `public_thumb_v{n}_{attempt}.webp` from the hash-verified
+    upload so `upload_thumb_key` is never published (root invariant 13, D-212). A lone unshared
+    subject's file is still written at its own key even when it blurs nothing, because a subject's
+    row never points at an upload key (arch:dnp_subject).
 
-    Nothing here touches a key a row points at: `version` is one above the row's, and a retry
-    rewrites the same keys, which no row points at yet (D-103).
+    Every call mints a fresh attempt token so retries and racing workers never write the same key
+    (root invariant 2, D-212).
     """
-    if not chosen.public and not regions:
-        return Files(upload_key, upload_thumb_key, [])
-
     image = load()
-    public_key = storage.public_key(media_id, version)
-    public_thumb_key = storage.public_thumb_key(media_id, version)
+    attempt = storage.new_attempt()
+    public_thumb_key = storage.public_thumb_key(media_id, version, attempt)
+
+    if not chosen.public and not regions:
+        writer.put(public_thumb_key, blur.thumbnail(image), "image/webp")
+        return Files(upload_key, public_thumb_key, [], written=(public_thumb_key,))
+
+    public_key = storage.public_key(media_id, version, attempt)
     subjects = [
         DnpSubject(
             subject_id=subject_id,
-            variant_key=storage.subject_key(media_id, subject_id, version),
-            variant_thumb_key=storage.subject_thumb_key(media_id, subject_id, version),
+            variant_key=storage.subject_key(media_id, subject_id, version, attempt),
+            variant_thumb_key=storage.subject_thumb_key(media_id, subject_id, version, attempt),
         )
         for subject_id in chosen.subjects
     ]
+    written = (
+        public_key,
+        public_thumb_key,
+        *(k for s in subjects for k in (s.variant_key, s.variant_thumb_key)),
+    )
 
     # Each file is blurred and encoded here and sent from the pool. Leaving the pool waits for
     # every send, a failed one included, so nothing is still writing when this returns or raises.
@@ -153,7 +181,24 @@ def write(
     # Raises the first failure, so the job commits only when every file is in R2 (root invariant 1).
     for send in sends:
         send.result()
-    return Files(public_key, public_thumb_key, subjects)
+    return Files(public_key, public_thumb_key, subjects, written=written)
+
+
+def delete_attempt(writer: Writer, where: str, keys: Sequence[str]) -> None:
+    """Deletes only the keys this attempt wrote after losing a version guard (`not written`),
+    never an upload key or another attempt's files. Never called after a lost database connection,
+    where the commit may have succeeded (D-212)."""
+    if not keys:
+        return
+    with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-delete") as pool:
+        deletes = [(key, pool.submit(writer.delete, key)) for key in keys]
+    for key, delete in deletes:
+        try:
+            delete.result()
+        except Exception:
+            log.warning(
+                "%s could not delete the unused attempt object %s", where, key, exc_info=True
+            )
 
 
 def delete_replaced(

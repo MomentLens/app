@@ -46,6 +46,8 @@ class MediaRow:
     event_id: UUID
     upload_key: str
     upload_thumb_key: str
+    # SHA-256 hex of upload.jpg verified before decoding (root invariant 7, D-212).
+    content_hash: str
     # None until a job first writes the row.
     public_key: str | None
     public_thumb_key: str | None
@@ -90,8 +92,10 @@ class StoredFace:
     matched_subject_id: UUID | None = None
     similarity: float | None = None
     cluster_id: UUID | None = None
-    # The Do Not Publish subject the photo's current files blur this face for (D-178).
+    # The Do Not Publish subject the photo's current files blur this face for (D-178), and whether
+    # two or more Do Not Publish subjects matched it (D-212).
     dnp_subject_id: UUID | None = None
+    dnp_shared: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,7 @@ class FaceUpdate:
     similarity: float | None
     cluster_id: UUID | None
     dnp_subject_id: UUID | None
+    dnp_shared: bool = False
 
 
 @dataclass(frozen=True)
@@ -128,8 +133,10 @@ class NewFace:
     matched_subject_id: UUID | None
     similarity: float | None
     cluster_id: UUID | None
-    # The Do Not Publish subject the photo's files blur this face for, from variants.plan (D-178).
+    # The Do Not Publish subject the photo's files blur this face for, and whether two or more
+    # matched it, from variants.plan (D-178, D-212).
     dnp_subject_id: UUID | None = None
+    dnp_shared: bool = False
 
 
 @dataclass(frozen=True)
@@ -292,8 +299,8 @@ class Tx:
             self._cur.executemany(
                 "insert into public.face"
                 " (media_id, x, y, width, height, embedding, matched_subject_id, similarity,"
-                " cluster_id, dnp_subject_id)"
-                " values (%s, %s, %s, %s, %s, %s::extensions.vector, %s, %s, %s, %s)",
+                " cluster_id, dnp_subject_id, dnp_shared)"
+                " values (%s, %s, %s, %s, %s, %s::extensions.vector, %s, %s, %s, %s, %s)",
                 [
                     (
                         media_id,
@@ -306,6 +313,7 @@ class Tx:
                         f.similarity,
                         f.cluster_id,
                         f.dnp_subject_id,
+                        f.dnp_shared,
                     )
                     for f in faces
                 ],
@@ -320,7 +328,7 @@ class Tx:
         public_key: str,
         public_thumb_key: str,
         subjects: list[DnpSubject],
-        face_subjects: Sequence[tuple[UUID, UUID | None]] = (),
+        face_subjects: Sequence[tuple[UUID, UUID | None, bool]] = (),
     ) -> bool:
         """Points the row and its subjects at a regeneration's files. False when no row matched,
         and then nothing is written.
@@ -386,12 +394,12 @@ class Tx:
             )
             self._replace_subjects(media_id, subjects)
         if faces:
-            # One statement per face sets all four columns at once, so face_cluster_check sees
+            # One statement per face sets all five columns at once, so face_cluster_check sees
             # a matched face with no cluster rather than a step in between.
             self._cur.executemany(
                 "update public.face"
                 " set matched_subject_id = %s, similarity = %s, cluster_id = %s,"
-                " dnp_subject_id = %s"
+                " dnp_subject_id = %s, dnp_shared = %s"
                 " where id = %s and media_id = %s",
                 [
                     (
@@ -399,6 +407,7 @@ class Tx:
                         f.similarity,
                         f.cluster_id,
                         f.dnp_subject_id,
+                        f.dnp_shared,
                         f.id,
                         media_id,
                     )
@@ -417,12 +426,16 @@ class Tx:
         self._insert_subjects(media_id, subjects)
 
     def _set_dnp_subjects(
-        self, media_id: UUID, face_subjects: Sequence[tuple[UUID, UUID | None]]
+        self, media_id: UUID, face_subjects: Sequence[tuple[UUID, UUID | None, bool]]
     ) -> None:
         if face_subjects:
             self._cur.executemany(
-                "update public.face set dnp_subject_id = %s where id = %s and media_id = %s",
-                [(subject, face_id, media_id) for face_id, subject in face_subjects],
+                "update public.face set dnp_subject_id = %s, dnp_shared = %s"
+                " where id = %s and media_id = %s",
+                [
+                    (subject, shared, face_id, media_id)
+                    for face_id, subject, shared in face_subjects
+                ],
             )
 
     def _insert_subjects(self, media_id: UUID, subjects: list[DnpSubject]) -> None:
@@ -603,9 +616,9 @@ class Store:
         (D-130)."""
         with self._statement() as cur:
             cur.execute(
-                "select id, event_id, upload_key, upload_thumb_key, public_key, public_thumb_key,"
-                " variant_version, processed_at is not null, deleted_at is not null"
-                " from public.media where id = %s",
+                "select id, event_id, upload_key, upload_thumb_key, content_hash, public_key,"
+                " public_thumb_key, variant_version, processed_at is not null,"
+                " deleted_at is not null from public.media where id = %s",
                 (media_id,),
             )
             row = cur.fetchone()
@@ -616,11 +629,12 @@ class Store:
             event_id=row[1],
             upload_key=row[2],
             upload_thumb_key=row[3],
-            public_key=row[4],
-            public_thumb_key=row[5],
-            variant_version=row[6],
-            published=bool(row[7]),
-            deleted=bool(row[8]),
+            content_hash=row[4],
+            public_key=row[5],
+            public_thumb_key=row[6],
+            variant_version=row[7],
+            published=bool(row[8]),
+            deleted=bool(row[9]),
         )
 
     def blur_regions(self, media_id: UUID) -> list[BlurRegion]:
@@ -653,9 +667,9 @@ class Store:
         read (D-129)."""
         with self._statement(binary=True) as cur:
             cur.execute(
-                "select m.id, m.event_id, m.upload_key, m.upload_thumb_key, m.public_key,"
-                " m.public_thumb_key, m.variant_version, m.processed_at is not null,"
-                f" {_FACE_COLUMNS}"
+                "select m.id, m.event_id, m.upload_key, m.upload_thumb_key, m.content_hash,"
+                " m.public_key, m.public_thumb_key, m.variant_version,"
+                f" m.processed_at is not null, {_FACE_COLUMNS}"
                 " from public.media m join public.face f on f.media_id = m.id"
                 " where m.event_id = %s and m.deleted_at is null and m.variant_version > 0"
                 " order by m.created_at, m.id, f.created_at, f.id",
@@ -671,14 +685,15 @@ class Store:
                     event_id=r[1],
                     upload_key=r[2],
                     upload_thumb_key=r[3],
-                    public_key=r[4],
-                    public_thumb_key=r[5],
-                    variant_version=r[6],
-                    published=bool(r[7]),
+                    content_hash=r[4],
+                    public_key=r[5],
+                    public_thumb_key=r[6],
+                    variant_version=r[7],
+                    published=bool(r[8]),
                     deleted=False,
                 )
                 photo = photos[r[0]] = EventPhoto(row=row, faces=[])
-            photo.faces.append(_stored_face(r[8:]))
+            photo.faces.append(_stored_face(r[9:]))
         return list(photos.values())
 
     def dnp_subjects(self, media_id: UUID) -> list[DnpSubject]:
@@ -779,7 +794,7 @@ class Store:
 
 _FACE_COLUMNS = (
     "f.id, f.x, f.y, f.width, f.height, f.embedding, f.matched_subject_id, f.similarity,"
-    " f.cluster_id, f.dnp_subject_id"
+    " f.cluster_id, f.dnp_subject_id, f.dnp_shared"
 )
 
 
@@ -795,6 +810,7 @@ def _stored_face(r: Sequence[Any]) -> StoredFace:
         similarity=r[7],
         cluster_id=r[8],
         dnp_subject_id=r[9],
+        dnp_shared=bool(r[10]),
     )
 
 

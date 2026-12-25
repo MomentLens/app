@@ -1,5 +1,7 @@
 """blur_region through the loop, over fakes (arch §3, arch §5, D-83, D-103, D-108, D-171)."""
 
+import hashlib
+import re
 from uuid import uuid4
 
 import numpy as np
@@ -8,7 +10,7 @@ from fakes import FakeStorage, FakeStore, drain, face_model, make_worker, noise_
 
 from app import blur, images
 from app.ai import matching, model
-from app.db import DnpSubject
+from app.db import DatabaseUnavailable, DnpSubject
 from app.jobs import REGISTRY
 from app.storage import StorageUnavailable
 
@@ -30,24 +32,34 @@ RING = 1
 
 
 def photo(store, storage, *, version=1, published=True, regions=(RECT,), **row):
-    """A photo with its files in R2, its regions and its message. Published, with its public keys
-    pointing at the upload, unless `row` says otherwise."""
+    """A photo with its files in R2, its regions and its message. Published, with its public key
+    pointing at the upload and a worker thumbnail, unless `row` says otherwise."""
     media_id = uuid4()
+    upload = noise_jpeg(WIDTH, HEIGHT)
     fields = {
+        "content_hash": hashlib.sha256(upload).hexdigest(),
         "public_key": f"{media_id}/upload.jpg",
-        "public_thumb_key": f"{media_id}/upload_thumb.webp",
+        "public_thumb_key": f"{media_id}/public_thumb_v{version}_000000000000.webp"
+        if version
+        else None,
         "variant_version": version,
         "processed_at": "earlier" if published else None,
         "width": WIDTH,
         "height": HEIGHT,
     } | row
     store.add_media(media_id, **fields)
-    storage.objects[f"{media_id}/upload.jpg"] = noise_jpeg(WIDTH, HEIGHT)
+    storage.objects[f"{media_id}/upload.jpg"] = upload
     storage.objects[f"{media_id}/upload_thumb.webp"] = b"client thumbnail"
     for r in regions:
         store.add_region(media_id, *r)
     msg_id = store.send({"job": "blur_region", "media_id": str(media_id)})
     return media_id, msg_id
+
+
+def attempt_of(key: str) -> str:
+    match = re.search(r"_v[1-9][0-9]*_([0-9a-f]{12})\.(?:jpg|webp)$", key)
+    assert match, f"missing 12-hex attempt token in {key}"
+    return match.group(1)
 
 
 def decoded(data):
@@ -66,12 +78,13 @@ def test_writes_new_versioned_files_and_points_the_row_at_them():
     drain(worker)
 
     row = store.state.media[media_id]
-    assert row["public_key"] == f"{media_id}/public_v4.jpg"
-    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v4.webp"
+    attempt = attempt_of(row["public_key"])
+    assert row["public_key"] == f"{media_id}/public_v4_{attempt}.jpg"
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v4_{attempt}.webp"
     assert row["variant_version"] == 4
     assert sorted(storage.puts) == [
-        (f"{media_id}/public_thumb_v4.webp", "image/webp"),
-        (f"{media_id}/public_v4.jpg", "image/jpeg"),
+        (f"{media_id}/public_thumb_v4_{attempt}.webp", "image/webp"),
+        (f"{media_id}/public_v4_{attempt}.jpg", "image/jpeg"),
     ]
     assert msg_id not in store.state.messages
     assert store.state.archived == {} and worker.report.calls == []
@@ -114,6 +127,7 @@ def test_pixels_outside_the_region_are_unchanged_and_inside_changed_in_the_thumb
 def test_the_upload_keys_are_never_written_or_deleted():
     store, storage = FakeStore(), FakeStorage()
     media_id, _ = photo(store, storage)
+    store.state.media[media_id]["public_thumb_key"] = f"{media_id}/upload_thumb.webp"
     upload_keys = {f"{media_id}/upload.jpg", f"{media_id}/upload_thumb.webp"}
 
     drain(make_worker(store, storage))
@@ -156,7 +170,7 @@ def test_a_failed_commit_deletes_nothing_and_leaves_the_row():
     assert not store.state.messages[msg_id].hidden
 
 
-def test_a_failed_put_leaves_the_row_and_the_retry_rewrites_the_same_keys():
+def test_a_failed_put_leaves_the_row_and_the_retry_uses_a_fresh_attempt_token():
     store, storage = FakeStore(), FakeStorage()
     media_id, msg_id = photo(store, storage, version=5)
     before = dict(store.state.media[media_id])
@@ -167,14 +181,21 @@ def test_a_failed_put_leaves_the_row_and_the_retry_rewrites_the_same_keys():
 
     assert store.state.media[media_id] == before
     assert store.state.messages[msg_id].read_ct == 1
+    first_attempts = {attempt_of(key) for key, _ in storage.puts}
+    assert len(first_attempts) == 1
 
     drain(worker)
 
-    full, thumb = f"{media_id}/public_v6.jpg", f"{media_id}/public_thumb_v6.webp"
-    assert sorted(key for key, _ in storage.puts) == sorted([full, thumb] * 2)
+    row = store.state.media[media_id]
+    second_attempt = attempt_of(row["public_key"])
+    assert second_attempt not in first_attempts, "a retry never reuses an attempt token (D-212)"
+    full, thumb = (
+        f"{media_id}/public_v6_{second_attempt}.jpg",
+        f"{media_id}/public_thumb_v6_{second_attempt}.webp",
+    )
     assert full in storage.objects and thumb in storage.objects
-    assert store.state.media[media_id]["public_key"] == full
-    assert store.state.media[media_id]["variant_version"] == 6
+    assert row["public_key"] == full and row["public_thumb_key"] == thumb
+    assert row["variant_version"] == 6
 
 
 def test_an_r2_outage_on_put_leaves_the_row():
@@ -245,7 +266,8 @@ def test_processed_at_is_set_when_null_so_a_resent_message_republishes():
 
     row = store.state.media[media_id]
     assert row["processed_at"] is not None
-    assert row["public_key"] == f"{media_id}/public_v2.jpg"
+    attempt = attempt_of(row["public_key"])
+    assert row["public_key"] == f"{media_id}/public_v2_{attempt}.jpg"
 
 
 def test_three_failures_unpublish_and_the_resent_message_republishes():
@@ -266,19 +288,29 @@ def test_three_failures_unpublish_and_the_resent_message_republishes():
     assert row["processed_at"] is not None and row["variant_version"] == 2
 
 
-def test_with_no_region_left_the_public_keys_go_back_to_the_upload_and_nothing_is_put():
+def test_with_no_region_left_public_key_reuses_upload_and_writes_fresh_worker_thumbnail():
     store, storage = FakeStore(), FakeStorage()
     media_id, msg_id = photo(store, storage, version=2, regions=())
-    old = (f"{media_id}/public_v2.jpg", f"{media_id}/public_thumb_v2.webp")
+    old = (
+        f"{media_id}/public_v2_111111111111.jpg",
+        f"{media_id}/public_thumb_v2_111111111111.webp",
+    )
     store.state.media[media_id].update(public_key=old[0], public_thumb_key=old[1])
+    upload = storage.objects[f"{media_id}/upload.jpg"]
 
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
+    attempt = attempt_of(row["public_thumb_key"])
     assert row["public_key"] == row["upload_key"]
-    assert row["public_thumb_key"] == row["upload_thumb_key"]
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v3_{attempt}.webp"
+    assert row["public_thumb_key"] != row["upload_thumb_key"]
     assert row["variant_version"] == 3
-    assert storage.puts == [] and storage.reads == []
+    assert storage.puts == [(row["public_thumb_key"], "image/webp")]
+    assert np.array_equal(
+        decoded(storage.objects[row["public_thumb_key"]]),
+        decoded(blur.thumbnail(images.decode(upload))),
+    )
     assert storage.deletes == list(old)
     assert msg_id not in store.state.messages
 
@@ -353,10 +385,11 @@ def test_subjects_files_are_rebuilt_with_every_region_and_their_own_face_clear(m
 
     row = store.state.media[media_id]
     assert row["variant_version"] == 2
+    attempt = attempt_of(row["public_key"])
     subjects = {s.subject_id: s for s in store.state.subjects[media_id]}
     assert set(subjects) == {a, b}
-    assert subjects[a].variant_key == f"{media_id}/{a}_v2.jpg"
-    assert subjects[b].variant_thumb_key == f"{media_id}/{b}_thumb_v2.webp"
+    assert subjects[a].variant_key == f"{media_id}/{a}_v2_{attempt}.jpg"
+    assert subjects[b].variant_thumb_key == f"{media_id}/{b}_thumb_v2_{attempt}.webp"
     assert len(storage.puts) == 6
 
     ref = decoded(blur.encode_full(images.decode(upload)))
@@ -387,9 +420,10 @@ def test_the_last_region_deleted_on_a_fail_closed_photo_keeps_its_faces_blurred(
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
-    assert row["public_key"] == f"{media_id}/public_v3.jpg"
+    attempt = attempt_of(row["public_key"])
+    assert row["public_key"] == f"{media_id}/public_v3_{attempt}.jpg"
     assert row["public_key"] != row["upload_key"]
-    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v3.webp"
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v3_{attempt}.webp"
     out = decoded(storage.objects[row["public_key"]])
     ref = decoded(blur.encode_full(images.decode(upload)))
     for core in FACE_CORES:
@@ -412,7 +446,8 @@ def test_the_replaced_subject_files_are_deleted_after_the_commit(monkeypatch):
     drain(make_worker(store, storage))
 
     (new,) = store.state.subjects[media_id]
-    assert new.variant_key == f"{media_id}/{a}_v5.jpg"
+    attempt = attempt_of(new.variant_key)
+    assert new.variant_key == f"{media_id}/{a}_v5_{attempt}.jpg"
     assert old.variant_key in storage.deletes and old.variant_thumb_key in storage.deletes
     assert f"{media_id}/upload.jpg" not in storage.deletes
 
@@ -480,3 +515,91 @@ def test_a_former_member_with_do_not_publish_on_stays_blurred_when_a_region_is_d
     assert core_changed(out, ref, FACE_CORES[0]) > 40
     assert core_changed(out, ref, FACE_CORES[1]) < 3
     assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [gone, None]
+
+
+# --- S-40 negative tests (#307, #303, #305, D-212) ------------------------------------------
+
+
+def test_stale_worker_leaves_newer_region_intact_and_deletes_only_its_own_attempt(monkeypatch):
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _ = photo(store, storage, version=1)
+    v2_full = f"{media_id}/public_v2_aaaaaaaaaaaa.jpg"
+    v2_thumb = f"{media_id}/public_thumb_v2_aaaaaaaaaaaa.webp"
+    storage.objects[v2_full] = b"newer v2 full"
+    storage.objects[v2_thumb] = b"newer v2 thumb"
+
+    real_tx = store.transaction
+
+    def commit_v2_first():
+        store.state.media[media_id].update(
+            variant_version=2,
+            public_key=v2_full,
+            public_thumb_key=v2_thumb,
+        )
+        return real_tx()
+
+    monkeypatch.setattr(store, "transaction", commit_v2_first)
+    drain(make_worker(store, storage))
+
+    assert store.state.media[media_id]["variant_version"] == 2
+    assert store.state.media[media_id]["public_key"] == v2_full
+    assert storage.objects[v2_full] == b"newer v2 full"
+    assert storage.objects[v2_thumb] == b"newer v2 thumb"
+    assert len(storage.puts) == 2
+    assert set(storage.deletes) == {k for k, _ in storage.puts}
+    assert f"{media_id}/upload.jpg" in storage.objects
+    assert f"{media_id}/upload_thumb.webp" in storage.objects
+
+
+def test_lost_db_connection_during_blur_region_commit_deletes_nothing():
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _ = photo(store, storage, version=1)
+    store.faults["finish_blur_region"] = [DatabaseUnavailable("connection lost")]
+
+    make_worker(store, storage).step()
+
+    assert len(storage.puts) == 2
+    assert storage.deletes == []
+
+
+def test_tampered_upload_bytes_archive_on_first_try_and_unpublish():
+    store, storage = FakeStore(), FakeStorage()
+    media_id, msg_id = photo(store, storage, version=1, published=True)
+    storage.objects[f"{media_id}/upload.jpg"] = noise_jpeg(WIDTH, HEIGHT, seed=99)
+    worker = make_worker(store, storage)
+
+    drain(worker)
+
+    assert store.state.archived[msg_id].read_ct == 1
+    assert store.state.media[media_id]["processed_at"] is None
+    assert store.state.media[media_id]["variant_version"] == 1
+    assert storage.puts == []
+    assert worker.report.calls[0]["kind"] == "hash_mismatch"
+
+
+def test_blur_region_marks_shared_face_and_blurs_it_in_every_file(monkeypatch):
+    monkeypatch.setattr(matching, "MATCH_THRESHOLD", 0.9)
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _ = photo(store, storage, version=1)
+    with_faces(store, media_id)
+    event_id = store.state.media[media_id]["event_id"]
+    a, b = sorted((uuid4(), uuid4()), key=str)
+    store.add_member(event_id, unit(0), dnp=True, subject_id=a)
+    store.add_member(event_id, unit(0), dnp=True, subject_id=b)
+    store.add_reference(event_id=event_id, subject_id=a, status="accepted", embedding=list(unit(1)))
+    upload = storage.objects[f"{media_id}/upload.jpg"]
+
+    drain(make_worker(store, storage))
+
+    row = store.state.media[media_id]
+    (own_a,) = store.state.subjects[media_id]
+    assert own_a.subject_id == a
+    ref = decoded(blur.encode_full(images.decode(upload)))
+    pub = decoded(storage.objects[row["public_key"]])
+    sub_a = decoded(storage.objects[own_a.variant_key])
+    assert core_changed(pub, ref, FACE_CORES[0]) > 40
+    assert core_changed(pub, ref, FACE_CORES[1]) > 40
+    assert core_changed(sub_a, ref, FACE_CORES[0]) > 40
+    assert core_changed(sub_a, ref, FACE_CORES[1]) < 3
+    assert [f["dnp_shared"] for f in store.state.faces[media_id]] == [True, False]
+    assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [a, a]

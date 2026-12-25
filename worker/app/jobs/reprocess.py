@@ -14,13 +14,15 @@ the message is for the log: whatever changed for them is in the references the j
 3. Rewrites each face's match against the active members' references (D-141, D-175). A face that
    becomes matched leaves its Unknown cluster; one that loses its match joins one.
 4. Plans each photo with app/variants.py against the references of members with Do Not Publish
-   on, whatever their status, and compares each face's subject with face.dnp_subject_id. Only a
-   photo where they differ is rebuilt: the public file, every subject's file and all their
-   thumbnails, with every stored region, at the next variant_version (root invariants 2, 6, 11).
+   on, whatever their status, and compares each face's `(dnp_subject_id, dnp_shared)`. Only a
+   photo where either differs is rebuilt: verifies `media.content_hash`, writes the public file
+   (or reuses `upload_key`), every unshared subject's file and all their attempt-unique thumbnails
+   with every stored region, at the next variant_version (root invariants 2, 6, 7, 11, 13, D-212).
 5. Commits each photo on its own and deletes the message with the last one, so a rerun after a
    failure finds the rebuilt photos unchanged and skips them (D-178). processed_at is never set.
-6. A photo whose upload object is missing is unpublished and reported, and the job carries on,
-   so one lost object never leaves the rest of the event unblurred (D-178).
+6. A photo whose upload object is missing or fails its `content_hash` check is unpublished and
+   reported, and the job carries on, so one bad object never leaves the rest of the event
+   unblurred (D-178, D-212).
 
 A final failure unpublishes every photo the job would still rebuild, through
 `unpublish_on_failure`, in the archive's transaction (D-108, D-178).
@@ -36,12 +38,12 @@ from uuid import UUID
 
 import sentry_sdk
 
-from app import images, variants
+from app import images, storage, variants
 from app.ai import matching
 from app.ai.matching import ClusterFace
 from app.db import EventPhoto, FaceUpdate, Store, Tx
 from app.jobs.base import Job, JobContext, JobMessage
-from app.storage import ObjectMissing
+from app.storage import HashMismatch, ObjectMissing
 
 log = logging.getLogger("momentlens.worker.jobs")
 
@@ -90,6 +92,7 @@ def changes(store: Store, event_id: UUID, threshold: float) -> list[Change]:
                 similarity=None if m is None else m.similarity,
                 cluster_id=None if m is not None else clusters.get(face.id, face.cluster_id),
                 dnp_subject_id=chosen.face_subjects[i],
+                dnp_shared=chosen.face_shared[i],
             )
             old = FaceUpdate(
                 id=face.id,
@@ -97,10 +100,13 @@ def changes(store: Store, event_id: UUID, threshold: float) -> list[Change]:
                 similarity=face.similarity,
                 cluster_id=face.cluster_id,
                 dnp_subject_id=face.dnp_subject_id,
+                dnp_shared=face.dnp_shared,
             )
             if not _same_match(new, old):
                 updates.append(new)
-        rebuild = chosen.face_subjects != tuple(f.dnp_subject_id for f in p.faces)
+        rebuild = chosen.face_subjects != tuple(
+            f.dnp_subject_id for f in p.faces
+        ) or chosen.face_shared != tuple(f.dnp_shared for f in p.faces)
         if updates or rebuild:
             result.append(Change(photo=p, faces=updates, plan=chosen if rebuild else None))
     return result
@@ -108,10 +114,11 @@ def changes(store: Store, event_id: UUID, threshold: float) -> list[Change]:
 
 def _same_match(new: FaceUpdate, old: FaceUpdate) -> bool:
     """Equal but for float noise in the similarity, which Postgres stores as real."""
-    if (new.matched_subject_id, new.cluster_id, new.dnp_subject_id) != (
+    if (new.matched_subject_id, new.cluster_id, new.dnp_subject_id, new.dnp_shared) != (
         old.matched_subject_id,
         old.cluster_id,
         old.dnp_subject_id,
+        old.dnp_shared,
     ):
         return False
     if new.similarity is None or old.similarity is None:
@@ -194,6 +201,12 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
     old_subjects = ctx.store.dnp_subjects(row.id)
     regions = ctx.store.blur_regions(row.id)
     version = row.variant_version + 1
+
+    def load():
+        raw = ctx.storage.read(row.upload_key)
+        storage.verify_hash(raw, row.content_hash, row.upload_key)
+        return images.decode(raw)
+
     try:
         # The upload key comes from the row, which the API wrote (root invariant 12).
         files = variants.write(
@@ -201,14 +214,32 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
             row.id,
             version,
             row.upload_key,
-            row.upload_thumb_key,
-            lambda: images.decode(ctx.storage.read(row.upload_key)),
+            load,
             change.photo.faces,
             change.plan,
             regions,
         )
     except ObjectMissing as error:
-        _missing(ctx, where, row.id, error, last)
+        _unpublish_photo(
+            ctx,
+            where,
+            row.id,
+            "missing_object",
+            "reprocess unpublished a photo whose upload object is missing",
+            error,
+            last,
+        )
+        return "missing"
+    except HashMismatch as error:
+        _unpublish_photo(
+            ctx,
+            where,
+            row.id,
+            "hash_mismatch",
+            "reprocess unpublished a photo whose upload bytes failed content_hash",
+            error,
+            last,
+        )
         return "missing"
 
     written = _commit(
@@ -220,7 +251,8 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
         last,
     )
     if not written:
-        # Files written above sit at keys no row points at; media_delete removes them.
+        # Another worker won the version guard; delete only this attempt's files (D-212).
+        variants.delete_attempt(ctx.storage, where, files.written)
         log.info(
             "%s deleted or rewritten since the job read it (variant_version was %s), so it was"
             " left",
@@ -259,9 +291,17 @@ def _commit(
     return written
 
 
-def _missing(ctx: JobContext, where: str, media_id: UUID, error: ObjectMissing, last: bool) -> None:
-    """Unpublishes a photo whose upload object is gone and reports it, so the job can carry on
-    with the rest of the event (D-178)."""
+def _unpublish_photo(
+    ctx: JobContext,
+    where: str,
+    media_id: UUID,
+    reason: str,
+    summary: str,
+    error: Exception,
+    last: bool,
+) -> None:
+    """Unpublishes a photo whose upload object is missing or tampered and reports it, so the job
+    can carry on with the rest of the event (D-178, D-212)."""
 
     def write(tx: Tx) -> None:
         locked = tx.lock_media(media_id)
@@ -269,15 +309,15 @@ def _missing(ctx: JobContext, where: str, media_id: UUID, error: ObjectMissing, 
             tx.unpublish(media_id)
 
     ctx.commit(write, last=last)
-    log.error("%s %s, so the photo was unpublished and the job carried on (D-178)", where, error)
+    log.error(
+        "%s %s, so the photo was unpublished and the job carried on (D-178, D-212)", where, error
+    )
     with sentry_sdk.new_scope() as scope:
         scope.set_tag("job", NAME)
-        scope.set_tag("archive_reason", "missing_object")
+        scope.set_tag("archive_reason", reason)
         scope.set_context("photo", {"media_id": str(media_id)})
-        scope.fingerprint = ["worker-reprocess", "missing_object"]
-        sentry_sdk.capture_message(
-            "reprocess unpublished a photo whose upload object is missing", "error"
-        )
+        scope.fingerprint = ["worker-reprocess", reason]
+        sentry_sdk.capture_message(summary, "error")
 
 
 def unpublish_on_failure(store: Store, message: Message) -> list[UUID]:

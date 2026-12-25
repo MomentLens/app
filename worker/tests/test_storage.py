@@ -1,6 +1,8 @@
 """R2 errors sorted into missing, unavailable and everything else."""
 
+import hashlib
 import io
+import re
 from uuid import UUID
 
 import boto3
@@ -221,18 +223,40 @@ def test_delete_answered_with_a_5xx_is_unavailable(stubbed):
 
 def test_the_worker_builds_its_keys_with_forward_slashes_on_every_platform():
     media_id = UUID("6f1c2a52-0d3e-4c55-9b51-0b8e9d1f2a33")
-    assert storage_module.public_key(media_id, 4) == f"{media_id}/public_v4.jpg"
-    assert storage_module.public_thumb_key(media_id, 4) == f"{media_id}/public_thumb_v4.webp"
+    attempt = "a1b2c3d4e5f6"
+    assert storage_module.public_key(media_id, 4, attempt) == f"{media_id}/public_v4_{attempt}.jpg"
+    assert (
+        storage_module.public_thumb_key(media_id, 4, attempt)
+        == f"{media_id}/public_thumb_v4_{attempt}.webp"
+    )
 
 
-def test_subject_keys_carry_the_photo_the_subject_and_the_version():
+def test_subject_keys_carry_the_photo_the_subject_the_version_and_the_attempt():
     media_id = UUID("6f1c2e9a-0b7d-4c3e-9a51-2d8e4f6a7b10")
     subject_id = UUID("0d4e8b2a-7c1f-4a6e-b3d9-5e2f1a8c4b70")
-    assert storage_module.subject_key(media_id, subject_id, 3) == f"{media_id}/{subject_id}_v3.jpg"
+    attempt = "0123456789ab"
     assert (
-        storage_module.subject_thumb_key(media_id, subject_id, 3)
-        == f"{media_id}/{subject_id}_thumb_v3.webp"
+        storage_module.subject_key(media_id, subject_id, 3, attempt)
+        == f"{media_id}/{subject_id}_v3_{attempt}.jpg"
     )
+    assert (
+        storage_module.subject_thumb_key(media_id, subject_id, 3, attempt)
+        == f"{media_id}/{subject_id}_thumb_v3_{attempt}.webp"
+    )
+
+
+def test_new_attempt_returns_twelve_lowercase_hex_characters():
+    tokens = [storage_module.new_attempt() for _ in range(10)]
+    assert all(re.fullmatch(r"[0-9a-f]{12}", token) for token in tokens)
+    assert len(set(tokens)) == len(tokens)
+
+
+def test_verify_hash_accepts_matching_bytes_and_refuses_tampered_bytes():
+    data = b"verified jpeg bytes"
+    expected = hashlib.sha256(data).hexdigest()
+    storage_module.verify_hash(data, expected, "a/upload.jpg")
+    with pytest.raises(storage_module.HashMismatch):
+        storage_module.verify_hash(b"swapped bytes", expected, "a/upload.jpg")
 
 
 def test_list_follows_every_page(stubbed):
