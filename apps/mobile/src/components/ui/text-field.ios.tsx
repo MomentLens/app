@@ -36,7 +36,8 @@ export function TextField({
             accessibilityLabel={
               revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`
             }
-            hitSlop={10}
+            // 20 and 12 on each side make iOS's 44pt.
+            hitSlop={12}
             onPress={() => setRevealed((shown) => !shown)}>
             <Icon name={revealed ? 'eye-off' : 'eye'} size={20} className="text-textMuted" />
           </Pressable>
