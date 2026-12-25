@@ -354,9 +354,11 @@ export function createMediaStore(sql: Sql): MediaStore {
     },
 
     async detail(mediaId, userId) {
-      // Viewer-scoped detail for GET /media/{mediaId} (D-179, root invariant 4). has_privacy_blur
-      // joins subject to compare subject.user_id with the authenticated viewer (D-63), so it is
-      // false when the viewer is the sole Do Not Publish subject and never returns subject ids.
+      // Viewer-scoped detail for GET /media/{mediaId} (D-179, D-212, root invariant 4).
+      // has_privacy_blur joins subject to compare subject.user_id with the authenticated viewer
+      // (D-63) and also checks face.dnp_shared, so it is false when the viewer is the sole
+      // unshared Do Not Publish subject, true when any face is shared across multiple DNP subjects,
+      // and never returns subject ids.
       // A deleted event's photo is found only for an active member while deleted_event_readable
       // holds for their role, its Admin and Guests for 14 days, so everyone else gets 404, as
       // GET /events/{eventId} answers them (D-184, D-185).
@@ -364,12 +366,20 @@ export function createMediaStore(sql: Sql): MediaStore {
         select
           mb.role,
           mb.status,
-          exists (
-            select 1
-            from public.dnp_subject d
-            join public.subject s on s.id = d.subject_id
-            where d.media_id = m.id
-              and s.user_id is distinct from ${userId}
+          (
+            exists (
+              select 1
+              from public.dnp_subject d
+              join public.subject s on s.id = d.subject_id
+              where d.media_id = m.id
+                and s.user_id is distinct from ${userId}
+            )
+            or exists (
+              select 1
+              from public.face f
+              where f.media_id = m.id
+                and f.dnp_shared
+            )
           ) as has_privacy_blur,
           exists (
             select 1
@@ -594,8 +604,21 @@ export async function completeUpload(
     deps.objectSize(upload.uploadKey),
     deps.objectSize(upload.uploadThumbKey),
   ]);
-  // An empty object is a PUT that sent nothing, so the phone uploads both files again.
+  // An empty object is a PUT that sent nothing. Delete any 0-byte object before answering
+  // upload_missing so retries do not loop on R2's 412 (D-212), propagating a delete error as 500.
   if (photoSize === null || thumbnailSize === null || photoSize === 0 || thumbnailSize === 0) {
+    const emptyKeys: string[] = [];
+    if (photoSize === 0) emptyKeys.push(upload.uploadKey);
+    if (thumbnailSize === 0) emptyKeys.push(upload.uploadThumbKey);
+    if (emptyKeys.length > 0) {
+      const deleted = await Promise.allSettled(emptyKeys.map((key) => deps.deleteObject(key)));
+      const failed = deleted.find(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
+      );
+      if (failed !== undefined) {
+        throw failed.reason;
+      }
+    }
     throw new ApiError('upload_missing', 'The photo or its thumbnail is not in storage');
   }
 

@@ -15,7 +15,7 @@ import {
   UpdateProfileResponse,
 } from '@momentlens/shared-types';
 
-import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
+import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2';
 import { authenticatedUser } from '../middleware/auth';
 import { parseInput } from '../middleware/body';
 import { ApiError } from '../middleware/errors';
@@ -98,13 +98,21 @@ export function createAvatarUploadController(presignPut: PresignPut) {
 // PUT /profiles/me/avatar, once the upload has reached R2.
 export function setAvatarController(
   setAvatar: SetAvatar,
-  objectExists: ObjectExists,
+  objectSize: ObjectSize,
+  deleteObject: DeleteObject,
   presignGet: PresignGet,
 ) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const { uploadId } = parseInput(SetAvatarRequest, req.body);
-    const result = await setOwnAvatar(setAvatar, objectExists, presignGet, id, uploadId);
+    const result = await setOwnAvatar(
+      setAvatar,
+      objectSize,
+      deleteObject,
+      presignGet,
+      id,
+      uploadId,
+    );
     res.set('Cache-Control', 'no-store').json(SetAvatarResponse.parse(result));
   };
 }

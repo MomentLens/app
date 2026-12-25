@@ -20,7 +20,7 @@ import type {
 import { isForeignKeyViolation } from '../db/sql';
 import type { Sql } from '../db/sql';
 import { avatarKey } from '../lib/keys';
-import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
+import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
 import { presignAvatar } from './avatar';
 import type { AvatarOwner } from './avatar';
@@ -232,15 +232,22 @@ export async function startAvatarUpload(
 // PUT /profiles/me/avatar. The key is built from the caller and the uploadId, never read from the
 // client (root invariant 12), so another user's uploadId names an object in the caller's own
 // folder, which is not there. The replaced photo's object stays in R2, as a replaced cover's does.
+// A 0-byte object is deleted before answering upload_missing so retries do not loop on R2's 412,
+// propagating a delete error as 500 (D-212).
 export async function setOwnAvatar(
   setAvatar: SetAvatar,
-  objectExists: ObjectExists,
+  objectSize: ObjectSize,
+  deleteObject: DeleteObject,
   presignGet: PresignGet,
   userId: string,
   uploadId: string,
 ): Promise<SetAvatarResponse> {
   const key = avatarKey(userId, uploadId);
-  if (!(await objectExists(key))) {
+  const size = await objectSize(key);
+  if (size === null || size === 0) {
+    if (size === 0) {
+      await deleteObject(key);
+    }
     throw new ApiError('upload_missing', 'No profile photo has been uploaded for this uploadId');
   }
   if (!(await setAvatar(userId, key))) {

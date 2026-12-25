@@ -20,7 +20,7 @@ import {
   UpdateEventSettingsResponse,
 } from '@momentlens/shared-types';
 
-import type { ObjectExists, PresignGet, PresignPut } from '../lib/r2';
+import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2';
 import { authenticatedUser } from '../middleware/auth';
 import { parseInput, PathId } from '../middleware/body';
 import {
@@ -90,14 +90,23 @@ export function createCoverUploadController(events: EventStore, presignPut: Pres
 // PUT /events/{eventId}/cover, for the event's Admin, once the upload has reached R2.
 export function setEventCoverController(
   events: EventStore,
-  objectExists: ObjectExists,
+  objectSize: ObjectSize,
+  deleteObject: DeleteObject,
   presignGet: PresignGet,
 ) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
     const { uploadId } = parseInput(SetEventCoverRequest, req.body);
-    const result = await setEventCover(events, objectExists, presignGet, id, eventId, uploadId);
+    const result = await setEventCover(
+      events,
+      objectSize,
+      deleteObject,
+      presignGet,
+      id,
+      eventId,
+      uploadId,
+    );
     res.set('Cache-Control', 'no-store').json(SetEventCoverResponse.parse(result));
   };
 }

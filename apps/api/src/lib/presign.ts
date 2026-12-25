@@ -39,6 +39,8 @@ export function createPresigner(keys: SigningKeys) {
       expiresIn: number;
       // Signed, so the upload must be sent with exactly this type.
       contentType?: string;
+      // Signed, so R2 stores the object only when nothing exists at the key yet (D-212).
+      ifNoneMatch?: string;
     },
     now = new Date(),
   ): string => {
@@ -51,8 +53,11 @@ export function createPresigner(keys: SigningKeys) {
     }
     const scope = `${day}/${REGION}/${SERVICE}/aws4_request`;
     const path = `/${request.key.split('/').map(encode).join('/')}`;
-    const typed = request.contentType !== undefined;
-    const signedHeaders = typed ? 'content-type;host' : 'host';
+    const headers: [string, string][] = [['host', host]];
+    if (request.contentType !== undefined) headers.push(['content-type', request.contentType]);
+    if (request.ifNoneMatch !== undefined) headers.push(['if-none-match', request.ifNoneMatch]);
+    headers.sort(([a], [b]) => (a < b ? -1 : 1));
+    const signedHeaders = headers.map(([name]) => name).join(';');
     // In the order SigV4 sorts them, so this is the canonical query as well as the one sent.
     const query = [
       'X-Amz-Algorithm=AWS4-HMAC-SHA256',
@@ -67,8 +72,7 @@ export function createPresigner(keys: SigningKeys) {
       request.method,
       path,
       query,
-      ...(typed ? [`content-type:${request.contentType}`] : []),
-      `host:${host}`,
+      ...headers.map(([name, value]) => `${name}:${value}`),
       '',
       signedHeaders,
       'UNSIGNED-PAYLOAD',

@@ -374,13 +374,18 @@ const preflightPath = (id: string = eventId) => `/events/${id}/media/preflight`;
 const completePath = (id: string) => `/media/${id}/complete`;
 const statusPath = (id: string = eventId) => `/events/${id}/media/status`;
 
-// Checks a URL is a presigned PUT of exactly this key, with its content type signed.
+// Checks a URL is a presigned single-use PUT of exactly this key, with content-type and
+// if-none-match signed (D-212).
 function expectPut(url: string, key: string) {
   const parsed = new URL(url);
   expect(parsed.protocol).toBe('https:');
   expect(parsed.pathname).toBe(`/${key}`);
   expect(parsed.searchParams.get('X-Amz-Expires')).toBe('900');
-  expect(parsed.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toContain('content-type');
+  expect(parsed.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toEqual([
+    'content-type',
+    'host',
+    'if-none-match',
+  ]);
 }
 
 // A row as pre-flight leaves it, uploaded by `userId`, with both objects in the bucket unless the
@@ -1312,14 +1317,44 @@ describe('POST /media/{mediaId}/complete', () => {
     ['the thumbnail', { thumbnail: false }],
     ['both files', { photo: false, thumbnail: false }],
   ])(
-    'answers 409 upload_missing when %s is not in R2, and leaves the row unfinished with no message',
+    'answers 409 upload_missing when %s is not in R2, deletes nothing, and leaves the row unfinished with no message',
     async (_case, missing) => {
       const row = seedUpload(GUEST, missing);
       const response = await send('POST', completePath(row.id), 'token-guest');
       expect(response.status).toBe(409);
       await expect(errorCode(response)).resolves.toBe('upload_missing');
+      expect(bucket.deletes).toEqual([]);
       expect(media.completes).toEqual([]);
       expect(media.rows.get(row.id)?.uploaded).toBe(false);
+      expect(media.messages).toBe(0);
+    },
+  );
+
+  it.each<[string, readonly ('photo' | 'thumbnail')[]]>([
+    ['the photo', ['photo']],
+    ['the thumbnail', ['thumbnail']],
+    ['both files', ['photo', 'thumbnail']],
+  ])(
+    'deletes empty objects before answering 409 upload_missing when %s is 0 bytes (D-212)',
+    async (_case, emptyFiles) => {
+      const row = seedUpload(GUEST);
+      const expectedDeletes: string[] = [];
+      if (emptyFiles.includes('photo')) {
+        bucket.objects.set(row.uploadKey, 0);
+        expectedDeletes.push(row.uploadKey);
+      }
+      if (emptyFiles.includes('thumbnail')) {
+        bucket.objects.set(row.uploadThumbKey, 0);
+        expectedDeletes.push(row.uploadThumbKey);
+      }
+      const response = await send('POST', completePath(row.id), 'token-guest');
+      expect(response.status).toBe(409);
+      await expect(errorCode(response)).resolves.toBe('upload_missing');
+      expect(bucket.deletes.sort()).toEqual(expectedDeletes.sort());
+      // Non-empty sibling object stays in R2 so retries get 412 and skip re-uploading it.
+      expect(bucket.objects.has(row.uploadKey)).toBe(!emptyFiles.includes('photo'));
+      expect(bucket.objects.has(row.uploadThumbKey)).toBe(!emptyFiles.includes('thumbnail'));
+      expect(media.completes).toEqual([]);
       expect(media.messages).toBe(0);
     },
   );
@@ -1328,17 +1363,34 @@ describe('POST /media/{mediaId}/complete', () => {
     ['the photo', 'photo'],
     ['the thumbnail', 'thumbnail'],
   ] as const)(
-    'answers 409 upload_missing when %s is empty, and leaves the row unfinished with no message',
+    'answers 500 internal_error when deleting a 0-byte %s fails, so retries do not loop on 412 (D-212)',
     async (_case, file) => {
       const row = seedUpload(GUEST);
-      bucket.objects.set(file === 'photo' ? row.uploadKey : row.uploadThumbKey, 0);
+      const key = file === 'photo' ? row.uploadKey : row.uploadThumbKey;
+      bucket.objects.set(key, 0);
+      bucket.failDeletes = new Set([key]);
       const response = await send('POST', completePath(row.id), 'token-guest');
-      expect(response.status).toBe(409);
-      await expect(errorCode(response)).resolves.toBe('upload_missing');
+      expect(response.status).toBe(500);
+      await expect(errorCode(response)).resolves.toBe('internal_error');
+      expect(bucket.deletes).toEqual([key]);
       expect(media.completes).toEqual([]);
       expect(media.messages).toBe(0);
     },
   );
+
+  it('still deletes the other 0-byte object and answers 500 when one of two empty-object deletes fails', async () => {
+    const row = seedUpload(GUEST);
+    bucket.objects.set(row.uploadKey, 0);
+    bucket.objects.set(row.uploadThumbKey, 0);
+    bucket.failDeletes = new Set([row.uploadKey]);
+    const response = await send('POST', completePath(row.id), 'token-guest');
+    expect(response.status).toBe(500);
+    await expect(errorCode(response)).resolves.toBe('internal_error');
+    expect(bucket.deletes.sort()).toEqual([row.uploadKey, row.uploadThumbKey].sort());
+    expect(bucket.objects.has(row.uploadThumbKey)).toBe(false);
+    expect(media.completes).toEqual([]);
+    expect(media.messages).toBe(0);
+  });
 
   it("answers 409 duplicate when another finished row has the hash, and deletes this row's two objects", async () => {
     const row = seedUpload(GUEST);

@@ -34,8 +34,10 @@ const verifyToken: VerifyToken = (token) => {
 
 const avatarKeyFor = (userId: string, uploadId: string) => `users/${userId}/avatar_${uploadId}.jpg`;
 
-const objects = new Set<string>();
+const objects = new Map<string, number>();
 const heads: string[] = [];
+const deletes: string[] = [];
+let failDelete = false;
 const sets: { userId: string; key: string }[] = [];
 
 let app: RunningApp;
@@ -49,9 +51,15 @@ beforeAll(async () => {
         sets.push({ userId, key });
         return Promise.resolve(true);
       },
-      objectExists: (key) => {
+      objectSize: (key) => {
         heads.push(key);
-        return Promise.resolve(objects.has(key));
+        return Promise.resolve(objects.get(key) ?? null);
+      },
+      deleteObject: (key) => {
+        deletes.push(key);
+        if (failDelete) return Promise.reject(new Error('R2 delete failed'));
+        objects.delete(key);
+        return Promise.resolve();
       },
     }),
   );
@@ -64,6 +72,8 @@ afterAll(async () => {
 beforeEach(() => {
   objects.clear();
   heads.length = 0;
+  deletes.length = 0;
+  failDelete = false;
   sets.length = 0;
 });
 
@@ -97,7 +107,7 @@ describe('POST /profiles/me/avatar-upload', () => {
     const url = new URL(body.uploadUrl);
     expect(url.pathname).toBe(`/${avatarKeyFor(A, body.uploadId)}`);
     expect(url.searchParams.get('X-Amz-Expires')).toBe('900');
-    expect(url.searchParams.get('X-Amz-SignedHeaders')).toContain('content-type');
+    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-type;host;if-none-match');
     expect(sets).toEqual([]);
   });
 
@@ -135,7 +145,7 @@ describe('PUT /profiles/me/avatar', () => {
   it('sets the avatar at the key built from the caller, and presigns it for them', async () => {
     const uploadId = randomUUID();
     const key = avatarKeyFor(A, uploadId);
-    objects.add(key);
+    objects.set(key, 4096);
     const response = await send('PUT', '/profiles/me/avatar', 'token-a', { uploadId });
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -150,26 +160,52 @@ describe('PUT /profiles/me/avatar', () => {
 
   it("answers 409 for another user's uploadId: the key lands in the caller's folder, where nothing is", async () => {
     const uploadId = randomUUID();
-    objects.add(avatarKeyFor(B, uploadId));
+    objects.set(avatarKeyFor(B, uploadId), 4096);
     const response = await send('PUT', '/profiles/me/avatar', 'token-a', { uploadId });
     expect(response.status).toBe(409);
     expect(await errorCode(response)).toBe('upload_missing');
     expect(heads).toEqual([avatarKeyFor(A, uploadId)]);
+    expect(deletes).toEqual([]);
     expect(sets).toEqual([]);
   });
 
-  it('answers 409 upload_missing for an object not in R2, and writes nothing', async () => {
+  it('answers 409 upload_missing for an object not in R2, deletes nothing, and writes nothing', async () => {
     const response = await send('PUT', '/profiles/me/avatar', 'token-a', {
       uploadId: randomUUID(),
     });
     expect(response.status).toBe(409);
     expect(await errorCode(response)).toBe('upload_missing');
+    expect(deletes).toEqual([]);
+    expect(sets).toEqual([]);
+  });
+
+  it('deletes a 0-byte avatar object before answering 409 upload_missing, and writes nothing (D-212)', async () => {
+    const uploadId = randomUUID();
+    const key = avatarKeyFor(A, uploadId);
+    objects.set(key, 0);
+    const response = await send('PUT', '/profiles/me/avatar', 'token-a', { uploadId });
+    expect(response.status).toBe(409);
+    expect(await errorCode(response)).toBe('upload_missing');
+    expect(deletes).toEqual([key]);
+    expect(objects.has(key)).toBe(false);
+    expect(sets).toEqual([]);
+  });
+
+  it('answers 500 internal_error when deleting a 0-byte avatar fails, and writes nothing (D-212)', async () => {
+    const uploadId = randomUUID();
+    const key = avatarKeyFor(A, uploadId);
+    objects.set(key, 0);
+    failDelete = true;
+    const response = await send('PUT', '/profiles/me/avatar', 'token-a', { uploadId });
+    expect(response.status).toBe(500);
+    expect(await errorCode(response)).toBe('internal_error');
+    expect(deletes).toEqual([key]);
     expect(sets).toEqual([]);
   });
 
   it('sets the same avatar again on a repeat', async () => {
     const uploadId = randomUUID();
-    objects.add(avatarKeyFor(A, uploadId));
+    objects.set(avatarKeyFor(A, uploadId), 4096);
     expect((await send('PUT', '/profiles/me/avatar', 'token-a', { uploadId })).status).toBe(200);
     expect((await send('PUT', '/profiles/me/avatar', 'token-a', { uploadId })).status).toBe(200);
     expect(sets).toHaveLength(2);
@@ -177,7 +213,7 @@ describe('PUT /profiles/me/avatar', () => {
 
   it('answers 401 no_session for a valid token whose account has no profile', async () => {
     const uploadId = randomUUID();
-    objects.add(avatarKeyFor(GONE, uploadId));
+    objects.set(avatarKeyFor(GONE, uploadId), 4096);
     const response = await send('PUT', '/profiles/me/avatar', 'token-gone', { uploadId });
     expect(response.status).toBe(401);
     expect(await errorCode(response)).toBe('no_session');

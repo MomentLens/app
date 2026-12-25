@@ -83,7 +83,7 @@ import {
   updateSubEventController,
 } from './controllers/sub-events';
 import { listVenueQrsController, regenerateVenueQrController } from './controllers/venue-qrs';
-import type { DeleteObject, ObjectExists, ObjectSize, PresignGet, PresignPut } from './lib/r2';
+import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from './lib/r2';
 import { optionalAuth, requireAuth } from './middleware/auth';
 import type { VerifyToken } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errors';
@@ -154,7 +154,6 @@ export interface AppDeps {
   references: ReferenceStore;
   presignGet: PresignGet;
   presignPut: PresignPut;
-  objectExists: ObjectExists;
   objectSize: ObjectSize;
   deleteObject: DeleteObject;
 }
@@ -179,7 +178,12 @@ export function createApp(deps: AppDeps): Express {
       updateMine: updateMyProfileController(deps.updateProfile),
       acceptConsent: acceptConsentController(deps.consent),
       createAvatarUpload: createAvatarUploadController(deps.presignPut),
-      setAvatar: setAvatarController(deps.setAvatar, deps.objectExists, deps.presignGet),
+      setAvatar: setAvatarController(
+        deps.setAvatar,
+        deps.objectSize,
+        deps.deleteObject,
+        deps.presignGet,
+      ),
       registerPushToken: registerPushTokenController(deps.pushTokens),
       deletePushToken: deletePushTokenController(deps.pushTokens),
     }),
@@ -190,7 +194,12 @@ export function createApp(deps: AppDeps): Express {
       list: listEventsController(deps.events, deps.presignGet),
       get: getEventController(deps.events, deps.presignGet),
       createCoverUpload: createCoverUploadController(deps.events, deps.presignPut),
-      setCover: setEventCoverController(deps.events, deps.objectExists, deps.presignGet),
+      setCover: setEventCoverController(
+        deps.events,
+        deps.objectSize,
+        deps.deleteObject,
+        deps.presignGet,
+      ),
       getSettings: getEventSettingsController(deps.events, deps.presignGet),
       updateSettings: updateEventSettingsController(deps.events, deps.presignGet, deps.notifier),
       getAlbum: getAlbumStatusController(deps.events),
@@ -275,7 +284,7 @@ export function createApp(deps: AppDeps): Express {
     references: deps.references,
     presignGet: deps.presignGet,
     presignPut: deps.presignPut,
-    objectExists: deps.objectExists,
+    objectSize: deps.objectSize,
     deleteObject: deps.deleteObject,
     logger: deps.logger,
   };

@@ -453,9 +453,11 @@ class FakeEvents implements EventStore {
 
 let store: FakeEvents;
 const pushes = recordingNotifier();
-// Keys the fake R2 has an object at, and every key it was asked about.
-let uploaded: Set<string>;
+// Keys the fake R2 has an object at (key -> byte size), and every HEAD or DELETE asked for.
+let uploaded: Map<string, number>;
 let heads: string[];
+let deletes: string[];
+let failDelete: boolean;
 let app: RunningApp;
 
 function deps(overrides: Partial<AppDeps> = {}): AppDeps {
@@ -463,9 +465,15 @@ function deps(overrides: Partial<AppDeps> = {}): AppDeps {
     verifyToken,
     events: store,
     notifier: pushes.notifier,
-    objectExists: (key) => {
+    objectSize: (key) => {
       heads.push(key);
-      return Promise.resolve(uploaded.has(key));
+      return Promise.resolve(uploaded.get(key) ?? null);
+    },
+    deleteObject: (key) => {
+      deletes.push(key);
+      if (failDelete) return Promise.reject(new Error('R2 delete failed'));
+      uploaded.delete(key);
+      return Promise.resolve();
     },
     ...overrides,
   });
@@ -473,8 +481,10 @@ function deps(overrides: Partial<AppDeps> = {}): AppDeps {
 
 beforeAll(async () => {
   store = new FakeEvents();
-  uploaded = new Set();
+  uploaded = new Map();
   heads = [];
+  deletes = [];
+  failDelete = false;
   app = await startApp(deps());
 });
 
@@ -497,6 +507,8 @@ beforeEach(() => {
   store.unknownUsers.clear();
   uploaded.clear();
   heads.length = 0;
+  deletes.length = 0;
+  failDelete = false;
 });
 
 function send(
@@ -1403,10 +1415,10 @@ describe('the cover endpoints', () => {
     });
   });
 
-  function uploadedCover(eventId = event.id): { uploadId: string; key: string } {
+  function uploadedCover(eventId = event.id, size = 12_345): { uploadId: string; key: string } {
     const uploadId = randomUUID();
     const key = `events/${eventId}/cover_${uploadId}.jpg`;
-    uploaded.add(key);
+    uploaded.set(key, size);
     return { uploadId, key };
   }
 
@@ -1470,7 +1482,7 @@ describe('the cover endpoints', () => {
       expect(url.hostname).toBe(`${TEST_R2.bucket}.${TEST_R2.accountId}.r2.cloudflarestorage.com`);
       expect(url.pathname).toBe(`/events/${event.id}/cover_${body.uploadId}.jpg`);
       expect(url.searchParams.get('X-Amz-Expires')).toBe('900');
-      expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toContain('content-type');
+      expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-type;host;if-none-match');
 
       const second = CreateCoverUploadResponse.parse(
         await (await send('POST', `/events/${event.id}/cover-upload`, 'token-a')).json(),
@@ -1533,12 +1545,33 @@ describe('the cover endpoints', () => {
       expect(store.covers).toEqual([]);
     });
 
-    it('answers 409 upload_missing for an uploadId never uploaded', async () => {
+    it('answers 409 upload_missing for an uploadId never uploaded, deleting nothing', async () => {
       const response = await send('PUT', `/events/${event.id}/cover`, 'token-a', {
         uploadId: randomUUID(),
       });
       expect(response.status).toBe(409);
       expect(await errorCode(response)).toBe('upload_missing');
+      expect(deletes).toEqual([]);
+      expect(store.covers).toEqual([]);
+    });
+
+    it('deletes a 0-byte cover object before answering 409 upload_missing, and writes no cover (D-212)', async () => {
+      const { uploadId, key } = uploadedCover(event.id, 0);
+      const response = await send('PUT', `/events/${event.id}/cover`, 'token-a', { uploadId });
+      expect(response.status).toBe(409);
+      expect(await errorCode(response)).toBe('upload_missing');
+      expect(deletes).toEqual([key]);
+      expect(uploaded.has(key)).toBe(false);
+      expect(store.covers).toEqual([]);
+    });
+
+    it('answers 500 internal_error when deleting a 0-byte cover fails, and writes no cover (D-212)', async () => {
+      const { uploadId, key } = uploadedCover(event.id, 0);
+      failDelete = true;
+      const response = await send('PUT', `/events/${event.id}/cover`, 'token-a', { uploadId });
+      expect(response.status).toBe(500);
+      expect(await errorCode(response)).toBe('internal_error');
+      expect(deletes).toEqual([key]);
       expect(store.covers).toEqual([]);
     });
 
@@ -1550,13 +1583,14 @@ describe('the cover endpoints', () => {
       expect(await errorCode(response)).toBe('upload_missing');
       expect(heads).toEqual([`events/${event.id}/cover_${uploadId}.jpg`]);
       expect(heads).not.toContain(key);
+      expect(deletes).toEqual([]);
       expect(store.covers).toEqual([]);
     });
 
     it("sets the cover from the path's event and the uploadId, ignoring a key in the body", async () => {
       const { uploadId, key } = uploadedCover();
       const elsewhere = `events/${randomUUID()}/cover_${randomUUID()}.jpg`;
-      uploaded.add(elsewhere);
+      uploaded.set(elsewhere, 12_345);
 
       const response = await send('PUT', `/events/${event.id}/cover`, 'token-a', {
         uploadId,

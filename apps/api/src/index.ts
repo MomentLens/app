@@ -103,7 +103,6 @@ const app = createApp({
   references: createReferenceStore(sql),
   presignGet: r2.presignGet,
   presignPut: r2.presignPut,
-  objectExists: r2.objectExists,
   objectSize: r2.objectSize,
   deleteObject: r2.deleteObject,
 });

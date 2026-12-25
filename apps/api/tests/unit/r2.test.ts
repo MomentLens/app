@@ -29,6 +29,11 @@ describe('presignPut', () => {
     expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toContain('content-type');
   });
 
+  it('signs If-None-Match: *, so each upload link works once (D-212)', async () => {
+    const url = new URL(await createR2(TEST_R2).presignPut(KEY, 'image/jpeg'));
+    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-type;host;if-none-match');
+  });
+
   it('carries no checksum of an empty body, which R2 would compare with the upload and refuse', async () => {
     const url = new URL(await createR2(TEST_R2).presignPut(KEY, 'image/jpeg'));
     const names = [...url.searchParams.keys()].map((name) => name.toLowerCase());
@@ -39,30 +44,6 @@ describe('presignPut', () => {
 function sdkError(name: string, status: number): Error {
   return Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
 }
-
-describe('objectExists', () => {
-  it('sends a HEAD for the key in the bucket and answers true when R2 has it', async () => {
-    const send = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never);
-    await expect(createR2(TEST_R2).objectExists(KEY)).resolves.toBe(true);
-    const command = send.mock.calls[0]?.[0];
-    expect(command).toBeInstanceOf(HeadObjectCommand);
-    expect((command as HeadObjectCommand).input).toEqual({ Bucket: TEST_R2.bucket, Key: KEY });
-  });
-
-  it('answers false for a 404', async () => {
-    jest.spyOn(S3Client.prototype, 'send').mockRejectedValue(sdkError('NotFound', 404) as never);
-    await expect(createR2(TEST_R2).objectExists(KEY)).resolves.toBe(false);
-  });
-
-  it.each([
-    ['a 403, which says nothing about the object', sdkError('Forbidden', 403)],
-    ['a 500', sdkError('InternalError', 500)],
-    ['a network failure', new Error('socket hang up')],
-  ])('rethrows %s rather than call the object missing', async (_case, error) => {
-    jest.spyOn(S3Client.prototype, 'send').mockRejectedValue(error as never);
-    await expect(createR2(TEST_R2).objectExists(KEY)).rejects.toBe(error);
-  });
-});
 
 describe('objectSize', () => {
   const PHOTO = '2f1c7a36-8a51-4c43-9b7c-6f2a1d0e5b11/upload.jpg';
@@ -123,7 +104,6 @@ describe('a request R2 never answers', () => {
   // The SDK's send, stalled until the caller's signal aborts it. The deadline is fired by hand, so
   // the test does not wait for it.
   it.each([
-    ['objectExists', (r2: ReturnType<typeof createR2>) => r2.objectExists(KEY)],
     ['objectSize', (r2: ReturnType<typeof createR2>) => r2.objectSize(KEY)],
     ['deleteObject', (r2: ReturnType<typeof createR2>) => r2.deleteObject(KEY)],
   ])('fails %s at the deadline, before the phone gives up', async (_name, call) => {

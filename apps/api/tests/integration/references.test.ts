@@ -212,7 +212,7 @@ class FakeReferences implements ReferenceStore {
 }
 
 const references = new FakeReferences();
-const objects = new Set<string>();
+const objects = new Map<string, number>();
 const heads: string[] = [];
 const deleted: string[] = [];
 let failDeletes = false;
@@ -225,13 +225,15 @@ beforeAll(async () => {
       verifyToken,
       events,
       references,
-      objectExists: (key) => {
+      objectSize: (key) => {
         heads.push(key);
-        return Promise.resolve(objects.has(key));
+        return Promise.resolve(objects.get(key) ?? null);
       },
       deleteObject: (key) => {
         deleted.push(key);
-        return failDeletes ? Promise.reject(new Error('R2 is down')) : Promise.resolve();
+        if (failDeletes) return Promise.reject(new Error('R2 is down'));
+        objects.delete(key);
+        return Promise.resolve();
       },
     }),
   );
@@ -388,7 +390,7 @@ describe('POST /events/{eventId}/references/upload', () => {
     const url = new URL(body.uploadUrl);
     expect(url.pathname).toBe(`/${keyFor(OWNER, EVENT, body.uploadId)}`);
     expect(url.searchParams.get('X-Amz-Expires')).toBe('900');
-    expect(url.searchParams.get('X-Amz-SignedHeaders')).toContain('content-type');
+    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-type;host;if-none-match');
     expect(references.adds).toEqual([]);
   });
 
@@ -436,7 +438,7 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
   it("inserts a pending reference at the caller's key and answers 201 with the list", async () => {
     const id = randomUUID();
     const key = keyFor(OWNER, EVENT, id);
-    objects.add(key);
+    objects.set(key, 8192);
     const response = await send('PUT', onePath(id), 'owner');
     expect(response.status).toBe(201);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -450,31 +452,57 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
 
   it('lowercases an uppercase id, so the key matches the row CHECK', async () => {
     const id = randomUUID();
-    objects.add(keyFor(OWNER, EVENT, id));
+    objects.set(keyFor(OWNER, EVENT, id), 8192);
     const response = await send('PUT', onePath(id.toUpperCase(), EVENT.toUpperCase()), 'owner');
     expect(response.status).toBe(201);
     expect(references.adds[0]?.photoKey).toBe(keyFor(OWNER, EVENT, id));
   });
 
-  it('answers 409 upload_missing when the object is not in R2, and inserts nothing', async () => {
+  it('answers 409 upload_missing when the object is not in R2, deletes nothing, and inserts nothing', async () => {
     const response = await send('PUT', onePath(randomUUID()), 'owner');
     expect(response.status).toBe(409);
     expect(await errorCode(response)).toBe('upload_missing');
+    expect(deleted).toEqual([]);
+    expect(references.adds).toEqual([]);
+  });
+
+  it('deletes a 0-byte reference object before answering 409 upload_missing, and inserts nothing (D-212)', async () => {
+    const id = randomUUID();
+    const key = keyFor(OWNER, EVENT, id);
+    objects.set(key, 0);
+    const response = await send('PUT', onePath(id), 'owner');
+    expect(response.status).toBe(409);
+    expect(await errorCode(response)).toBe('upload_missing');
+    expect(deleted).toEqual([key]);
+    expect(objects.has(key)).toBe(false);
+    expect(references.adds).toEqual([]);
+  });
+
+  it('answers 500 internal_error when deleting a 0-byte reference fails, and inserts nothing (D-212)', async () => {
+    const id = randomUUID();
+    const key = keyFor(OWNER, EVENT, id);
+    objects.set(key, 0);
+    failDeletes = true;
+    const response = await send('PUT', onePath(id), 'owner');
+    expect(response.status).toBe(500);
+    expect(await errorCode(response)).toBe('internal_error');
+    expect(deleted).toEqual([key]);
     expect(references.adds).toEqual([]);
   });
 
   it("answers 409 for another user's uploadId, since the key is built in the caller's folder", async () => {
     const id = randomUUID();
-    objects.add(keyFor(OTHER, EVENT, id));
+    objects.set(keyFor(OTHER, EVENT, id), 8192);
     const response = await send('PUT', onePath(id), 'owner');
     expect(response.status).toBe(409);
     expect(heads).toEqual([keyFor(OWNER, EVENT, id)]);
+    expect(deleted).toEqual([]);
     expect(references.adds).toEqual([]);
   });
 
   it('answers a retried complete 200 with the list, with no second insert or HEAD', async () => {
     const row = references.seed(OWNER, EVENT);
-    objects.add(row.photoKey);
+    objects.set(row.photoKey, 8192);
     const response = await send('PUT', onePath(row.id), 'owner');
     expect(response.status).toBe(200);
     const body = ListReferencesResponse.parse(await response.json());
@@ -485,7 +513,7 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
 
   it("answers 404 not_found for another user's reference id, and writes nothing", async () => {
     const row = references.seed(OTHER, EVENT);
-    objects.add(keyFor(OWNER, EVENT, row.id));
+    objects.set(keyFor(OWNER, EVENT, row.id), 8192);
     const response = await send('PUT', onePath(row.id), 'owner');
     expect(response.status).toBe(404);
     expect(await errorCode(response)).toBe('not_found');
@@ -495,7 +523,7 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
 
   it("answers 404 not_found for the caller's own reference id from another event", async () => {
     const row = references.seed(OWNER, OTHER_EVENT);
-    objects.add(keyFor(OWNER, EVENT, row.id));
+    objects.set(keyFor(OWNER, EVENT, row.id), 8192);
     const response = await send('PUT', onePath(row.id), 'owner');
     expect(response.status).toBe(404);
     expect(references.adds).toEqual([]);
@@ -504,7 +532,7 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
   it(`answers 422 too_many_references for a ${MAX_REFERENCES_PER_EVENT + 1}th, and stores no row`, async () => {
     for (let i = 0; i < MAX_REFERENCES_PER_EVENT; i += 1) references.seed(OWNER, EVENT);
     const id = randomUUID();
-    objects.add(keyFor(OWNER, EVENT, id));
+    objects.set(keyFor(OWNER, EVENT, id), 8192);
     const response = await send('PUT', onePath(id), 'owner');
     expect(response.status).toBe(422);
     expect(await errorCode(response)).toBe('too_many_references');
@@ -520,7 +548,7 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
     ['too_many', 422, 'too_many_references'],
   ] as const)("answers the function's %s with %i %s", async (outcome, status, code) => {
     const id = randomUUID();
-    objects.add(keyFor(OWNER, EVENT, id));
+    objects.set(keyFor(OWNER, EVENT, id), 8192);
     references.forceAdd = outcome;
     const response = await send('PUT', onePath(id), 'owner');
     expect(response.status).toBe(status);
@@ -529,7 +557,7 @@ describe('PUT /events/{eventId}/references/{uploadId}', () => {
 
   it("answers the function's repeat 200, for two sends of one id that crossed", async () => {
     const id = randomUUID();
-    objects.add(keyFor(OWNER, EVENT, id));
+    objects.set(keyFor(OWNER, EVENT, id), 8192);
     references.forceAdd = 'repeat';
     expect((await send('PUT', onePath(id), 'owner')).status).toBe(200);
   });

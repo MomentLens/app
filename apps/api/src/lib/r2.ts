@@ -24,25 +24,22 @@ export interface R2Settings {
 // decided the requester may have this file (root invariant 3).
 export type PresignGet = (key: string) => Promise<string>;
 
-// Signs a PUT of one object key with this content type. The caller has already decided the
-// requester may upload it, and built the key in lib/keys.ts (root invariant 12).
+// Signs a single-use PUT of one object key with this content type and If-None-Match: * (D-212).
+// The caller has already decided the requester may upload it, and built the key in lib/keys.ts
+// (root invariant 12).
 export type PresignPut = (key: string, contentType: string) => Promise<string>;
 
-// Sends R2 a HEAD for one key. True when the object is there, false on a 404, and a rejection for
+// Sends R2 a HEAD for one key, answering the object's size in bytes, or null on a 404. Rejects for
 // anything else, which says nothing about the object.
-export type ObjectExists = (key: string) => Promise<boolean>;
-
-// The same HEAD, answering the object's size in bytes, or null on a 404.
 export type ObjectSize = (key: string) => Promise<number | null>;
 
 // Deletes one key. R2 answers a delete of a missing key as done. Rejects on any failure, which the
-// caller logs; nothing here retries.
+// caller logs or propagates; nothing here retries.
 export type DeleteObject = (key: string) => Promise<void>;
 
 export interface R2 {
   presignGet: PresignGet;
   presignPut: PresignPut;
-  objectExists: ObjectExists;
   objectSize: ObjectSize;
   deleteObject: DeleteObject;
 }
@@ -92,11 +89,19 @@ export function createR2(settings: R2Settings): R2 {
   return {
     presignGet: (key) =>
       Promise.resolve(presign({ method: 'GET', key, expiresIn: GET_URL_SECONDS })),
-    // Content-Type goes in the signature, so the upload must be sent with exactly this type and
-    // R2 stores the object as it. Unsigned, a client could store an HTML page under a .jpg key.
+    // Content-Type and If-None-Match: * go in the signature, so the upload must be sent with this
+    // type and R2 refuses overwriting an existing object with 412 (D-212). Unsigned, a client
+    // could store an HTML page under a .jpg key or swap bytes after publishing.
     presignPut: (key, contentType) =>
-      Promise.resolve(presign({ method: 'PUT', key, expiresIn: PUT_URL_SECONDS, contentType })),
-    objectExists: async (key) => (await head(key)) !== null,
+      Promise.resolve(
+        presign({
+          method: 'PUT',
+          key,
+          expiresIn: PUT_URL_SECONDS,
+          contentType,
+          ifNoneMatch: '*',
+        }),
+      ),
     objectSize: async (key) => {
       const found = await head(key);
       if (found === null) {

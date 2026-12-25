@@ -138,6 +138,12 @@ export async function serveMediaImages(
       continue;
     }
 
+    // The client's upload thumbnail is unblurred and never published or served (root invariant 13,
+    // D-212). Guards against pre-S-40 rows or any corrupted column pointing at upload_thumb_key.
+    if (key === row.uploadThumbKey) {
+      continue;
+    }
+
     const url = await deps.presignGet(key);
     // The signed key plus variant_version, so a regeneration reaches phones as a new cache entry
     // (root invariant 2, D-86, D-148).

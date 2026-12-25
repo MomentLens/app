@@ -165,7 +165,6 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     references: noReferences,
     presignGet: r2.presignGet,
     presignPut: r2.presignPut,
-    objectExists: () => Promise.resolve(false),
     objectSize: () => Promise.resolve(null),
     deleteObject: () => Promise.reject(new Error('no R2 deletes in this test')),
     ...overrides,
