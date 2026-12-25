@@ -9,6 +9,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
   type QueryCacheNotifyEvent,
 } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
@@ -46,6 +47,30 @@ export function useBlurRegions(eventId: string, mediaId: string) {
     },
     retry: retryUnlessRefused,
   });
+}
+
+// What a 404 on a remove means. The API gives the same answer for a region that is already gone,
+// which a resend after a lost answer gets, and for a photo that is deleted or not published, where
+// the region stays and is still drawn. The photo's own list tells them apart.
+// - done: the region is gone.
+// - failed: the region is still there, or the list could not be read.
+// - gone: the photo itself is not available now.
+export async function removedAfterAll(
+  client: QueryClient,
+  mediaId: string,
+  regionId: string,
+): Promise<'done' | 'failed' | 'gone'> {
+  try {
+    const { regions } = await client.fetchQuery({
+      queryKey: blurRegionsQueryKey(mediaId),
+      queryFn: ({ signal }) => listBlurRegions(mediaId, signal),
+      staleTime: 0,
+      retry: false,
+    });
+    return regions.some((region) => region.id === regionId) ? 'failed' : 'done';
+  } catch (error) {
+    return error instanceof ApiError && error.status === 404 ? 'gone' : 'failed';
+  }
 }
 
 type AlbumData = InfiniteData<ListAlbumResponse> | ListAlbumResponse | undefined;
@@ -184,10 +209,10 @@ export function useBlurEditing(eventId: string, mediaId: string) {
     setPending((current) => current.filter((item) => item.id !== id));
   }, []);
 
-  // Removing hides the region at once and puts it back if the API refuses. A 404 means it is
-  // already gone, which a resend after a lost answer also gets, so it counts as done.
+  // Removing hides the region at once and puts it back if the API refuses. `gone` needs no message
+  // of its own: the list's own 404 makes the screen say the photo is not in the album.
   const remove = useCallback(
-    async (region: BlurRegion): Promise<'done' | 'failed'> => {
+    async (region: BlurRegion): Promise<'done' | 'failed' | 'gone'> => {
       setRemoving((current) => new Set(current).add(region.id));
       try {
         const list = await removeBlurRegion(region.id);
@@ -195,13 +220,7 @@ export function useBlurEditing(eventId: string, mediaId: string) {
         return 'done';
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
-          client.setQueryData<ListBlurRegionsResponse>(key, (current) =>
-            current
-              ? { regions: current.regions.filter((item) => item.id !== region.id) }
-              : current,
-          );
-          void client.invalidateQueries({ queryKey: key, exact: true });
-          return 'done';
+          return await removedAfterAll(client, mediaId, region.id);
         }
         if (error instanceof ApiError && error.status === 403) {
           // not_drawer, not_member or wrong_role: the list on this phone is out of date.
@@ -217,7 +236,7 @@ export function useBlurEditing(eventId: string, mediaId: string) {
         });
       }
     },
-    [client, eventId, key],
+    [client, eventId, key, mediaId],
   );
 
   return useMemo(

@@ -169,7 +169,7 @@ export function ReviewQueueScreen({ eventId }: { eventId: string }) {
               void run(
                 item.region.id,
                 () => removeRegion(eventId, item.region.id, item.media.id),
-                'That photo was deleted.',
+                'That blur is still on the photo. The photo was deleted or is being processed again.',
               ),
           },
         ],

@@ -8,7 +8,7 @@ import { onlineManager, useInfiniteQuery, useQueries, useQuery } from '@tanstack
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { fullImageQuery } from '@/features/album/full-image';
-import { blurRegionsQueryKey } from '@/features/blur-regions/use-blur-regions';
+import { blurRegionsQueryKey, removedAfterAll } from '@/features/blur-regions/use-blur-regions';
 import {
   lostAccess,
   recheckEvent,
@@ -201,7 +201,8 @@ export async function keepRegion(eventId: string, regionId: string): Promise<Rev
 }
 
 // Remove on a blur region: S-19's delete, which enqueues a regeneration without it (D-83). A 404
-// means it is already gone, so it counts as done (shared-types blur-region.ts).
+// can mean the region is already gone, or that its photo is not published now and the region
+// stays, so the photo's own list decides (removedAfterAll).
 export async function removeRegion(
   eventId: string,
   regionId: string,
@@ -214,8 +215,9 @@ export async function removeRegion(
   } catch (error) {
     const outcome = settle(eventId, error);
     if (outcome !== 'gone') return outcome;
-    void queryClient.invalidateQueries({ queryKey: blurRegionsQueryKey(mediaId) });
+    const after = await removedAfterAll(queryClient, mediaId, regionId);
     void queryClient.invalidateQueries({ queryKey: reviewQueueKey(eventId) });
+    if (after !== 'done') return after;
   }
   dropRegion(eventId, regionId);
   return 'done';
