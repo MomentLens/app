@@ -255,5 +255,26 @@ describe('requireAuth', () => {
         await app.close();
       }
     });
+
+    it('and checks the oldest again once the limit has let it go', async () => {
+      // The memory's clock stands still, so it never calls a token expired. Only a second check
+      // of the token itself can.
+      const start = Date.now();
+      const exp = Math.floor(start / 1000) + 3;
+      const app = await startAppAgainst(auth, { now: () => start, max: 2 });
+      try {
+        const bearers = await Promise.all(
+          [1, 2, 3].map(
+            async () => `Bearer ${await signToken(projectKey, userClaims(randomUUID(), { exp }))}`,
+          ),
+        );
+        for (const bearer of bearers) expect((await getMe(app, bearer)).status).toBe(200);
+        await new Promise((done) => setTimeout(done, exp * 1000 - Date.now() + 50));
+        expect((await getMe(app, bearers[2])).status).toBe(200);
+        await expectNoSession(await getMe(app, bearers[0]));
+      } finally {
+        await app.close();
+      }
+    });
   });
 });

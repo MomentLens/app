@@ -1322,6 +1322,15 @@ export const BUGS = [
     if (this.running)`,
     put: `if (this.stopped) return Promise.resolve();
     if (this.running)`,
+    harmless: 'the loop this starts checks suspended again before it reads the queue, and returns',
+  },
+  {
+    id: 'mobile-queue-suspend-only-aborts',
+    surface: 'queue',
+    what: 'A suspended queue starts again on the next wake',
+    file: 'apps/mobile/src/features/upload-queue/runner.ts',
+    find: 'this.suspended = true;',
+    put: '',
   },
   {
     id: 'mobile-queue-network-change',
