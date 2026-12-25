@@ -81,6 +81,19 @@ export function isProtectedLastReference(
   return accepted === 1;
 }
 
+// What the confirm before a delete says. The worker matches a face against every ready reference, so
+// with Do Not Publish on, one fewer can leave a face unmatched and shown (D-178).
+export function deleteMessage(
+  reference: Reference,
+  dnpActive: boolean,
+  eventName: string | undefined,
+): string {
+  if (reference.rejectReason) return REJECT_MESSAGE[reference.rejectReason];
+  const removed = 'This photo is removed from this event for good.';
+  if (!dnpActive) return removed;
+  return `${removed} Do Not Publish is on in ${eventName ?? 'this event'}. With fewer reference photos, your face may stop being blurred in some photos there.`;
+}
+
 // The fields of an ApiError this module reads. Kept structural so the tests need no fetch.
 interface ApiErrorLike {
   status?: number;
