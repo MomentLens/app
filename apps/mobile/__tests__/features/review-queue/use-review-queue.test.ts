@@ -28,6 +28,7 @@ import {
   deleteMedia,
   keepBlurRegion,
   keepPhotoFlags,
+  listBlurRegions,
   listFlaggedPhotos,
   listReviewBlurRegions,
   removeBlurRegion,
@@ -47,6 +48,7 @@ jest.mock('@/lib/api', () => ({
   keepBlurRegion: jest.fn(),
   deleteMedia: jest.fn(),
   removeBlurRegion: jest.fn(),
+  listBlurRegions: jest.fn(),
 }));
 
 const EVENT = '0b6f1c2a-3d4e-4f5a-8b9c-0d1e2f3a4b5c';
@@ -62,6 +64,7 @@ const listRegions = jest.mocked(listReviewBlurRegions);
 const keepFlagsCall = jest.mocked(keepPhotoFlags);
 const keepRegionCall = jest.mocked(keepBlurRegion);
 const deleteCall = jest.mocked(deleteMedia);
+const photoRegions = jest.mocked(listBlurRegions);
 const removeCall = jest.mocked(removeBlurRegion);
 
 function item(id: string) {
@@ -295,12 +298,26 @@ describe('Keep and Remove on a blur region', () => {
     expect(queryClient.getQueryData(blurRegionsQueryKey(A))).toEqual({ regions: [] });
   });
 
-  it('Remove counts a 404 as done', async () => {
+  it('Remove counts a 404 as done once the photo’s own list no longer holds the region', async () => {
     queryClient.setQueryData(blurRegionsQueryKey(A), { regions: [region(R1, A).region] });
     removeCall.mockRejectedValue(new ApiError('gone', 404, 'not_found'));
+    photoRegions.mockResolvedValue({ regions: [] });
     await expect(removeRegion(EVENT, R1, A)).resolves.toBe('done');
     expect(regionIds()).toEqual([R2]);
-    expect(invalidated(blurRegionsQueryKey(A))).toBe(true);
+    expect(queryClient.getQueryData(blurRegionsQueryKey(A))).toEqual({ regions: [] });
+  });
+
+  it.each([
+    ['is still on the photo', { regions: [region(R1, A).region] }, 'failed'],
+    ['has a photo that is not published now', new ApiError('gone', 404, 'not_found'), 'gone'],
+    ['cannot be looked up', new ApiError('no answer', undefined), 'failed'],
+  ] as const)('Remove keeps a region that %s after a 404', async (_case, answer, outcome) => {
+    removeCall.mockRejectedValue(new ApiError('gone', 404, 'not_found'));
+    if (answer instanceof ApiError) photoRegions.mockRejectedValue(answer);
+    else photoRegions.mockResolvedValue({ regions: [...answer.regions] });
+    await expect(removeRegion(EVENT, R1, A)).resolves.toBe(outcome);
+    expect(regionIds()).toEqual([R1, R2]);
+    expect(invalidated(regionsKey)).toBe(true);
   });
 
   it('Remove keeps the region on a 403', async () => {
