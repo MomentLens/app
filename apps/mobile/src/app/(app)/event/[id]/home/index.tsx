@@ -31,6 +31,7 @@ import {
 import { MoreSubEventsSheet } from '@/features/album/more-sub-events-sheet';
 import { isPreEvent as beforeFirstStart, nextCountdownChange } from '@/features/album/pre-event';
 import { PreEventView } from '@/features/album/pre-event-view';
+import { ReconnectingLine } from '@/features/album/reconnecting-line';
 import { buildAlbumListItems } from '@/features/album/sections';
 import { SELECTION_BAR_CLEARANCE, SelectionBar } from '@/features/album/selection-bar';
 import { useSelection } from '@/features/album/selection-store';
@@ -474,6 +475,7 @@ function HomeContent({
                 {/* The album-state or deleted-event banner, under the status (spec §2.5.2, D-161,
                     D-185). A selection keeps it and the line above, unlike design 16, so the grid
                     does not jump. */}
+                <ReconnectingLine eventId={eventId} />
                 {event?.deletedAt ? (
                   <DeletedEventBanner deletedAt={event.deletedAt} />
                 ) : event ? (

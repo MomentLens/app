@@ -1,8 +1,10 @@
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
+import { onlineManager } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import { albumStatusQueryKey } from '@/features/album/use-album-switch';
+import { ConnectionWatch, setReconnecting } from '@/features/event-shell/connection-watch';
 import { recheckEvent } from '@/features/event-shell/use-event';
 import { applyMediaChange, refreshMediaStatus } from '@/features/my-media/status';
 import { reviewQueueKey } from '@/features/review-queue/model';
@@ -41,6 +43,7 @@ let channelCount = 0;
 //   cache itself: only the API's answer releases waiting_album photos (arch §4.3). A soft delete
 //   reaches the phone this way too, and the refetch moves Admin/Guests into the 14-day deleted
 //   state (or Photographers into 404).
+// While the channel is down the album is asked again on a timer (connection-watch.ts).
 // Both refetch on reconnect, and the album's pages on app foreground; the event query refetches on
 // foreground by itself.
 export function useMediaRealtime(eventId: string) {
@@ -147,6 +150,12 @@ export function useMediaRealtime(eventId: string) {
       void queryClient.invalidateQueries({ queryKey: albumStatusQueryKey(eventId), exact: true });
     }
 
+    const watch = new ConnectionWatch({
+      refetch: refetchAlbum,
+      useful: () => AppState.currentState !== 'background' && onlineManager.isOnline(),
+      random: () => Math.random(),
+      onReconnecting: (value) => setReconnecting(eventId, value),
+    });
     let subscribedOnce = false;
     channelCount += 1;
     const channel = supabase
@@ -171,7 +180,11 @@ export function useMediaRealtime(eventId: string) {
         refetchEvent,
       )
       .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
+        if (!active) return;
+        if (status !== 'SUBSCRIBED') {
+          watch.lost();
+        } else {
+          watch.connected();
           // A rejoin after a dropped connection may have missed changes.
           if (subscribedOnce) {
             refetchAlbum();
@@ -189,6 +202,7 @@ export function useMediaRealtime(eventId: string) {
 
     return () => {
       active = false;
+      watch.stop();
       statusFlight?.abort();
       if (refetchTimer !== undefined) clearTimeout(refetchTimer);
       appStateSub.remove();

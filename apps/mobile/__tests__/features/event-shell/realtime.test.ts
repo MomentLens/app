@@ -180,3 +180,19 @@ it('invalidates the prior reconciliation when another rejoin starts', async () =
   expect(previous()).toBe(false);
   expect((mockRefresh.mock.calls[1]![5] as () => boolean)()).toBe(true);
 });
+
+it('asks for the album on a timer while the channel is down, and stops on unmount', async () => {
+  jest.spyOn(Math, 'random').mockReturnValue(0);
+  mockStatus('SUBSCRIBED');
+  mockStatus('CHANNEL_ERROR');
+  await renderer.act(async () => void jest.advanceTimersByTime(12_999));
+  expect(albumRefetches()).toBe(0);
+  await renderer.act(async () => void jest.advanceTimersByTime(1));
+  expect(albumRefetches()).toBe(1);
+  await renderer.act(async () => tree.unmount());
+  // removeChannel reports CLOSED for a channel this screen no longer owns.
+  mockStatus('CLOSED');
+  await renderer.act(async () => void jest.advanceTimersByTime(600_000));
+  expect(albumRefetches()).toBe(1);
+  jest.mocked(Math.random).mockRestore();
+});
