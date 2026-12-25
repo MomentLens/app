@@ -14,7 +14,8 @@ interface AuthScreenProps {
   // The neutral glyph above a status title.
   icon?: IconName;
   onBack?: () => void;
-  // Pinned to the bottom of the screen, in thumb reach, for the screen's actions.
+  // The screen's actions, at the bottom in thumb reach. They scroll with the content when the
+  // keyboard leaves too little room for both.
   footer?: ReactNode;
   children?: ReactNode;
 }
@@ -23,7 +24,8 @@ interface AuthScreenProps {
 // keeps the brand; every other screen gets the platform's back button and a plain title, with no
 // wordmark. Sections inside lay out their own margins; anything else goes in an Inset. The content
 // scrolls clear of the keyboard with padding on both platforms, because the app draws edge to edge
-// and Android no longer shrinks the window for the keyboard.
+// and Android no longer shrinks the window for the keyboard. The footer is part of that content: a
+// pinned one left a tall keyboard about 100dp for the form, and covered the focused field (#300).
 export function AuthScreen({
   title,
   variant = 'titled',
@@ -43,30 +45,33 @@ export function AuthScreen({
               {onBack ? <BackButton testID="auth.back" onPress={onBack} /> : null}
             </View>
           ) : null}
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName={`flex-grow gap-6 pb-6 ${variant === 'status' ? 'justify-center' : ''}`}>
-            {variant === 'brand' ? (
-              <Brand subtitle={subtitle} />
-            ) : variant === 'status' ? (
-              <Status title={title} subtitle={subtitle} icon={icon} />
-            ) : (
-              <Inset>
-                <View className="gap-2 pt-2">
-                  <Text
-                    accessibilityRole="header"
-                    className="font-title text-title text-textPrimary">
-                    {title}
-                  </Text>
-                  {subtitle ? (
-                    <Text className="font-body text-body text-textSecondary">{subtitle}</Text>
-                  ) : null}
-                </View>
-              </Inset>
-            )}
-            {children}
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="flex-grow">
+            <View
+              className={`flex-grow gap-6 pb-6 ${variant === 'status' ? 'justify-center' : ''}`}>
+              {variant === 'brand' ? (
+                <Brand subtitle={subtitle} />
+              ) : variant === 'status' ? (
+                <Status title={title} subtitle={subtitle} icon={icon} />
+              ) : (
+                <Inset>
+                  <View className="gap-2 pt-2">
+                    <Text
+                      accessibilityRole="header"
+                      className="font-title text-title text-textPrimary">
+                      {title}
+                    </Text>
+                    {subtitle ? (
+                      <Text className="font-body text-body text-textSecondary">{subtitle}</Text>
+                    ) : null}
+                  </View>
+                </Inset>
+              )}
+              {children}
+            </View>
+            {footer ? (
+              <View className="gap-3 pb-2 pt-3 ios:px-5 android:px-6">{footer}</View>
+            ) : null}
           </ScrollView>
-          {footer ? <View className="gap-3 pb-2 pt-3 ios:px-5 android:px-6">{footer}</View> : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
