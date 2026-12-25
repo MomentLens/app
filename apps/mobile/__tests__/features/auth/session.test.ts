@@ -59,6 +59,29 @@ const mockImage = {
 };
 jest.mock('expo-image', () => ({ Image: mockImage }));
 
+// The phone's files. A logout may delete from the cache folder only.
+const mockPhone = { cache: [] as string[], documents: [] as string[] };
+jest.mock('expo-file-system', () => {
+  class MockFile {
+    folder: 'cache' | 'documents';
+    name: string;
+    constructor(folder: 'cache' | 'documents', name: string) {
+      this.folder = folder;
+      this.name = name;
+    }
+    delete() {
+      mockPhone[this.folder] = mockPhone[this.folder].filter((name) => name !== this.name);
+    }
+  }
+  const folder = (which: 'cache' | 'documents') => ({
+    list: () => mockPhone[which].map((name) => new MockFile(which, name)),
+    delete: () => {
+      mockPhone[which] = [];
+    },
+  });
+  return { File: MockFile, Paths: { cache: folder('cache'), document: folder('documents') } };
+});
+
 const mockClearPendingInvite = jest.fn();
 jest.mock('@/features/join/pending-invite', () => ({
   clearPendingInvite: mockClearPendingInvite,
@@ -165,6 +188,21 @@ describe('a session that cannot be refreshed', () => {
 
     expect(app.useAuthStore.getState()).toEqual({ status: 'sessionEnded', userId: null });
     expectCachesCleared();
+  });
+
+  it('keeps the photos waiting to upload through a Forced Logout, and clears its cached ones', async () => {
+    mockPhone.cache = ['download-user-a-1.jpg', 'something-else'];
+    mockPhone.documents = ['upload-queue/user-a/photo/source.jpg', 'upload-queue.db'];
+    start({ userIdAtLaunch: 'user-a' });
+    await settle();
+    mockState.storedUserId = null;
+    await emit('SIGNED_OUT', null);
+
+    expect(mockPhone.documents).toEqual([
+      'upload-queue/user-a/photo/source.jpg',
+      'upload-queue.db',
+    ]);
+    expect(mockPhone.cache).toEqual(['something-else']);
   });
 
   it('shows Forced Logout at launch when startup removed the stored session', async () => {
