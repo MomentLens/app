@@ -300,6 +300,18 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 | S-40 | **Privacy and correctness fixes**: every finding that could publish an unblurred face, show a file to the wrong person or lose a photo, each with a negative test that failed before the fix, the crowd-detection miss among them (at 640 the detector found 326 of 474 faces on 17 wedding photos and 0 of 27 in a wide shot, and 640 plus 1600 found 472) | §4.11.4, §4.13, §5.4, §5.5, D-57, D-73 | U | S-38, S-39 |
 | S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate | §5, D-188 | C | S-40 |
 
+**S-40 starts with issues 305, 307, 303 and 304**, in that order, designed on 2026-12-25 and not built. The migrations need a timestamp after `20261224190000`. Together they amend D-69, D-103, D-122, D-178, arch §3 to §5, root invariants 2 and 13, and the worker's `AGENTS.md`.
+
+**S-40, issue 305: a face that matches two Do Not Publish subjects is blurred for both.** The worker marks such a face in a new column, `face.dnp_shared`, set by `face_process`, `blur_region` and `reprocess`. A subject's own file is still written, but a shared face stays blurred in it. `reprocess` rebuilds a photo when the subject or the mark changed. After the deploy, each event with two or more subjects needs one `reprocess` sent by hand. The cost: a person whose face is shared sees their own face blurred. Ukasha still has to rule on what Find My Photos shows for a shared face.
+
+**S-40, issue 307: every key the worker writes also carries a token for the attempt**, `public_v{n}_{attempt}.jpg`, so two workers never write one key. Three checks on `dnp_subject_variant` fix the key's format and change in the same migration. An attempt that loses the version check deletes only the files it wrote, and deletes nothing after a lost connection, because its commit may have succeeded.
+
+**S-40, issue 303: an upload link works once.** The API signs `If-None-Match` on every PUT (photo, thumbnail, cover, avatar and reference), and the phone treats 412 as already stored. The worker compares the file's SHA-256 with `media.content_hash` before detection. Completion must delete an empty object before it answers `upload_missing`, or the phone retries forever. The API and the app ship together, because an installed build without the header cannot upload. The load test and bench tools send the header too. R2 does this, tested on the dev bucket on 2026-12-25: of two uploads sent at the same moment one was stored and the other got 412, and a request without the header got 403.
+
+**S-40, issue 304: the worker makes the thumbnail for every photo**, and the phone's own thumbnail is never published.
+
+**S-41 also takes every item marked S-41 in the backlog** near the end of this file. PRs 334 to 337, merged on 2026-12-25, already took part of issues 308 and 312.
+
 ---
 
 # Phase 10: frontend (mobile track)
@@ -479,7 +491,111 @@ Every numbered section of `docs/Idea.md` is either cited by a slice above, liste
 
 The spec describes these and no slice above owns them. Fold each into a slice or give it its own before its phase starts.
 
-- The retention job that permanently deletes media from R2 and rows from Postgres, and the visibility-window warning that depends on it (§4.21, §4.16). No demo beat uses either (D-44). If it gets built, `pg_cron` enqueues a daily pgmq message and the worker deletes (`docs/ARCHITECTURE.md` §5)
+- The retention job that permanently deletes media from R2 and rows from Postgres, and the visibility-window warning that depends on it (§4.21, §4.16). No demo beat uses either (D-44). If it gets built, `pg_cron` enqueues a daily pgmq message and the worker deletes (`docs/ARCHITECTURE.md` §5). Backlog item 4 below says why to build it, and why a daily `pg_cron` job would not run
+
+---
+
+# Backlog: the audit of 24 and 25 December 2026
+
+Ranked by impact, highest first. Nobody had started any of these on 2026-12-25. Each item ends with the slice that should take it. A second pass that day, after PRs 334 to 337 merged, checked the live server, tested harder and changed some advice. Times come from the M1 Mac unless the item names the server. The scripts are in `.slices/audit-2026-12-24/probe/`, which only Ukasha's clone has.
+
+## Do these first
+
+1. **Do Not Publish and stored photo files.** Issues 305, 307, 303 and 304. The design is under Phase 9. (S-40)
+2. **Answer the 43 open questions** in `audits/2026-12-delta/SYNTHESIS.md` §5. Each has a recommended answer, and they hold up the fixes behind them. Read 7, 8, 16, 19 and 32 before accepting them. (Ukasha)
+3. **Renew the HTTPS certificate before 2 February 2027.** The app stops working for everybody on that day if nothing does. Renewal opens on 3 January. The timer that does it waits up to 12 hours after the server starts, and the server is up for an hour or two, so it has run once in 42 starts. A trial renewal passed on 2026-12-25. Fix: `server.mjs up` runs `certbot renew`. (S-41)
+4. **Delete what the app says it deletes.** Settings says a deleted event's photos "are deleted for good" after 14 days, and nothing deletes them: the photos, faces and embeddings stay. Build the daily job arch §5 describes, or change the two sentences in `apps/mobile/src/features/manage/` today. (new slice)
+   - A job set for a fixed hour will not run, because the server is off for most of the day. Run it when the server starts.
+   - It should also delete files no row names. A worker stopped at the wrong moment leaves some, and a photo's delete that fails three times leaves all of its files.
+   - R2 is free up to 10 GB, about 5,000 photos at the 2 MB our test photos take. One large wedding fills it.
+5. **Back up the database and the signing keys.** Nothing does, and D-201 makes this database the demo's. An encrypted dump to R2 is enough, made by `server.mjs down` and not at night, when the server is off. Azure holds no snapshot of the disk either. Issue 311, question 32. (S-41)
+6. **Limit what one person can ask for.** Count failed code lookups and failed sign-ins for each address, and everything else for each account. A plain limit for each address would lock out a wedding, because all the guests on the venue's Wi-Fi share one. (S-41)
+   - Invite lookup has no limit. At 300 guesses a second, one of 1,000 live codes is found in about 50 minutes.
+   - Sign-up has no limit and confirms every email by itself.
+   - Adding or deleting an accepted reference photo queues a `reprocess` of the whole event on the one shared queue. Rejected ones do not count towards the limit of 5.
+   - One account made 60 events in a row, and one Guest got 60 reference upload links.
+   - Sign-in has no limit either. The live server took 60 wrong passwords in about 2 seconds and refused none for being too many. Auth's own limits stay off until `GOTRUE_RATE_LIMIT_HEADER` is set. Raise its 150 sign-ins in 5 minutes in the same change, for the same shared Wi-Fi.
+   - Auth sends 2 emails an hour for everybody together (`GOTRUE_RATE_LIMIT_EMAIL_SENT`), so the third person who forgets a password in an hour gets no link. Raise it.
+
+## High
+
+7. **Close the path from the API to root.** `server.mjs deploy` runs `/srv/momentlens/scripts/deploy.sh` as root, and the API's own user can edit that file. The API's process also gets the worker's `DATABASE_URL` from the shared `.env`, which undoes its limited login. The worker logs in to Postgres as `postgres`, which can read and change every table. Fix: a deploy script owned by root, one user, one env file and one database login for each service, and systemd limits (`NoNewPrivileges`, `ProtectSystem`, `MemoryMax`). (S-41)
+8. **Stop one image from blocking the queue.** A valid JPEG of 1 MB, built to be slow, took 30 s to open, and the time grows with the file's size. A job has no time limit, and there is one worker. The worker also opens 10 other formats sent as `.jpg`. Fix: accept only JPEG by its first bytes, refuse one with too many scans, and open it in a process with a time limit. (S-41)
+9. **Keep the login out of Android's backup.** The rules exclude the upload queue and the databases but not `files/mmkv/`, which holds the unencrypted session, a pending invite and the saved lists. A backup or a phone transfer would copy them. Read from the config, not tried on a phone. Fix: exclude `mmkv/` in `apps/mobile/plugins/with-media-backup.js`. No new dependency. (S-41)
+10. **Photos that stay "Queued" until the app restarts.** Issue 298. A simulator ran the app's real upload code and reproduced two causes. Neither has been seen on a phone. (S-41)
+    - Preparing a photo has no time limit. One native call that never answers holds that photo and one of the two upload lanes until the app restarts. Two such calls stopped every upload, and neither leaving the app nor losing and regaining signal helped. Issue 298 looks like this one.
+    - After one failed read of the queue's database, nothing tries again while the app stays open. The photos wait until the person leaves and comes back, or adds another. Fix: the 15-second recheck a closed network already gets.
+11. **Use a stronger blur.** Change D-171's 8 cells to 4, and rebuild the photos already blurred. The numbers and the reason are in `.slices/audit-2026-12-24/report-2.md` and stay out of this file until the fix has merged. (S-40)
+12. **Build S-86 before S-26, then S-60's part 2.** The largest speed gains measured: eight crowd photos went from 23.2 s to 9.8 s, faces found on 17 wedding photos from 65.3% to 84.4%, and one photo from shutter to album from 7.3 s to 3.2 s. S-86 also closes issue 306. After S-26, the thresholds would be calibrated twice. (S-86, S-60)
+13. **Decide whether to keep the API rewrite.** Recommended: drop S-62, S-65 and S-67, and keep S-61 and S-66. D-192 reopens the choice under a 20% gain, and Bun measured 17%. 45 slices are open, with about 14 usable weeks before the freeze on 16 May. S-67 also holds the cutover S-66 needs, so S-66 would need its own. (Ukasha)
+14. **Start the lists nobody has started**: issues 309 (database), 310 (docs), 311 (server), 313 (tooling) and 314 (worker), highest severity first. PRs 334 to 336 also leave these, each with its reason in the PR: (S-41)
+    - Issues 300 and 301 are fixed and still open on GitHub. Close each after its phone check.
+    - The slow shutter. Android still encodes each shot twice until `skipProcessing` is checked on both phones.
+    - Three npm packages with no import, and Android's GIF and WebP decoders, for the next native build.
+    - A navigation error after a font size change, which needs a release build to reproduce.
+    - 30 s waits for join requests and the repeated access checks go to S-53, Schedule rows VoiceOver cannot reach to S-51, venue search to S-54, and private NativeWind imports to S-43.
+    - From issue 308: lists that do not page, and joining, which costs the app a fourth call.
+15. **Make bug planting a gate.** 82 bugs planted by hand found 11 the tests missed, 6 of them serious. `scripts/mutate.mjs` now plants them, and those 6 have tests. What is left: run it on the lines a PR changes, and hold the PR until the tests catch them. (S-41)
+
+## Medium
+
+16. **Recognise faces 16 at a time.** The worker sends every face in a photo as one batch. A photo with 225 faces took 24.6 s, and memory went from 870 MB to 1,490 MB. In batches of 16, 96 faces took 8.4 s and 731 MB, against 9.1 s and 1,242 MB. (S-86)
+17. **Keep the event's Unknown faces in memory between photos.** `face_process` reads all of them again for each photo: 125 ms at 4,528 faces, and it grows with the event. Comparing them takes 5 ms. (S-60)
+18. **Refuse a blur region too small to hide anything.** The API accepts a width of 0.000000001. It is stored as a real region and covers nothing. Fix: a smallest size in `AddBlurRegionRequest`. (S-41)
+19. **Make a deploy check itself.** (S-41)
+    - It should refuse, or at least say so, when the branch holds a migration the database lacks. `server.mjs` compares the two only in `migrate`, so the blur-job migration was forgotten after PR 334 merged. On 29 November, the day of the avatar migration, 52 profile requests failed with a database column error.
+    - When `/health` does not answer, `deploy.sh` stops and leaves the broken version running. It should go back to the previous commit and restart.
+20. **Compress the API's answers.** nginx compresses HTML only. With JSON added, an album page goes from 15.2 to 2.6 KB and 50 image links from 30.8 to 4.0 KB, for under 0.1 ms, measured on 2026-12-23. HTTP/2 is off too, and nobody has measured what it would save. `provision.sh` never changes an nginx file that exists, so the live one needs the same edit by hand. (S-41)
+21. **Close Realtime to people who are not signed in.** The app's public key is enough to open a channel, send messages on it and take connections, and the server allows 200 in all. One laptop could stop every phone's live updates. It cannot read a photo or an event. Members' phones also receive `content_hash`, `upload_key` and `public_key` with each `media` change. S-66 removes both. (S-66)
+22. **Turn on GitHub's free protections**: secret scanning, push protection and Dependabot, all off on a public repo. Pin actions by commit, as `setup-uv` is. (S-41)
+23. **Keep unfixed security holes out of public files.** Issues 303 to 307 and `audits/2026-12-delta/` describe some. Use GitHub's private advisories for new ones. (Ukasha)
+
+## How we work
+
+24. **Approve tests, not diffs. Try it on one slice.** Ukasha approves one page: the behaviour, the rulings and the tests that must fail first. One agent writes the tests, and a second writes the code and may not edit them. Item 15's gate runs next, then a reviewer on another model that reports only what a failing test shows. A person reads code only on the four human-read surfaces. Questions collect in one file, answered twice a week. The cost is about one slower slice while the steps settle.
+25. **Copy what exists only on Ukasha's Mac.** `.slices/` holds 118 findings that no issue names, S-60's plan, S-86's model file, whose source nobody recorded, and the raw benchmarks. Time Machine has no destination. Post each finding on its slice's issue, except those that describe an open hole, and copy the rest to a drive.
+26. **Make agent sessions cheaper.**
+    - Hand off at 200,000 tokens, not 300,000. 63% of rereading happened above 200,000.
+    - Run stages that need no phone or browser in a terminal: 37,800 tokens before the first reply, against 77,600 in the desktop app.
+    - Tell agents in `AGENTS.md` to send independent calls together. 78% of 9,997 steps made one call.
+    - Split `rls.test.ts`, 9,548 lines, by table (issue 313).
+27. **Start no new audit while the last one has open findings in its top severity.** This was the sixth since November.
+28. **Correct the handoff template below.** It tells agents to use Expo SDK 57 and RN 0.86. The app runs 58 and 0.88. (S-41)
+
+## Low
+
+29. **Answer 400, not 500, to bad text.** A NUL character in an event, venue or sub-event name, a description or the Attendees search gives a 500, as do half an emoji in a new event, `%ff` in a path and a capture time in year 0. Each one is also reported to Sentry. Fix: one shared text rule in `packages/shared-types`, and a 400 for a path that does not decode. (S-41)
+30. **Refuse names nobody can read, and impossible capture times.** An event name of one invisible character is accepted, and so is a photo taken in the year 9999. (S-41)
+31. **Take write rights from phones on two tables.** `manual_blur_region` and `health_check` still allow insert, update, delete and truncate to `anon` and `authenticated`, on the live server too. No route reaches them today. The cause is a database default that gives those two roles every right on each new table. Change the default, so a forgotten `revoke` stays harmless. The API's login can also send web requests from inside Postgres (`net.http_post`) and never needs to. (S-41)
+32. **Index three foreign keys**: `media.uploader_user_id`, `manual_blur_region.drawn_by_user_id` and `photo_flag.flagged_by_user_id`. (S-41, issue 309)
+33. **Listen on loopback only.** The API accepts connections on every address, and only the firewall keeps port 3000 private. (S-41)
+34. **Limit the server's logs.** Auth's container log has no size limit, stands at 112 MB and holds email addresses. Auth's own history table has 71,725 rows since 4 November and nothing trims it. No session ever ends by itself: 739 are open. (S-41)
+35. **Drop two Android permissions.** The manifest asks to draw over other apps (`SYSTEM_ALERT_WINDOW`) and to read all photos (`READ_MEDIA_IMAGES`). The picker and saving to the gallery should need neither. Check on a phone, with the next native build. (S-41)
+36. **Take the 59 npm advisories with the next upgrade slice.** They are traced now. Two packages reach the server, `body-parser` and `qs`. PR 334 closed the first, and the API never calls the function at fault in the second. The rest, both critical ones included, come in with the app's packages, nearly all as build tools. The worker's one advisory, in Pillow, is in a function it never calls. (an upgrade slice, D-188)
+37. **Use fake timers in two test files.** `use-attendees.test.ts` and `use-join-requests.test.ts` wait 19 s of real time between them. (S-41)
+38. **Share one photo viewer.** `photo-viewer-screen.tsx` and `flagged-photo-viewer.tsx` hold one large copied block. (S-50)
+
+## Checked and sound
+
+- **The server's setup.** Today's 2 face-model threads were the fastest of six layouts, tried on the server. Pinning them to CPUs gained nothing, and 4 threads were 12% slower and made the API's median answer 3.5 times slower. An idle server uses under 2% of its CPU and 1.5 of its 7.9 GB, and no process is worth removing. Postgres finds 99.98% of what it reads in memory.
+- **The server from outside.** Only ports 22, 80 and 443 answer. Old TLS versions are refused, SSH takes keys only, and Auth's and Realtime's admin pages are closed. Its logs hold no password or session token.
+- **The upload queue.** 11,715 random runs of lost signal, app switches, kills, closed albums and server errors, with 102,739 photos. In the half with no database error, no photo was stuck, lost or sent twice.
+- **A worker stopped at any step.** 942 stops and failures, at every outside call of five kinds of job. No hidden face or drawn area showed at the end, and no row pointed at a missing file.
+- **The blur-job migration.** 41,185 changes against a racing worker, and no drawn area was missed. One job now covers about 8 changes.
+- **Access.** 50 API calls, each made with no session and as six kinds of user, then again by another event's Admin where the call takes an id. No call answered someone it should have refused.
+- **Do Not Publish, by reading.** 13 answers read as another Guest and as the Admin. None named the subject as being in the photo.
+- **Two actions at once.** 15 kinds of collision, in both orders, 30 rounds each, all correct. With two locks removed, 4 kinds broke, so the test does notice. `pairs.py` can become the test issue 309 asks for. 16 people acting at random on one event, 12,981 calls, broke no rule either.
+- **Wrong matches.** At today's 0.35, 6 of 182 faces in the wedding photos matched another person in the same photo. That blurs somebody who did not ask, the safe direction.
+- **Album speed.** With 300 members, 2,000 photos and 12,000 faces, the slowest query took 11.9 ms.
+- **The documented schema.** `docs/ARCHITECTURE.md` names every table and function the migrations build, and every column but ids and creation times.
+- **Secrets.** Git history holds none.
+- **Test speed.** The API's 1,598 tests take 5 s and CI's median is 99 s. Leave them.
+- **An upload link that works once.** R2 kept the first file and refused every later upload through the same link. Issue 303's design can go ahead.
+
+## Not checked
+
+- Any phone or simulator.
+- Do Not Publish with two real photos of the same person. S-26's photos can show both how often a match is missed and how well item 11 works.
 
 ---
 
