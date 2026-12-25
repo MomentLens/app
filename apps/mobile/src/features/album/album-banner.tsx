@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Toggle } from '@/components/ui/toggle';
-import { deletedWindowEnd, formatShortDate } from '@/features/events/format';
+import { formatShortDate, lastSaveDay } from '@/features/events/format';
 import { byPlatform } from '@/lib/copy';
 
 import { useAlbumSwitch } from './use-album-switch';
@@ -65,7 +65,7 @@ export function AlbumBanner({ eventId, role }: { eventId: string; role: Membersh
 // The deleted-event banner under Home's header during the 14-day read-only window (spec §4.21,
 // D-185). Shown to Guests and the Admin alike in place of the album-state banner.
 export function DeletedEventBanner({ deletedAt }: { deletedAt: string }) {
-  const end = formatShortDate(deletedWindowEnd(deletedAt));
+  const end = formatShortDate(lastSaveDay(deletedAt));
   return (
     <View
       accessibilityLiveRegion="polite"

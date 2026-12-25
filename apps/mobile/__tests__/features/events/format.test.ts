@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   deletedWindowEnd,
+  lastSaveDay,
   formatRadius,
   formatShortDate,
   formatStartsIn,
@@ -45,6 +46,21 @@ describe('deletedWindowEnd and formatShortDate', () => {
     const end = deletedWindowEnd('2026-10-03T12:00:00.000Z');
     expect(end.toISOString()).toBe('2026-10-17T12:00:00.000Z');
     expect(formatShortDate(end)).toMatch(/Oct 17, 2026|17 Oct 2026/);
+  });
+});
+
+describe('lastSaveDay', () => {
+  // Local times, so this holds in any zone the tests run in.
+  const lastDay = (deleted: Date) => lastSaveDay(deleted.toISOString()).toDateString();
+  it('is the last whole day of the window, whatever the hour of the deletion', () => {
+    const expected = new Date(2026, 9, 16).toDateString();
+    expect(lastDay(new Date(2026, 9, 3, 0, 0))).toBe(expected);
+    expect(lastDay(new Date(2026, 9, 3, 1, 0))).toBe(expected);
+    expect(lastDay(new Date(2026, 9, 3, 23, 59))).toBe(expected);
+  });
+
+  it('crosses a month and a year', () => {
+    expect(lastDay(new Date(2026, 11, 18, 12))).toBe(new Date(2026, 11, 31).toDateString());
   });
 });
 

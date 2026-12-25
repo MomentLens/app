@@ -6,9 +6,9 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Row } from '@/components/ui/grouped';
 import { Icon } from '@/components/ui/icon';
 import {
-  deletedWindowEnd,
   formatEventDates,
   formatShortDate,
+  lastSaveDay,
   formatStartsIn,
 } from '@/features/events/format';
 import { hasNewActivity } from '@/features/events/new-activity';
@@ -165,7 +165,7 @@ export function PastEventRow({ event, onPress }: { event: EventListItem; onPress
   let subtitle = dates;
   let status = '';
   if (event.deletedAt !== null) {
-    const end = formatShortDate(deletedWindowEnd(event.deletedAt));
+    const end = formatShortDate(lastSaveDay(event.deletedAt));
     subtitle = `Deleted · Save photos by ${end}`;
     status = `deleted, save photos by ${end}, `;
   } else if (event.archivedAt !== null) {
