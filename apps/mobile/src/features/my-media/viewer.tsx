@@ -42,6 +42,7 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
     queue.items.find((row) => row.id === itemId) ??
     captures.drafts.find((draft) => draft.id === itemId);
   const loaded = !queue.loading && captures.loaded;
+  const unreadable = item === undefined && (queue.error || captures.error);
   const accountChanged = userId !== owner;
   // Deleted, or gone after a status read, while the viewer was open.
   const missing = loaded && !queue.error && !captures.error && item === undefined;
@@ -102,11 +103,23 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
   const subEvent = item
     ? schedule.data?.subEvents.find((sub) => sub.id === item.subEventId)
     : undefined;
-  const title = subEvent?.name ?? (schedule.data ? 'Removed sub-event' : '');
+  // Until the photo is read nobody knows which sub-event it belongs to.
+  const title = subEvent?.name ?? (item && schedule.data ? 'Removed sub-event' : '');
   const status = item ? tileStatus(item).label : '';
 
   let body: React.ReactNode;
-  if (!source) {
+  if (unreadable) {
+    body = (
+      <LoadFailed
+        title="The photos on this phone could not be read"
+        detail="They are still here. Try again, or restart the app."
+        onRetry={() => {
+          queue.reload();
+          captures.reload();
+        }}
+      />
+    );
+  } else if (!source) {
     body = <ActivityIndicator className="text-onPhoto" />;
   } else if (source.kind !== 'remote') {
     body = (
@@ -142,28 +155,17 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
     );
   } else {
     body = (
-      <View className="gap-4 px-8">
-        <Text className="font-h2 text-h2 text-onPhoto">
-          {served.data === null
-            ? 'This photo is no longer in the album'
-            : 'Could not load the photo'}
-        </Text>
-        <Text className="font-body text-body text-onPhoto/80">
-          {served.data === null
+      <LoadFailed
+        title={
+          served.data === null ? 'This photo is no longer in the album' : 'Could not load the photo'
+        }
+        detail={
+          served.data === null
             ? 'It may have been deleted.'
-            : 'Check your connection and try again.'}
-        </Text>
-        {served.data === null ? null : (
-          <Pressable
-            testID="my-media-viewer.try-again"
-            accessibilityRole="button"
-            accessibilityLabel="Try Again"
-            onPress={() => void served.refetch()}
-            className="ios:min-h-[50px] android:min-h-14 items-center justify-center self-start rounded-full bg-accent px-6 active:opacity-70">
-            <Text className="font-buttonLabel text-buttonLabel text-scrim">Try Again</Text>
-          </Pressable>
-        )}
-      </View>
+            : 'Check your connection and try again.'
+        }
+        onRetry={served.data === null ? undefined : () => void served.refetch()}
+      />
     );
   }
 
@@ -204,6 +206,33 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
           <View className="h-11 w-11" />
         </View>
       </View>
+    </View>
+  );
+}
+
+function LoadFailed({
+  title,
+  detail,
+  onRetry,
+}: {
+  title: string;
+  detail: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <View className="gap-4 px-8">
+      <Text className="font-h2 text-h2 text-onPhoto">{title}</Text>
+      <Text className="font-body text-body text-onPhoto/80">{detail}</Text>
+      {onRetry ? (
+        <Pressable
+          testID="my-media-viewer.try-again"
+          accessibilityRole="button"
+          accessibilityLabel="Try Again"
+          onPress={onRetry}
+          className="ios:min-h-[50px] android:min-h-14 items-center justify-center self-start rounded-full bg-accent px-6 active:opacity-70">
+          <Text className="font-buttonLabel text-buttonLabel text-scrim">Try Again</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

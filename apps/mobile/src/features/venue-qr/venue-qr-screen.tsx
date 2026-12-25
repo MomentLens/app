@@ -18,6 +18,7 @@ import { BarIconButton } from '@/components/ui/bar-icon-button';
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/form-message';
 import { GLYPH } from '@/components/ui/glyph';
+import { couldNotLoad } from '@/features/event-shell/could-not-load';
 import { lostAccess, useEvent } from '@/features/event-shell/use-event';
 import { useTokenColor } from '@/hooks/use-token-color';
 import { ApiError } from '@/lib/api';
@@ -199,6 +200,7 @@ function QrContent({
       finish(venueQrProblem(error instanceof ApiError ? error : {}, 'read'));
     }
   }
+  const eventMissing = couldNotLoad(event);
   const disabled = busy || query.isFetching || query.isError || !qr;
   return (
     <View className="flex-1 bg-background">
@@ -234,10 +236,21 @@ function QrContent({
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="items-stretch gap-5 px-5 pb-10 pt-6">
-        {!admin && !event.isPending ? (
+        {eventMissing ? (
+          <>
+            <FormMessage message="The event could not be loaded. Check the connection and try again." />
+            <Button
+              testID="venue-qr.try-again"
+              label="Try again"
+              variant="secondary"
+              busy={event.fetchStatus === 'fetching'}
+              onPress={() => void event.refetch()}
+            />
+          </>
+        ) : !admin && !event.isPending ? (
           <FormMessage message="Only this event's Admin can manage venue codes." />
         ) : null}
-        {event.isPending || (admin && query.isPending && !query.isError) ? (
+        {(event.isPending && !eventMissing) || (admin && query.isPending && !query.isError) ? (
           <ActivityIndicator
             className="text-textSecondary"
             accessibilityLabel="Loading venue code"
