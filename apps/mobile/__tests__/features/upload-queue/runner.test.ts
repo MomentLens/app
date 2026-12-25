@@ -552,6 +552,16 @@ describe('every arch §4 answer moves the photo to its state', () => {
     expect(server.count('preflight')).toBe(1);
   });
 
+  it('clears the retry count once a completion that failed answers', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    server.completeScript.push(() => Promise.reject(new AnswerError(503)));
+    const runner = createRunner();
+    await runner.run();
+    expect(await only()).toMatchObject({ state: 'uploading', retryCount: 1 });
+    await fireNextTimer(runner);
+    expect(await only()).toMatchObject({ state: 'uploaded', retryCount: 0, nextRetryAt: null });
+  });
+
   it('completion 409 duplicate leaves the queue with its files and no prompt', async () => {
     await store.enqueue('A', EVENT, SUB, photo);
     server.completeScript.push(() => Promise.reject(new AnswerError(409, 'duplicate')));
@@ -1918,7 +1928,17 @@ describe('two photos at a time', () => {
         return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
       },
     });
-    const runner = createRunner({ put: wire.put, store: async () => flaky }, 2);
+    const warnings: unknown[] = [];
+    const runner = createRunner(
+      {
+        put: wire.put,
+        store: async () => flaky,
+        warn: (_message, error) => {
+          warnings.push(error);
+        },
+      },
+      2,
+    );
     await store.enqueue('A', EVENT, SUB, photo);
     let ended = false;
     const done = runner.run().then(() => (ended = true));
@@ -1929,5 +1949,7 @@ describe('two photos at a time', () => {
     wire.held.get('item-1')!.resolve('ok');
     await done;
     expect(await states()).toEqual([['item-1', 'uploaded']]);
+    // The lane that failed says so, or a queue database that cannot be read leaves no trace.
+    expect(warnings).toEqual([new Error('disk full')]);
   });
 });

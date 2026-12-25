@@ -897,16 +897,16 @@ export const BUGS = [
     inv: [5],
     what: 'Express reads a body of any type, an image included',
     file: 'apps/api/src/middleware/body.ts',
-    find: 'const parseJson = express.json();',
-    put: 'const parseJson = express.json({ type: () => true });',
+    find: 'const parseJson = express.json(',
+    put: 'const parseJson = ((options) => express.json({ ...options, type: () => true }))(',
   },
   {
     id: 'api-body-50mb',
     inv: [5],
     what: 'Express takes a 50 MB body',
     file: 'apps/api/src/middleware/body.ts',
-    find: 'const parseJson = express.json();',
-    put: "const parseJson = express.json({ limit: '50mb' });",
+    find: 'const parseJson = express.json(',
+    put: "const parseJson = ((options) => express.json({ ...options, limit: '50mb' }))(",
   },
   {
     id: 'api-complete-reads-body',
@@ -1615,6 +1615,9 @@ export const BUGS = [
     find: 'on v.id = scan.venue_id and v.event_id = p_event_id',
     put: 'on v.id = scan.venue_id',
     tests: 'S-16|S-15',
+    harmless:
+      'the next join keeps only sub-events of this event at that venue, and the foreign key on ' +
+      'sub_event (venue_id, event_id) keeps a venue inside its own event, so no row is left',
   },
   {
     id: 'sql-blocked-rejoins',
