@@ -467,6 +467,7 @@ Four gaps found by reading the spec, handbook and this log against each other be
 **What keeps it safe.** A replacement thumbnail always gets a new versioned key; nothing is overwritten in place (D-60). The row stays invisible until `processed_at`, so before the worker decides, the unblurred thumbnail reaches only its uploader (D-55).
 **Cost.** ⚠ Two writers for one kind of file. The likely failure is `reprocess` regenerating the full files and forgetting the thumbnails, which throws nothing and exposes the face in the grid only. The S-25 negative test asserts on both.
 **Amended (see D-83).** The client thumbnail is served only for a photo with no Do Not Publish face and no blur region (root invariant 13).
+**Amended (see D-212).** The worker writes a versioned thumbnail from the verified photo for every photo, and the client's `upload_thumb_key` is never published (root invariant 13).
 
 ### D-70: R2 keys have one builder per key family
 **Decision.** Replaces the "one place" rule in Handbook §3 and root invariant 12. The API builds upload keys, the original photo and the client thumbnail, in one function, and writes them onto the media row at pre-flight before presigning the PUT URLs. The worker builds every derived key, blurred files and blurred thumbnails, and writes those onto the rows. Neither side builds the other's keys. Whatever serves a file reads the column.
@@ -750,6 +751,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Amended (see D-123).** A try is a read, counted by pgmq's `read_ct`, and a failed message is read again before any newer one. One worker reads `jobs` at a time, through a Postgres advisory lock. A job's writes commit with its message's delete.
 **Amended (see D-194).** From S-77 workers run in parallel on the server. Jobs on one photo still run in the order they were queued, through that photo's lock.
 **Amended (see D-209).** From S-60 a replaced or deleted file goes from the server's disk as well as from R2.
+**Amended (see D-212).** Every key the worker writes carries a 12-hex attempt token (`_v{n}_{attempt}`), so retries never reuse a key; a lost version check deletes only that attempt's files, and a lost database connection deletes nothing.
 
 ### D-104: Until S-26 measures, matching fails closed
 **Decision.** The worker reads its thresholds from configuration that mirrors `docs/ARCHITECTURE.md` §6. While §6 says "not measured", it blurs every detected face in every file it writes, subjects' own files included, and records no match on `face` rows. Tests set a threshold in their own fixtures, never in configuration.
@@ -1081,6 +1083,7 @@ Changed since. These lines override the entry below:
 - No size limit applies to an upload. The presigned PUT binds the content type and not the length.
 - A resume that loses to another user's finished copy spends one upload for nothing.
 - An account with photos cannot be deleted until support removes its photos by hand.
+**Amended (see D-212).** Every presigned PUT signs `If-None-Match: *`, clients treat 412 as already stored, completion deletes 0-byte objects before answering `upload_missing` (500 if that delete fails), and every photo job verifies SHA-256 against `media.content_hash`.
 **Reopen if.** A tester's event fills with unfinished rows, or the build moves to a public deployment, where the PUT window and the missing size limit stop being acceptable.
 **Amended (see D-155).** When a pre-flight carries verification records, the API reads the event's schedule once to judge them and passes the sub-events they check in to `start_upload`. `start_upload` writes those rows right after it takes the event lock, before its checks. S-15's check passes for a row, for `admin_verified_at`, or for `role IN ('admin', 'photographer')`.
 
@@ -1843,6 +1846,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** D-65 named the method and no number, so two developers would write two strengths and a viva question would have no answer. A `blur_region` that fails three times clears `processed_at` (D-108), and `add_blur_region` and `remove_blur_region` then refuse the photo as unprocessed, so re-sending the archived message is the only way back. Without this rule the re-sent job would rebuild the files and leave the photo out of the album.
 **Rejected.** A fixed downsample factor for the whole image, which blurs a small face less than a large one. Republishing through `thumbnail_dims`, which acts only at version 0 and ignores regions.
 **Cost.** A large region turns into 8 soft cells across its shorter side, so the area becomes a smear rather than recognisable shapes. A re-sent message republishes a photo whose earlier failure nobody investigated; the archive and Sentry still record it.
+**Amended (see D-212).** Blur shrinks the shorter side of every face box or blur region to 4 pixels instead of 8, with a box blur one cell wide (shorter side divided by 4).
 
 ### D-172: S-20 ships references and face detection without the jobs that come after it
 **Decision.** Amends D-91 and D-104. Ukasha ruled on these on 2026-11-20, at S-20's read-back.
@@ -1900,6 +1904,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** The read-back found S-23 reading three things no slice it depended on built: `face` rows for album photos, the event's Do Not Publish flag, and the screen the strip sits on. One predicate keeps the three reads from disagreeing about who is hidden.
 **Rejected.** Hiding every matched face from everyone but its subject until S-29, which S-21's column makes unnecessary. Treating nobody as a Do Not Publish subject until S-29, which shows a subject's name to every viewer if the upgrade is forgotten. Seeding fake `face` rows into the shared dev project for the device check. Making S-23 wait for S-22.
 **Cost.** S-23's stack cannot merge before S-21's, and its device check waits for S-26 as well. A match that changes without a `variant_version` bump reaches the app only when the sheet or the photo is opened again. S-23 edits S-22's photo viewer to mount the strip, so S-23 depends on S-22.
+**Amended (see D-212).** `list_album` (person filter), `list_people` and `list_photo_faces` leave out faces with `dnp_shared` true while keeping `matched_subject_id` set so they never enter Unknown clusters.
 
 ### D-177: `media_delete` on a gone row, a live row, a late upload and flags
 **Decision.** Amends D-123 and D-130. Ukasha ruled on each of these on 2026-11-26, at S-22a's read-back.
@@ -1925,6 +1930,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Rebuilding every photo with a face of the subject on each run, which needs no column. One transaction for the whole event. Archiving the message when one upload object is missing. Keeping a face blurred after the reference that matched it is gone.
 **Cost.** One nullable column on `face` and a write of it in `face_process` and `blur_region`. A failed `reprocess` takes some of the subject's photos out of the album until it runs again. A wrong match that only a deleted reference caused goes away with that reference.
 **Amended (see D-180).** Photos written before arch §6 has a match threshold are not rebuilt; the dev project's photos are wiped when S-26 records it.
+**Amended (see D-212).** `face.dnp_shared` is stored and compared beside `face.dnp_subject_id`; `dnp_subject` is written only when a subject has at least one unshared face; `reprocess` unpublishes a single photo on `hash_mismatch`, reports to Sentry and carries on.
 
 ### D-179: Single photo view metadata, blur info, flagging and delete rulings from S-22's read-back
 **Decision.** Amends D-130, D-148 and D-160, spec §2.5.6, and arch §1, arch:media and arch:photo_flag. Ukasha approved these recommendations and routine calls on 2026-11-27, at S-22's read-back.
@@ -1937,6 +1943,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** S-22's read-back found `AlbumMediaItem` missing uploader identity, positioned `ⓘ` icons conflicting with D-170 and zoom stability, `photo_flag` lacking an access rule, endpoint, uniqueness constraint and updated `state` values after D-130 removed Restore, and `delete_media` unspecified for concurrent authorized deleters and unfinished rows.
 **Rejected.** Positioning `ⓘ` over face and region coordinates, which exposes boxes and drifts under zoom. Adding blur-info booleans to `POST /events/{eventId}/media/images`, which touches a human-read surface unnecessarily. Adding a `deleted_by_user_id` column to distinguish uploader vs Admin on a concurrent delete, which turns a concurrent delete into a 404 for the second authorized caller. Allowing Guests to re-flag a `kept` photo or enter free-text flag reasons.
 **Cost.** One `profile` join in `list_album` and one lightweight `GET /media/{mediaId}` per viewed photo. Blur info explains why parts of a photo are blurred without pointing to specific boxes. Guests cannot unflag or give a reason, and Admin cannot flag a photo. Concurrent delete by the other authorized deleter returns 200 rather than telling the caller who deleted it first.
+**Amended (see D-212).** `GET /media/{mediaId}` sets `hasPrivacyBlur` true when another subject has a `dnp_subject` row or when any face in the photo has `dnp_shared` true.
 **Reopen if.** Testers ask to point to which blurred area is a privacy request vs a manual region, or Admins ask for flag reasons in the Review Queue.
 
 ### D-180: The dev project's photos are wiped when S-26 records the match threshold
@@ -2353,6 +2360,14 @@ Changed since. These lines override the entry below:
 **Cost.** Back can take up to 3 seconds right after the shutter. The upload notification stays up to 90 seconds longer on a phone with no signal.
 **Reopen if.** Testers find Back slow on the Redmi, or photos still wait after a longer loss of signal at a rehearsal.
 
+### D-212: S-40 privacy and storage integrity rulings
+**Decision.** Amends D-69, D-103, D-122, D-171, D-176, D-178 and D-179. Ukasha approved S-40's privacy and storage rulings on 2026-12-26: a face matching two Do Not Publish subjects blurs in every file, hides from Find My Photos, People and Recognized Faces, and writes no subject variant without an unshared face; worker keys carry a 12-hex attempt token; every presigned PUT signs `If-None-Match: *` and the worker checks SHA-256 against `content_hash`; the worker writes every photo thumbnail; blur shrinks to 4 cells.
+**Why.** The December 2026 audit found five privacy holes (#303, #304, #305, #307 and 8-cell blur re-identification): a spoofed or lookalike reference could unblur or locate a Do Not Publish subject, a stale worker could overwrite a live versioned file, a 15-minute PUT URL could swap bytes after publishing, an unchecked client thumbnail was published for face-free photos, and 8-cell blur kept identifying detail.
+**Rejected.** Writing a subject variant for a shared-only face (shows a false self-visible badge and wastes two R2 writes), clearing `matched_subject_id` on shared faces (pushes them into Unknown clusters), removing `thumbnailUploadUrl` in a schema stage now (wider cross-package churn for S-40), and keeping #306 in S-40 instead of S-86 (1,242 ms vs 131 ms per photo, D-210).
+**Rule.** spec §4.11.4.1, spec §4.11.4.2, spec §4.11.4.5, spec §4.13, arch §3, arch §4.1, arch §4.3, arch §5, arch:media, arch:face and arch:dnp_subject.
+**Cost.** A person whose face matches two Do Not Publish subjects sees it blurred and cannot find that photo in Find My Photos. Pre-S-40 app builds cannot upload after the API deploys because R2 refuses PUTs without `If-None-Match: *`. One unused 8 KB client thumbnail upload stays per photo until a later cleanup. Existing blurred dev photos keep 8 cells until S-26's wipe (D-180) or manual rebuild.
+**Reopen if.** Honest sibling collisions make shared-face hiding disruptive in testing, or removing the unused client thumbnail upload becomes worthwhile alongside S-60 part 2.
+
 ## Open items that are not decisions yet
 
 These are not settled and should not be treated as though they are.
@@ -2363,6 +2378,5 @@ These are not settled and should not be treated as though they are.
 - **The judge-device plan in D-61.** Written down as a decision, not yet rehearsed. It is not real until the build is installed on the actual devices and someone has joined an event on them.
 - **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 15 rehearsal, which has to move it too.
 - **Realtime's 100 messages a second.** One photo published to a full event is 150 messages (D-163). Measure what Realtime does then before changing the limit.
-- **Why D-69 kept the client thumbnail.** The alternative, the worker writing every thumbnail, lost without a recorded reason. Write the reason into D-69 while someone still remembers it.
 - **Which cloud GPU runs video.** D-194 picks Modal or Colab from S-68's timings, and Colab needs its CLI login to hold on a headless server.
 - **How long the CPU takes to encode HEVC.** D-193's estimate of 1 to 2 minutes per 1080p version is unmeasured. S-68 measures it.
