@@ -168,11 +168,14 @@ def face(i, subject_id=None, similarity=None, cluster_id=None):
     )
 
 
-def subject_row(media_id, subject_id, version):
+ATTEMPT = "a1b2c3d4e5f6"
+
+
+def subject_row(media_id, subject_id, version, attempt=ATTEMPT):
     return DnpSubject(
         subject_id,
-        f"{media_id}/{subject_id}_v{version}.jpg",
-        f"{media_id}/{subject_id}_thumb_v{version}.webp",
+        f"{media_id}/{subject_id}_v{version}_{attempt}.jpg",
+        f"{media_id}/{subject_id}_thumb_v{version}_{attempt}.webp",
     )
 
 
@@ -196,8 +199,8 @@ def test_finish_face_process_publishes_with_its_faces_and_subjects(conn, store, 
             media_id,
             4032,
             3024,
-            f"{media_id}/public_v1.jpg",
-            f"{media_id}/public_thumb_v1.webp",
+            f"{media_id}/public_v1_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
             [face(0, subject_id, 0.93), face(1, cluster_id=cluster)],
             subjects,
         )
@@ -205,8 +208,8 @@ def test_finish_face_process_publishes_with_its_faces_and_subjects(conn, store, 
     width, height, public, public_thumb, version, published, _, _ = media_row(conn, media_id)
     assert (width, height, version, published) == (4032, 3024, 1, True)
     assert (public, public_thumb) == (
-        f"{media_id}/public_v1.jpg",
-        f"{media_id}/public_thumb_v1.webp",
+        f"{media_id}/public_v1_{ATTEMPT}.jpg",
+        f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
     )
     assert dnp_rows(conn, media_id) == [
         (s.subject_id, s.variant_key, s.variant_thumb_key) for s in subjects
@@ -228,13 +231,14 @@ def test_finish_face_process_publishes_with_its_faces_and_subjects(conn, store, 
     assert store.dnp_subjects(media_id) == subjects
 
 
-def test_finish_face_process_with_upload_keys_and_no_face(conn, store, media_id):
+def test_finish_face_process_with_upload_key_and_worker_thumbnail_and_no_face(
+    conn, store, media_id
+):
+    thumb = f"{media_id}/public_thumb_v1_{ATTEMPT}.webp"
     with store.transaction() as tx:
-        assert tx.finish_face_process(
-            media_id, 10, 20, f"{media_id}/upload.jpg", f"{media_id}/upload_thumb.webp", [], []
-        )
+        assert tx.finish_face_process(media_id, 10, 20, f"{media_id}/upload.jpg", thumb, [], [])
     row = media_row(conn, media_id)
-    assert row[2:6] == (row[6], row[7], 1, True)
+    assert row[2:6] == (row[6], thumb, 1, True)
     assert store.faces(media_id) == []
 
 
@@ -246,8 +250,8 @@ def test_finish_face_process_writes_nothing_on_a_written_row(conn, store, media_
             media_id,
             1,
             1,
-            f"{media_id}/public_v1.jpg",
-            f"{media_id}/public_thumb_v1.webp",
+            f"{media_id}/public_v1_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
             [face(0)],
             [],
         ), "acts only on variant_version 0"
@@ -265,8 +269,8 @@ def test_dnp_subject_refuses_an_upload_key(conn, store, media_id):
             media_id,
             1,
             1,
-            f"{media_id}/public_v1.jpg",
-            f"{media_id}/public_thumb_v1.webp",
+            f"{media_id}/public_v1_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
             [],
             [DnpSubject(subject_id, f"{media_id}/upload.jpg", f"{media_id}/upload_thumb.webp")],
         )
@@ -284,7 +288,13 @@ def test_the_row_write_and_the_message_delete_commit_together(conn, store, media
     with pytest.raises(RuntimeError):
         JobContext(store, None, msg_id, "test").commit(
             lambda tx: tx.finish_face_process(
-                media_id, 10, 10, f"{media_id}/upload.jpg", f"{media_id}/upload_thumb.webp", [], []
+                media_id,
+                10,
+                10,
+                f"{media_id}/upload.jpg",
+                f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
+                [],
+                [],
             )
         )
 
@@ -380,9 +390,10 @@ def test_delete_media_rows_deletes_the_photos_rows_and_leaves_a_neighbours(conn,
 
 def publish(conn, media_id, version=1):
     conn.execute(
-        "update public.media set public_key = upload_key, public_thumb_key = upload_thumb_key,"
+        "update public.media set public_key = upload_key,"
+        " public_thumb_key = id::text || '/public_thumb_v' || %s::text || '_' || %s || '.webp',"
         " variant_version = %s, processed_at = now() - interval '1 day' where id = %s",
-        (version, media_id),
+        (version, ATTEMPT, version, media_id),
     )
 
 
@@ -441,7 +452,11 @@ def test_finish_blur_region_sets_processed_at_when_null(conn, store, media_id):
 
     with store.transaction() as tx:
         assert tx.finish_blur_region(
-            media_id, 1, f"{media_id}/upload.jpg", f"{media_id}/upload_thumb.webp", []
+            media_id,
+            1,
+            f"{media_id}/upload.jpg",
+            f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
+            [],
         )
 
     assert media_row(conn, media_id)[4:6] == (2, True)
@@ -456,7 +471,7 @@ def test_finish_blur_region_refuses_a_changed_version_and_version_0(conn, store,
 
     assert media_row(conn, media_id)[2:5] == (
         f"{media_id}/upload.jpg",
-        f"{media_id}/upload_thumb.webp",
+        f"{media_id}/public_thumb_v4_{ATTEMPT}.webp",
         4,
     )
 
@@ -475,12 +490,12 @@ def test_finish_blur_region_replaces_the_photos_subjects(conn, store, media_id):
         (
             media_id,
             kept,
-            f"{media_id}/{kept}_v2.jpg",
-            f"{media_id}/{kept}_thumb_v2.webp",
+            f"{media_id}/{kept}_v2_{ATTEMPT}.jpg",
+            f"{media_id}/{kept}_thumb_v2_{ATTEMPT}.webp",
             media_id,
             dropped,
-            f"{media_id}/{dropped}_v2.jpg",
-            f"{media_id}/{dropped}_thumb_v2.webp",
+            f"{media_id}/{dropped}_v2_{ATTEMPT}.jpg",
+            f"{media_id}/{dropped}_thumb_v2_{ATTEMPT}.webp",
         ),
     )
 
@@ -488,13 +503,17 @@ def test_finish_blur_region_replaces_the_photos_subjects(conn, store, media_id):
         assert tx.finish_blur_region(
             media_id,
             2,
-            f"{media_id}/public_v3.jpg",
-            f"{media_id}/public_thumb_v3.webp",
+            f"{media_id}/public_v3_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v3_{ATTEMPT}.webp",
             [subject_row(media_id, kept, 3)],
         )
 
     assert dnp_rows(conn, media_id) == [
-        (kept, f"{media_id}/{kept}_v3.jpg", f"{media_id}/{kept}_thumb_v3.webp")
+        (
+            kept,
+            f"{media_id}/{kept}_v3_{ATTEMPT}.jpg",
+            f"{media_id}/{kept}_thumb_v3_{ATTEMPT}.webp",
+        )
     ]
 
 
@@ -1071,30 +1090,30 @@ def new_subject(conn):
 # created_at, so ordering by it falls to their random ids.
 def face_columns(conn, media_id):
     return conn.execute(
-        "select matched_subject_id, similarity, cluster_id, dnp_subject_id from public.face"
-        " where media_id = %s order by x, id",
+        "select matched_subject_id, similarity, cluster_id, dnp_subject_id, dnp_shared"
+        " from public.face where media_id = %s order by x, id",
         (media_id,),
     ).fetchall()
 
 
 def test_finish_face_process_stores_each_faces_dnp_subject(conn, store, media_id):
     subject = new_subject(conn)
-    blurred = NewFace(**{**face(0).__dict__, "dnp_subject_id": subject})
+    blurred = NewFace(**{**face(0).__dict__, "dnp_subject_id": subject, "dnp_shared": True})
 
     with store.transaction() as tx:
         assert tx.finish_face_process(
             media_id,
             640,
             512,
-            f"{media_id}/public_v1.jpg",
-            f"{media_id}/public_thumb_v1.webp",
+            f"{media_id}/public_v1_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
             [blurred, face(1)],
             [subject_row(media_id, subject, 1)],
         )
 
-    assert [r[3] for r in face_columns(conn, media_id)] == [subject, None]
+    assert [(r[3], r[4]) for r in face_columns(conn, media_id)] == [(subject, True), (None, False)]
     by_x = sorted(store.faces(media_id), key=lambda f: f.x)
-    assert [f.dnp_subject_id for f in by_x] == [subject, None]
+    assert [(f.dnp_subject_id, f.dnp_shared) for f in by_x] == [(subject, True), (None, False)]
 
 
 def test_finish_blur_region_sets_each_faces_dnp_subject(conn, store, media_id):
@@ -1111,13 +1130,13 @@ def test_finish_blur_region_sets_each_faces_dnp_subject(conn, store, media_id):
         assert tx.finish_blur_region(
             media_id,
             1,
-            f"{media_id}/public_v2.jpg",
-            f"{media_id}/public_thumb_v2.webp",
+            f"{media_id}/public_v2_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
             [subject_row(media_id, new, 2)],
-            [(stored.id, new)],
+            [(stored.id, new, True)],
         )
 
-    assert [r[3] for r in face_columns(conn, media_id)] == [new]
+    assert [(r[3], r[4]) for r in face_columns(conn, media_id)] == [(new, True)]
 
 
 def test_finish_reprocess_points_at_new_files_rewrites_faces_and_keeps_processed_at(
@@ -1140,22 +1159,30 @@ def test_finish_reprocess_points_at_new_files_rewrites_faces_and_keeps_processed
             media_id,
             1,
             (
-                f"{media_id}/public_v2.jpg",
-                f"{media_id}/public_thumb_v2.webp",
+                f"{media_id}/public_v2_{ATTEMPT}.jpg",
+                f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
                 [subject_row(media_id, subject, 2)],
             ),
             # Matched and leaving its cluster in one statement, as face_cluster_check needs.
-            [FaceUpdate(stored.id, subject, 0.97, None, subject)],
+            [FaceUpdate(stored.id, subject, 0.97, None, subject, True)],
         )
 
     row = media_row(conn, media_id)
-    assert row[2:5] == (f"{media_id}/public_v2.jpg", f"{media_id}/public_thumb_v2.webp", 2)
+    assert row[2:5] == (
+        f"{media_id}/public_v2_{ATTEMPT}.jpg",
+        f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
+        2,
+    )
     assert processed_at(conn, media_id) == before
-    ((matched, similarity, cluster_id, dnp),) = face_columns(conn, media_id)
-    assert (matched, cluster_id, dnp) == (subject, None, subject)
+    ((matched, similarity, cluster_id, dnp, shared),) = face_columns(conn, media_id)
+    assert (matched, cluster_id, dnp, shared) == (subject, None, subject, True)
     assert similarity == pytest.approx(0.97)
     assert dnp_rows(conn, media_id) == [
-        (subject, f"{media_id}/{subject}_v2.jpg", f"{media_id}/{subject}_thumb_v2.webp")
+        (
+            subject,
+            f"{media_id}/{subject}_v2_{ATTEMPT}.jpg",
+            f"{media_id}/{subject}_thumb_v2_{ATTEMPT}.webp",
+        )
     ]
 
 
@@ -1296,3 +1323,128 @@ def test_upload_keys_leave_out_photos_a_job_has_handled(conn, store, media_id):
     assert store.upload_keys([uuid4(), media_id]) == [f"{media_id}/upload.jpg"]
     conn.execute("update public.media set variant_version = 1 where id = %s", (media_id,))
     assert store.upload_keys([media_id]) == []
+
+
+# --- S-40: attempt tokens, worker-only thumbnails, content_hash and dnp_shared (D-212) -------
+
+
+@pytest.mark.parametrize(
+    ("variant_key", "thumb_key"),
+    [
+        # Missing attempt token.
+        ("{m}/{s}_v1.jpg", "{m}/{s}_thumb_v1.webp"),
+        # Uppercase hex in attempt token.
+        ("{m}/{s}_v1_A1B2C3D4E5F6.jpg", "{m}/{s}_thumb_v1_A1B2C3D4E5F6.webp"),
+        # Short attempt token (11 hex chars).
+        ("{m}/{s}_v1_a1b2c3d4e5f.jpg", "{m}/{s}_thumb_v1_a1b2c3d4e5f.webp"),
+        # Mismatched version across pair.
+        ("{m}/{s}_v1_a1b2c3d4e5f6.jpg", "{m}/{s}_thumb_v2_a1b2c3d4e5f6.webp"),
+        # Mismatched attempt token across pair.
+        ("{m}/{s}_v1_a1b2c3d4e5f6.jpg", "{m}/{s}_thumb_v1_0123456789ab.webp"),
+    ],
+)
+def test_dnp_subject_refuses_keys_without_matching_version_and_attempt_token(
+    conn, media_id, variant_key, thumb_key
+):
+    subject_id = new_subject(conn)
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "insert into public.dnp_subject"
+            " (media_id, subject_id, variant_key, variant_thumb_key)"
+            " values (%s, %s, %s, %s)",
+            (
+                media_id,
+                subject_id,
+                variant_key.format(m=media_id, s=subject_id),
+                thumb_key.format(m=media_id, s=subject_id),
+            ),
+        )
+
+
+def test_media_refuses_publishing_upload_thumb_key(conn, store, media_id):
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "update public.media set public_key = upload_key, public_thumb_key = upload_thumb_key,"
+            " variant_version = 1, processed_at = now() where id = %s",
+            (media_id,),
+        )
+    assert media_row(conn, media_id)[4] == 0
+
+
+def test_media_for_job_and_event_photos_read_content_hash(conn, store, media_id):
+    expected_hash = conn.execute(
+        "select content_hash from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    row = store.media_for_job(media_id)
+    assert row is not None and row.content_hash == expected_hash
+    publish(conn, media_id, version=1)
+    conn.execute(
+        "insert into public.face (media_id, embedding, x, y, width, height, dnp_shared)"
+        " values (%s, %s::extensions.vector, 0.1, 0.1, 0.1, 0.1, true)",
+        (media_id, vector_literal(unit(0))),
+    )
+    event_id = conn.execute(
+        "select event_id from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    (photo,) = store.event_photos(event_id)
+    assert photo.row.content_hash == expected_hash
+    assert photo.faces[0].dnp_shared is True
+
+
+def test_dnp_shared_faces_are_hidden_from_album_people_and_photo_faces(conn, media_id):
+    event_id = conn.execute(
+        "select event_id from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    publish(conn, media_id, version=1)
+    a, b, clear_user, viewer = (new_user(conn) for _ in range(4))
+    for user, name, dnp in [
+        (a, "Shared A", True),
+        (b, "Shared B", True),
+        (clear_user, "Clear C", False),
+        (viewer, "Viewer V", False),
+    ]:
+        conn.execute(
+            "insert into public.profile (user_id, full_name) values (%s, %s)"
+            " on conflict (user_id) do update set full_name = excluded.full_name",
+            (user, name),
+        )
+        conn.execute(
+            "insert into public.membership (event_id, user_id, role, status, dnp_activated_at)"
+            " values (%s, %s, 'guest', 'active', %s)",
+            (event_id, user, "now" if dnp else None),
+        )
+        conn.execute(
+            "insert into public.subject (user_id) values (%s) on conflict (user_id) do nothing",
+            (user,),
+        )
+    sub_a = conn.execute("select id from public.subject where user_id = %s", (a,)).fetchone()[0]
+    sub_c = conn.execute(
+        "select id from public.subject where user_id = %s", (clear_user,)
+    ).fetchone()[0]
+    conn.execute(
+        "insert into public.face"
+        " (media_id, embedding, x, y, width, height, matched_subject_id, similarity,"
+        " dnp_subject_id, dnp_shared)"
+        " values (%s, %s::extensions.vector, 0.1, 0.1, 0.1, 0.1, %s, 0.99, %s, true),"
+        " (%s, %s::extensions.vector, 0.5, 0.1, 0.1, 0.1, %s, 0.99, null, false)",
+        (media_id, vector_literal(unit(0)), sub_a, sub_a, media_id, vector_literal(unit(1)), sub_c),
+    )
+
+    for who in (a, b, viewer):
+        album = conn.execute(
+            "select public.list_album(%s, null, null, null, null, null, null, 50, %s, %s, null)",
+            (event_id, who, a),
+        ).fetchone()[0]
+        assert album["media"] == [] and album["section_counts"] == []
+
+        people = conn.execute("select public.list_people(%s, %s)", (event_id, who)).fetchone()[0][
+            "people"
+        ]
+        assert [p["user_id"] for p in people] == [str(clear_user)]
+
+        photo_faces = conn.execute(
+            "select public.list_photo_faces(%s, %s, %s)", (event_id, media_id, who)
+        ).fetchone()[0]["faces"]
+        assert photo_faces == [
+            {"kind": "person", "user_id": str(clear_user), "full_name": "Clear C"}
+        ]

@@ -154,10 +154,12 @@ class FakeTx:
             processed_at=row["processed_at"] or "now",
         )
         self._state.subjects[media_id] = list(subjects)
-        by_id = dict(face_subjects)
+        by_id = {entry[0]: entry[1:] for entry in face_subjects}
         for f in self._state.faces.get(media_id, []):
             if f["id"] in by_id:
-                f["dnp_subject_id"] = by_id[f["id"]]
+                subject_id, shared = by_id[f["id"]]
+                f["dnp_subject_id"] = subject_id
+                f["dnp_shared"] = shared
         return True
 
     def finish_reprocess(
@@ -192,6 +194,7 @@ class FakeTx:
                     similarity=new.similarity,
                     cluster_id=new.cluster_id,
                     dnp_subject_id=new.dnp_subject_id,
+                    dnp_shared=new.dnp_shared,
                 )
         return True
 
@@ -260,6 +263,7 @@ class FakeStore:
             "event_id": uuid4(),
             "upload_key": f"{media_id}/upload.jpg",
             "upload_thumb_key": f"{media_id}/upload_thumb.webp",
+            "content_hash": "0" * 64,
             "public_key": None,
             "public_thumb_key": None,
             "variant_version": 0,
@@ -336,6 +340,7 @@ class FakeStore:
                 "similarity": None,
                 "cluster_id": None,
                 "dnp_subject_id": None,
+                "dnp_shared": False,
             }
             | columns
         )
@@ -420,6 +425,7 @@ class FakeStore:
             event_id=row["event_id"],
             upload_key=row["upload_key"],
             upload_thumb_key=row["upload_thumb_key"],
+            content_hash=row["content_hash"],
             public_key=row["public_key"],
             public_thumb_key=row["public_thumb_key"],
             variant_version=row["variant_version"],
@@ -506,6 +512,7 @@ def _stored(f: dict[str, Any]) -> StoredFace:
         similarity=f["similarity"],
         cluster_id=f["cluster_id"],
         dnp_subject_id=f.get("dnp_subject_id"),
+        dnp_shared=bool(f.get("dnp_shared", False)),
     )
 
 

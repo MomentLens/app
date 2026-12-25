@@ -8,6 +8,8 @@ threshold of 0.9 (D-104). Then the test changes the event's references or Do Not
 reprocess.
 """
 
+import hashlib
+import re
 from uuid import uuid4
 
 import numpy as np
@@ -27,6 +29,7 @@ from test_face_process import (
 )
 
 from app.ai import faces, matching
+from app.db import DatabaseUnavailable
 from app.jobs import REGISTRY, reprocess
 
 
@@ -52,8 +55,9 @@ def world(detected):  # noqa: F811
 
 def publish(store, storage, event_id, *, regions=()):
     """A photo in the event, published by face_process. Returns its media_id."""
-    media_id = store.add_media(event_id=event_id)
-    storage.objects[f"{media_id}/upload.jpg"] = noise_jpeg(WIDTH, HEIGHT)
+    upload = noise_jpeg(WIDTH, HEIGHT)
+    media_id = store.add_media(event_id=event_id, content_hash=hashlib.sha256(upload).hexdigest())
+    storage.objects[f"{media_id}/upload.jpg"] = upload
     storage.objects[f"{media_id}/upload_thumb.webp"] = b"client thumbnail"
     for r in regions:
         store.add_region(media_id, *r)
@@ -61,6 +65,12 @@ def publish(store, storage, event_id, *, regions=()):
     drain(make_worker(store, storage))
     assert store.state.media[media_id]["variant_version"] == 1
     return media_id
+
+
+def attempt_of(key: str) -> str:
+    match = re.search(r"_v[1-9][0-9]*_([0-9a-f]{12})\.(?:jpg|webp)$", key)
+    assert match, f"missing 12-hex attempt token in {key}"
+    return match.group(1)
 
 
 def send(store, subject_id, event_id):
@@ -118,9 +128,11 @@ def test_do_not_publish_turned_on_after_upload_blurs_the_subject_everywhere_but_
     # now (D-69). Two subjects, so three files and three thumbnails (root invariant 11).
     assert blurred(store, storage, media_id) == {None: {0, 1}, a: {1}, s: {0}}
     assert store.state.media[media_id]["variant_version"] == 2
-    assert files(store, media_id)[None] == (
-        f"{media_id}/public_v2.jpg",
-        f"{media_id}/public_thumb_v2.webp",
+    pub_key, pub_thumb = files(store, media_id)[None]
+    attempt = attempt_of(pub_key)
+    assert (pub_key, pub_thumb) == (
+        f"{media_id}/public_v2_{attempt}.jpg",
+        f"{media_id}/public_thumb_v2_{attempt}.webp",
     )
     assert msg_id not in store.state.messages
     assert store.state.archived == {} and worker.report.calls == []
@@ -415,12 +427,16 @@ def test_a_removed_subject_with_do_not_publish_stays_blurred(world, threshold):
     assert store.state.media[media_id]["variant_version"] == 1 and storage.puts == []
 
 
-def test_a_photo_that_loses_its_only_subject_goes_back_to_the_upload(world, threshold):
+def test_a_photo_that_loses_its_only_subject_keeps_upload_key_and_writes_fresh_worker_thumbnail(
+    world, threshold
+):
     store, storage = world
     event_id = uuid4()
     a = store.add_member(event_id, embedding(0), dnp=True)
     media_id = publish(store, storage, event_id)
     assert blurred(store, storage, media_id) == {None: {0}, a: set()}
+    old_keys = {k for pair in files(store, media_id).values() for k in pair}
+    storage.puts.clear()
 
     # A keeps a reference that matches no face here, and deletes the one that did (D-178).
     (matched,) = store.state.references
@@ -432,9 +448,18 @@ def test_a_photo_that_loses_its_only_subject_goes_back_to_the_upload(world, thre
     drain(make_worker(store, storage))
 
     row = store.state.media[media_id]
-    assert files(store, media_id) == {None: (row["upload_key"], row["upload_thumb_key"])}
+    attempt = attempt_of(row["public_thumb_key"])
+    assert row["public_key"] == row["upload_key"]
+    assert row["public_thumb_key"] == f"{media_id}/public_thumb_v2_{attempt}.webp"
+    assert row["public_thumb_key"] != row["upload_thumb_key"]
+    assert store.state.subjects[media_id] == []
+    assert storage.puts == [(row["public_thumb_key"], "image/webp")]
+    _, expected_thumb = plain(storage, media_id)
+    assert np.array_equal(pixels(storage, row["public_thumb_key"]), expected_thumb)
+    assert old_keys <= set(storage.deletes)
     assert row["variant_version"] == 2
     assert [f["dnp_subject_id"] for f in store.state.faces[media_id]] == [None, None, None]
+    assert [f["dnp_shared"] for f in store.state.faces[media_id]] == [False, False, False]
 
 
 def test_a_rerun_with_nothing_changed_writes_nothing(world, threshold):
@@ -464,6 +489,157 @@ def test_the_plan_names_each_faces_subject():
     a = uuid4()
     chosen = variants.plan([F(0), F(1)], [Reference(a, embedding(1))], 0.9)
     assert chosen.face_subjects == (None, a)
+    assert chosen.face_shared == (False, False)
     unmeasured = variants.plan([F(0), F(1)], [Reference(a, embedding(1))], None)
-    assert unmeasured.face_subjects == (None, None) and unmeasured.public == (0, 1)
+    assert (
+        unmeasured.face_subjects == (None, None)
+        and unmeasured.face_shared == (False, False)
+        and unmeasured.public == (0, 1)
+    )
     assert np.allclose(F(0).embedding, embedding(0))
+
+
+# --- S-40 negative tests (#305, #307, #303, D-212) ------------------------------------------
+
+
+def test_second_dnp_subject_activating_blurs_shared_face_in_first_subjects_file(world, threshold):
+    store, storage = world
+    event_id = uuid4()
+    a = store.add_member(event_id, embedding(0), dnp=True)
+    # A also has an unshared face (face 1).
+    store.add_reference(
+        event_id=event_id, subject_id=a, status="accepted", embedding=list(embedding(1))
+    )
+    b = store.add_member(event_id, embedding(0), dnp=False)
+    media_id = publish(store, storage, event_id)
+    assert blurred(store, storage, media_id) == {None: {0, 1}, a: set()}
+
+    set_dnp(store, b)
+    send(store, b, event_id)
+    drain(make_worker(store, storage))
+
+    # Face 0 is now shared: blurred in public AND in A's own file; B gets no variant row (D-212).
+    assert blurred(store, storage, media_id) == {None: {0, 1}, a: {0}}
+    assert [s.subject_id for s in store.state.subjects[media_id]] == [a]
+    assert store.state.media[media_id]["variant_version"] == 2
+    assert [f["dnp_shared"] for f in store.state.faces[media_id]] == [True, False, False]
+
+
+def test_pre_s40_photo_with_dnp_shared_false_is_rebuilt_when_two_dnp_subjects_match(
+    world, threshold
+):
+    store, storage = world
+    event_id = uuid4()
+    a, b = sorted((uuid4(), uuid4()), key=str)
+    store.add_member(event_id, embedding(0), dnp=True, subject_id=a)
+    media_id = publish(store, storage, event_id)
+    # Simulate a pre-S-40 photo where B was already DNP with face 0 stored as dnp_subject_id=a,
+    # dnp_shared=False, and A still had a clear variant row.
+    store.add_member(event_id, embedding(0), dnp=True, subject_id=b)
+    assert store.state.faces[media_id][0]["dnp_subject_id"] == a
+    assert store.state.faces[media_id][0]["dnp_shared"] is False
+    old_a_keys = {
+        k for s in store.state.subjects[media_id] for k in (s.variant_key, s.variant_thumb_key)
+    }
+    assert old_a_keys
+
+    send(store, b, event_id)
+    drain(make_worker(store, storage))
+
+    assert store.state.media[media_id]["variant_version"] == 2
+    assert store.state.faces[media_id][0]["dnp_shared"] is True
+    assert store.state.subjects[media_id] == []
+    assert blurred(store, storage, media_id) == {None: {0}}
+    assert old_a_keys <= set(storage.deletes)
+
+
+def test_stale_worker_in_reprocess_leaves_newer_files_and_deletes_only_its_own_attempt(
+    world, threshold, monkeypatch
+):
+    store, storage = world
+    event_id = uuid4()
+    s = store.add_member(event_id, embedding(0))
+    media_id = publish(store, storage, event_id)
+    v2_full = f"{media_id}/public_v2_bbbbbbbbbbbb.jpg"
+    v2_thumb = f"{media_id}/public_thumb_v2_bbbbbbbbbbbb.webp"
+    storage.objects[v2_full] = b"winner v2 full"
+    storage.objects[v2_thumb] = b"winner v2 thumb"
+    storage.puts.clear()
+    storage.deletes.clear()
+
+    set_dnp(store, s)
+    send(store, s, event_id)
+    real_tx = store.transaction
+
+    def commit_v2_first():
+        store.state.media[media_id].update(
+            variant_version=2, public_key=v2_full, public_thumb_key=v2_thumb
+        )
+        return real_tx()
+
+    monkeypatch.setattr(store, "transaction", commit_v2_first)
+    drain(make_worker(store, storage))
+
+    assert store.state.media[media_id]["variant_version"] == 2
+    assert store.state.media[media_id]["public_key"] == v2_full
+    assert storage.objects[v2_full] == b"winner v2 full"
+    assert storage.objects[v2_thumb] == b"winner v2 thumb"
+    assert len(storage.puts) == 4
+    assert set(storage.deletes) == {k for k, _ in storage.puts}
+    assert f"{media_id}/upload.jpg" in storage.objects
+
+
+def test_lost_db_connection_during_reprocess_commit_deletes_nothing(world, threshold):
+    store, storage = world
+    event_id = uuid4()
+    s = store.add_member(event_id, embedding(0))
+    publish(store, storage, event_id)
+    storage.puts.clear()
+    storage.deletes.clear()
+
+    set_dnp(store, s)
+    send(store, s, event_id)
+    store.faults["finish_reprocess"] = [DatabaseUnavailable("connection dropped")]
+
+    make_worker(store, storage).step()
+
+    assert len(storage.puts) == 4
+    assert storage.deletes == []
+
+
+def test_hash_mismatch_unpublishes_that_photo_only_and_carries_on(world, threshold, monkeypatch):
+    store, storage = world
+    event_id, s, first, second = two_changing_photos(store, storage)
+    storage.objects[f"{first}/upload.jpg"] = noise_jpeg(WIDTH, HEIGHT, seed=99)
+    tags = []
+    reported = []
+
+    class Scope:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def set_tag(self, k, v):
+            tags.append((k, v))
+
+        def set_context(self, k, v):
+            pass
+
+        fingerprint: list[str]
+
+    monkeypatch.setattr(reprocess.sentry_sdk, "new_scope", lambda: Scope())
+    monkeypatch.setattr(reprocess.sentry_sdk, "capture_message", lambda *a, **k: reported.append(a))
+    msg_id = send(store, s, event_id)
+    worker = make_worker(store, storage)
+
+    drain(worker)
+
+    assert store.state.media[first]["processed_at"] is None
+    assert store.state.media[first]["variant_version"] == 1
+    assert store.state.media[second]["processed_at"] is not None
+    assert store.state.media[second]["variant_version"] == 2
+    assert msg_id not in store.state.messages and store.state.archived == {}
+    assert len(reported) == 1
+    assert ("archive_reason", "hash_mismatch") in tags

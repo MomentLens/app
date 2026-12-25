@@ -266,7 +266,8 @@ describeDb('the API stores against Postgres', () => {
     await admin`
       update public.media
       set width = 4000, height = 3000, public_key = upload_key,
-        public_thumb_key = upload_thumb_key, variant_version = 1, processed_at = now()
+        public_thumb_key = ${`${mediaId}/public_thumb_v1_a1b2c3d4e5f6.webp`},
+        variant_version = 1, processed_at = now()
       where id = ${mediaId}`;
 
     const album = await albums.query(eventId, { viewerId: adminId, limit: 50 });
@@ -304,8 +305,8 @@ describeDb('the API stores against Postgres', () => {
       insert into public.subject (user_id) values (${b}), (${c}) returning id, user_id`;
     const subjectOf = (userId: string) => subjects.find((s) => s.user_id === userId)!.id;
     const files = (userId: string) => ({
-      variantKey: `${mediaId}/${subjectOf(userId)}_v1.jpg`,
-      variantThumbKey: `${mediaId}/${subjectOf(userId)}_thumb_v1.webp`,
+      variantKey: `${mediaId}/${subjectOf(userId)}_v1_a1b2c3d4e5f6.jpg`,
+      variantThumbKey: `${mediaId}/${subjectOf(userId)}_thumb_v1_a1b2c3d4e5f6.webp`,
     });
     for (const userId of [b, c]) {
       const f = files(userId);

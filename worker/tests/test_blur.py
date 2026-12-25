@@ -57,30 +57,32 @@ def test_the_input_image_is_not_changed():
 
 
 @pytest.mark.parametrize("short", [16, 40, 400])
-def test_the_area_keeps_about_eight_cells_across_its_shorter_side(short):
-    # Whatever the size, the detail left is what 8 cells across can hold (D-171), so the blurred
-    # area matches itself shrunk to 8 cells and scaled back up far more closely than the noise.
+def test_the_area_keeps_about_four_cells_across_its_shorter_side(short):
+    # Whatever the size, the detail left is what 4 cells across can hold (D-171, D-212), so the
+    # blurred area matches itself shrunk to 4 cells and scaled back up far more closely than the
+    # noise.
+    assert blur.CELLS == 4
     image = noise(short * 2, short)
     out = blur.apply_regions(image, [region(0.0, 0.0, 1.0, 1.0)])
 
-    eight = cv2.resize(
-        cv2.resize(out, (16, 8), interpolation=cv2.INTER_AREA),
+    four = cv2.resize(
+        cv2.resize(out, (8, 4), interpolation=cv2.INTER_AREA),
         (short * 2, short),
         interpolation=cv2.INTER_LINEAR,
     )
-    left = np.abs(out.astype(int) - eight.astype(int)).mean()
+    left = np.abs(out.astype(int) - four.astype(int)).mean()
     assert left < 12, left
-    assert out.std() < image.std() / 3
+    assert out.std() < image.std() / 4
 
 
-def test_an_area_under_eight_pixels_is_filled_with_its_average_colour():
-    # Fractions a float holds exactly, so the area is 4 by 16 pixels at 64..68, 64..80.
+def test_an_area_under_four_pixels_is_filled_with_its_average_colour():
+    # Fractions a float holds exactly, so the area is 2 by 16 pixels at 64..66, 64..80.
     image = noise(128, 128)
-    out = blur.apply_regions(image, [region(0.5, 0.5, 0.03125, 0.125)])
+    out = blur.apply_regions(image, [region(0.5, 0.5, 0.015625, 0.125)])
 
-    area = out[64:80, 64:68].reshape(-1, 3)
+    area = out[64:80, 64:66].reshape(-1, 3)
     assert (area == area[0]).all()
-    expected = image[64:80, 64:68].reshape(-1, 3).mean(axis=0).round()
+    expected = image[64:80, 64:66].reshape(-1, 3).mean(axis=0).round()
     assert np.array_equal(area[0], expected.astype(np.uint8))
 
 

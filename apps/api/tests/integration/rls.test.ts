@@ -7085,8 +7085,8 @@ if (project === null) {
         const subjectId = subject?.id as string;
         await owner`
           insert into public.dnp_subject (media_id, subject_id, variant_key, variant_thumb_key)
-          values (${mediaId}, ${subjectId}, ${`${mediaId}/${subjectId}_v1.jpg`},
-            ${`${mediaId}/${subjectId}_thumb_v1.webp`})`;
+          values (${mediaId}, ${subjectId}, ${`${mediaId}/${subjectId}_v1_a1b2c3d4e5f6.jpg`},
+            ${`${mediaId}/${subjectId}_thumb_v1_a1b2c3d4e5f6.webp`})`;
 
         const guest = await signedInClient(f.g);
         for (const client of [anon, guest]) {
@@ -7123,7 +7123,7 @@ if (project === null) {
         expect(faces).toHaveLength(1);
         const files = await owner`
           select variant_key from public.dnp_subject where media_id = ${mediaId}`;
-        expect(files).toEqual([{ variant_key: `${mediaId}/${subjectId}_v1.jpg` }]);
+        expect(files).toEqual([{ variant_key: `${mediaId}/${subjectId}_v1_a1b2c3d4e5f6.jpg` }]);
       });
 
       it('refuses in the contract order and sends exactly one message per new reference', async () => {
@@ -8316,7 +8316,7 @@ if (project === null) {
             upload_key: `${id}/upload.jpg`,
             upload_thumb_key: `${id}/upload_thumb.webp`,
             public_key: processedAt ? `${id}/upload.jpg` : null,
-            public_thumb_key: processedAt ? `${id}/upload_thumb.webp` : null,
+            public_thumb_key: processedAt ? `${id}/public_thumb_v1_a1b2c3d4e5f6.webp` : null,
             variant_version: processedAt ? 1 : 0,
             uploaded_at: tPhotoPhotographer,
             processed_at: processedAt,
@@ -8794,7 +8794,8 @@ if (project === null) {
           insert into public.dnp_subject (media_id, subject_id, variant_key, variant_thumb_key)
           values (
             ${f.photo}, ${gSubject},
-            ${`${f.photo}/${gSubject}_v1.jpg`}, ${`${f.photo}/${gSubject}_thumb_v1.webp`}
+            ${`${f.photo}/${gSubject}_v1_a1b2c3d4e5f6.jpg`},
+            ${`${f.photo}/${gSubject}_thumb_v1_a1b2c3d4e5f6.webp`}
           )`;
         await expect(media.detail(f.photo, f.g.id)).resolves.toEqual({
           outcome: 'active',
@@ -8812,7 +8813,8 @@ if (project === null) {
           insert into public.dnp_subject (media_id, subject_id, variant_key, variant_thumb_key)
           values (
             ${f.photo}, ${g2Subject},
-            ${`${f.photo}/${g2Subject}_v1.jpg`}, ${`${f.photo}/${g2Subject}_thumb_v1.webp`}
+            ${`${f.photo}/${g2Subject}_v1_a1b2c3d4e5f6.jpg`},
+            ${`${f.photo}/${g2Subject}_thumb_v1_a1b2c3d4e5f6.webp`}
           )`;
         await admin.from('manual_blur_region').insert({
           id: randomUUID(),

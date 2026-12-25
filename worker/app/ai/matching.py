@@ -66,6 +66,29 @@ def match(
     return results
 
 
+def match_all(
+    faces: Sequence[np.ndarray], references: Sequence[Reference], threshold: float | None
+) -> list[list[Match]]:
+    """For each face, every distinct subject with at least one reference at or above `threshold`,
+    carrying that subject's highest similarity. Ordered by descending similarity then by subject id
+    string so equal scores break deterministically across reference orderings (D-212)."""
+    if threshold is None or not references or not faces:
+        return [[] for _ in faces]
+    similarity = _unit(faces) @ _unit([r.embedding for r in references]).T
+    results: list[list[Match]] = []
+    for row in similarity:
+        best_by_subject: dict[UUID, float] = {}
+        for ref, raw in zip(references, row, strict=True):
+            score = min(1.0, float(raw))
+            if score >= threshold:
+                prev = best_by_subject.get(ref.subject_id)
+                if prev is None or score > prev:
+                    best_by_subject[ref.subject_id] = score
+        ordered = sorted(best_by_subject.items(), key=lambda item: (-item[1], str(item[0])))
+        results.append([Match(subject_id, score) for subject_id, score in ordered])
+    return results
+
+
 def cluster(
     faces: Sequence[np.ndarray], existing: Sequence[ClusterFace], threshold: float | None
 ) -> list[UUID | None]:

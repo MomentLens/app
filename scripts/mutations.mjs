@@ -67,7 +67,7 @@ export const BUGS = [
     inv: [2],
     what: "The public thumbnail's key has no version",
     file: 'worker/app/storage.py',
-    find: 'return f"{media_id}/public_thumb_v{version}.webp"',
+    find: 'return f"{media_id}/public_thumb_v{version}_{attempt}.webp"',
     put: 'return f"{media_id}/public_thumb.webp"',
   },
   {
@@ -75,7 +75,7 @@ export const BUGS = [
     inv: [2],
     what: "A subject's thumbnail key has no version",
     file: 'worker/app/storage.py',
-    find: 'return f"{media_id}/{subject_id}_thumb_v{version}.webp"',
+    find: 'return f"{media_id}/{subject_id}_thumb_v{version}_{attempt}.webp"',
     put: 'return f"{media_id}/{subject_id}_thumb.webp"',
   },
   {
@@ -117,8 +117,8 @@ export const BUGS = [
     surface: 'matching',
     what: 'With no measured threshold, nothing is blurred',
     file: 'worker/app/variants.py',
-    find: 'return Plan(public=tuple(range(len(faces))), face_subjects=(None,) * len(faces))',
-    put: 'return Plan(public=(), face_subjects=(None,) * len(faces))',
+    find: '            public=tuple(range(len(faces))),',
+    put: '            public=(),',
   },
   {
     id: 'worker-face-process-active-refs',
@@ -203,8 +203,13 @@ export const BUGS = [
     inv: [11],
     what: 'reprocess leaves a photo whose subject is no longer in it',
     file: 'worker/app/jobs/reprocess.py',
-    find: 'rebuild = chosen.face_subjects != tuple(f.dnp_subject_id for f in p.faces)',
-    put: 'rebuild = any(chosen.face_subjects) and chosen.face_subjects != tuple(f.dnp_subject_id for f in p.faces)',
+    find: `        rebuild = chosen.face_subjects != tuple(
+            f.dnp_subject_id for f in p.faces
+        ) or chosen.face_shared != tuple(f.dnp_shared for f in p.faces)`,
+    put: `        rebuild = any(chosen.face_subjects) and (
+            chosen.face_subjects != tuple(f.dnp_subject_id for f in p.faces)
+            or chosen.face_shared != tuple(f.dnp_shared for f in p.faces)
+        )`,
   },
   {
     id: 'worker-old-public-kept',
@@ -286,7 +291,7 @@ export const BUGS = [
     inv: [2],
     what: "The public file's key has no version",
     file: 'worker/app/storage.py',
-    find: 'return f"{media_id}/public_v{version}.jpg"',
+    find: 'return f"{media_id}/public_v{version}_{attempt}.jpg"',
     put: 'return f"{media_id}/public.jpg"',
   },
   {
@@ -294,7 +299,7 @@ export const BUGS = [
     inv: [2],
     what: "A subject's file key has no version",
     file: 'worker/app/storage.py',
-    find: 'return f"{media_id}/{subject_id}_v{version}.jpg"',
+    find: 'return f"{media_id}/{subject_id}_v{version}_{attempt}.jpg"',
     put: 'return f"{media_id}/{subject_id}.jpg"',
   },
   {
@@ -312,16 +317,16 @@ export const BUGS = [
     inv: [13],
     what: 'The row of a blurred photo keeps the unblurred thumbnail',
     file: 'worker/app/variants.py',
-    find: 'return Files(public_key, public_thumb_key, subjects)',
-    put: 'return Files(public_key, upload_thumb_key, subjects)',
+    find: 'return Files(public_key, public_thumb_key, subjects, written=written)',
+    put: 'return Files(public_key, f"{media_id}/upload_thumb.webp", subjects, written=written)',
   },
   {
     id: 'worker-row-keeps-upload',
     inv: [3],
     what: 'The row of a blurred photo keeps the unblurred upload',
     file: 'worker/app/variants.py',
-    find: 'return Files(public_key, public_thumb_key, subjects)',
-    put: 'return Files(upload_key, public_thumb_key, subjects)',
+    find: 'return Files(public_key, public_thumb_key, subjects, written=written)',
+    put: 'return Files(upload_key, public_thumb_key, subjects, written=written)',
   },
   {
     id: 'worker-one-subject-only',
@@ -462,10 +467,8 @@ export const BUGS = [
     what: "face_process builds the upload's key instead of reading the row",
     file: 'worker/app/jobs/face_process.py',
     find: `        row.upload_key,
-        row.upload_thumb_key,
         lambda: image,`,
     put: `        f"{media_id}/original.jpg",
-        row.upload_thumb_key,
         lambda: image,`,
   },
   {
@@ -505,9 +508,9 @@ export const BUGS = [
     surface: 'matching',
     what: 'The blur keeps four times the detail',
     file: 'worker/app/blur.py',
-    find: `CELLS = 8
+    find: `CELLS = 4
 `,
-    put: `CELLS = 32
+    put: `CELLS = 16
 `,
   },
   {

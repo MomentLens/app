@@ -1,10 +1,10 @@
-"""Blurring part of a photo, and the files the worker cuts from the result (D-65, D-171).
+"""Blurring part of a photo, and the files the worker cuts from the result (D-65, D-171, D-212).
 
 Every file the worker writes for a photo comes through here, so every regeneration blurs at the
 same strength (root invariant 6). The strength is set by the area's shorter side: shrink the area
-until that side is 8 pixels, scale it back up, then box-blur with a kernel one cell wide, where a
-cell is the shorter side divided by 8. Shrinking with area averaging throws the detail away,
-which a light Gaussian pass would not (D-65).
+until that side is 4 pixels, scale it back up, then box-blur with a kernel one cell wide, where a
+cell is the shorter side divided by 4. Shrinking with area averaging throws the detail away,
+which a light Gaussian pass would not (D-65, D-212).
 
 A blur region covers exactly the rectangle drawn, rounded outward to whole pixels. Its fractions
 are of the stored image, read as stored with no orientation applied (D-99).
@@ -28,8 +28,8 @@ import numpy as np
 
 from app.images import cv2
 
-# Cells across the blurred area's shorter side (D-171).
-CELLS = 8
+# Cells across the blurred area's shorter side (D-171, amended by D-212).
+CELLS = 4
 JPEG_QUALITY = 90
 WEBP_QUALITY = 80
 # The thumbnail's long edge, as the client thumbnail's.
@@ -69,7 +69,7 @@ def blur_area(image: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> None:
     h, w = area.shape[:2]
     short = min(w, h)
     if short < CELLS:
-        # The area cannot shrink to 8 pixels, so it becomes one cell: its average colour. The
+        # The area cannot shrink to 4 pixels, so it becomes one cell: its average colour. The
         # literal rule would leave it unchanged (Ukasha at S-19a's build, 2026-11-20).
         area[:] = np.round(area.reshape(-1, area.shape[2]).mean(axis=0)).astype(image.dtype)
         return

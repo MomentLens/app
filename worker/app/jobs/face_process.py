@@ -13,13 +13,15 @@ thumbnail_dims, so a photo is never published before its faces are blurred.
 4. Asks app/variants.py which faces each file blurs, against the references of members with Do
    Not Publish on in this event, whatever their status (D-129, D-175). While arch §6 has no match
    threshold every face is blurred and nobody is a subject (D-104, D-172).
-5. Writes the public file and one file per subject, each with its thumbnail and every stored
-   region, at variant_version 1's keys. A photo with no face to blur and no region keeps the
-   upload keys and writes no object (root invariants 6, 11, 13).
+5. Verifies `sha256(upload.jpg) == media.content_hash` before decoding, writes a fresh
+   versioned+attempted thumbnail for every photo, and if any face blurs or region exists writes
+   blurred full files and subject files (only for subjects with at least one unshared face) at
+   variant_version 1's keys. A photo with no face to blur and no region keeps `upload_key` for
+   `public_key` and still writes `public_thumb_v1_{attempt}.webp` (root invariants 2, 6, 7, 11,
+   13, D-212).
 6. One transaction sets the size, the keys, variant_version 1 and processed_at, and inserts the
-   face rows, each with the subject its files blur it for (D-178), and the dnp_subject rows, with
-   the message's delete. Every file is in R2 before it commits
-   (root invariant 1).
+   face rows, each with `(dnp_subject_id, dnp_shared)` (D-178, D-212), and the dnp_subject rows,
+   with the message's delete. Every file is in R2 before it commits (root invariant 1).
 """
 
 from __future__ import annotations
@@ -27,10 +29,11 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from app import images, variants
+from app import images, storage, variants
 from app.ai import faces, matching
 from app.db import NewFace, Tx
-from app.jobs.base import Job, JobContext, MediaMessage
+from app.jobs.base import ArchiveNow, Job, JobContext, MediaMessage
+from app.storage import HashMismatch
 
 log = logging.getLogger("momentlens.worker.jobs")
 
@@ -60,9 +63,15 @@ def run(ctx: JobContext, message: Message) -> None:
         )
         return
 
-    # The key comes from the row, which the API wrote (root invariant 12). Read as stored: Stage 1
-    # already turned it upright (D-99).
-    image = images.decode(ctx.storage.read(row.upload_key))
+    # The key comes from the row, which the API wrote (root invariant 12). Verify SHA-256 against
+    # media.content_hash before decoding or running detection (root invariant 7, D-212). Read as
+    # stored: Stage 1 already turned it upright (D-99).
+    raw = ctx.storage.read(row.upload_key)
+    try:
+        storage.verify_hash(raw, row.content_hash, row.upload_key)
+    except HashMismatch as error:
+        raise ArchiveNow("hash_mismatch", str(error)) from None
+    image = images.decode(raw)
     height, width = image.shape[:2]
     found = faces.detect(image)
     embeddings = [f.embedding for f in found]
@@ -102,7 +111,6 @@ def run(ctx: JobContext, message: Message) -> None:
         media_id,
         1,
         row.upload_key,
-        row.upload_thumb_key,
         lambda: image,
         found,
         chosen,
@@ -120,6 +128,7 @@ def run(ctx: JobContext, message: Message) -> None:
             similarity=None if m is None else m.similarity,
             cluster_id=clusters.get(i),
             dnp_subject_id=chosen.face_subjects[i],
+            dnp_shared=chosen.face_shared[i],
         )
         for i, (f, m) in enumerate(zip(found, recognised, strict=True))
     ]
@@ -140,7 +149,8 @@ def run(ctx: JobContext, message: Message) -> None:
 
     ctx.commit(write)
     if not written:
-        # Files written above sit at version 1 keys no row points at; media_delete removes them.
+        # Another worker won the version guard; delete only this attempt's files (D-212).
+        variants.delete_attempt(ctx.storage, where, files.written)
         log.info("%s the row changed or went before the update, so nothing was written", where)
         return
     log.info(
