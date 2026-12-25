@@ -112,10 +112,17 @@ interface RowProps {
   disabled?: boolean;
   // Centres the title, for an action row that stands alone such as Log Out.
   center?: boolean;
+  // What a screen reader says. Left out, it is every text the row shows.
   accessibilityLabel?: string;
   accessibilityHint?: string;
   // Content instead of the title and subtitle, such as a text input.
   children?: ReactNode;
+}
+
+// A label of its own hides the row's texts from a screen reader, so it has to carry all of them:
+// with the title alone, "Do Not Publish" never said "Off".
+function rowLabel(...texts: (string | undefined)[]): string | undefined {
+  return texts.filter(Boolean).join(', ') || undefined;
 }
 
 export function Row({
@@ -201,9 +208,19 @@ export function Row({
 
   const className = `min-h-[52px] flex-row items-center gap-3 bg-surface px-4 ios:py-2.5 android:min-h-14 android:gap-4 android:py-3 ${disabled ? 'opacity-45' : ''}`;
 
+  const spoken = accessibilityLabel ?? rowLabel(title, subtitle, value);
+
   if (!pressable) {
+    // One stop for a screen reader instead of one a text. A row with its own content or a trailing
+    // control stays open, because grouping it would hide the control.
+    const grouped = children === undefined && trailing === undefined && spoken !== undefined;
     return (
-      <View testID={testID} style={androidShape} className={className}>
+      <View
+        testID={testID}
+        accessible={grouped || undefined}
+        accessibilityLabel={grouped ? spoken : undefined}
+        style={androidShape}
+        className={className}>
         {hairline}
         {body}
       </View>
@@ -213,7 +230,7 @@ export function Row({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityLabel={spoken}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
       disabled={disabled}
