@@ -68,6 +68,7 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
                 testID={`wizard.${leading.kind}`}
                 label={leading.label}
                 onPress={leading.onPress}
+                disabled={leading.disabled}
               />
             )}
             <View accessible accessibilityRole="header" className="items-center">
@@ -99,7 +100,8 @@ export function WizardFrame({ step, leading, primary, secondary, children }: Wiz
           accessible
           accessibilityRole="progressbar"
           accessibilityLabel={`Step ${step} of ${WIZARD_STEPS}`}
-          accessibilityValue={{ min: 1, max: WIZARD_STEPS, now: step }}
+          // From 0, because a screen reader says how far along the bar is, and step 1 of 3 is a third.
+          accessibilityValue={{ min: 0, max: WIZARD_STEPS, now: step }}
           className="flex-row gap-1.5 ios:px-5 android:px-4 android:pt-1">
           {Array.from({ length: WIZARD_STEPS }, (_, i) => (
             <View
