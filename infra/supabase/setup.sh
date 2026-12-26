@@ -217,6 +217,11 @@ else
   note "momentlens_worker can log in. It has no rights until the migrations are pushed and momentlens-deploy runs."
 fi
 
+log "Closing pg_net to the API"
+docker exec -i supabase-db psql -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres <"$HERE/close-pg-net.sql" ||
+  die "pg_net is still open to the API. The line above says to whom."
+note "The API cannot send HTTP requests from Postgres."
+
 log "Writing the Supabase variables into $API_ENV and $WORKER_ENV"
 # The anon JWT, signed by Auth's ES256 key. The app and the API send it as their Supabase key:
 # Auth ignores it and Realtime verifies it. The sb_publishable_ key needed Envoy to swap it for
