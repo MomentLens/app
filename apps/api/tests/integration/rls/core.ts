@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect } from '@jest/globals';
 import postgres from 'postgres';
 
+import { FullName } from '@momentlens/shared-types';
+
 import type { Sql } from '../../../src/db/sql';
 import { createKeyFetcher, createServerClient } from '../../../src/db/supabase';
 import { createTokenVerifier } from '../../../src/middleware/auth';
@@ -95,11 +97,26 @@ export function registerCoreRlsTests(ctx: RlsHarness): void {
       expect((await readProfile(user.id))?.full_name).toBe(name);
     });
 
+    it.each(['عائشہ خان', '👨‍👩‍👧', 'Zoë O’Neil-Ünal', '\u200bAli'])(
+      'accepts the name %s, as FullName does',
+      async (name) => {
+        expect(FullName.parse(name)).toBe(name);
+        const user = await createNamedUser(name);
+        expect((await readProfile(user.id))?.full_name).toBe(name);
+      },
+    );
+
     it.each([
       ['no name', {}],
       ['a blank name', { full_name: ' \u3000\t\u00a0' }],
       ['an 81-character name', { full_name: 'a'.repeat(81) }],
       ['a name that is not a string', { full_name: 42 }],
+      // FullName refuses these too. The app calls Auth itself, so the trigger is the only check.
+      ['a line break in the name', { full_name: 'Ayesha\nKhan' }],
+      ['an escape character in the name', { full_name: 'Ayesha\u001b[31m' }],
+      ['a zero-width space for a name', { full_name: '\u200b' }],
+      ['a Hangul filler for a name', { full_name: '\u3164\u3164' }],
+      ['tag characters for a name', { full_name: '\u{E0041}\u{E0042}' }],
     ])(
       'refuses signup with %s, so no account exists without a profile',
       async (_case, metadata) => {

@@ -50,6 +50,7 @@ const routes = [
   ['GET', /^\/events\/[^/]+$/, () => ({ event: {} })],
   ['GET', /\/sub-events$/, () => ({ subEvents: [1, 2, 3].map(() => ({ id: randomUUID() })) })],
   ['GET', /\/invites$/, () => ({ invites: [{ role: 'guest', token: 'mock' }] })],
+  ['POST', /^\/profiles\/me\/consent$/, () => ({})],
   ['POST', /^\/invites\/join$/, () => ({ membership: { status: 'active' } })],
   ['GET', /\/album$/, () => ({ uploadCount: 0 })],
   ['PUT', /\/album$/, () => ({})],

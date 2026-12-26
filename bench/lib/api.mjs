@@ -36,7 +36,11 @@ export function createApi({ baseUrl, publishableKey }) {
         continue;
       }
       if ((res.status === 429 || res.status >= 500) && attempt < 5) {
-        await sleep(1000 * 2 ** attempt);
+        // The API says how long its limits last, a minute for joins. Longer than two is not waited out.
+        const after = Number(res.headers.get('retry-after')) * 1000;
+        if (after > 120_000)
+          return { status: res.status, body: await res.json().catch(() => null) };
+        await sleep(Math.max(after || 0, 1000 * 2 ** attempt));
         continue;
       }
       const text = await res.text();

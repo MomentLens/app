@@ -28,7 +28,7 @@ export function eventsRouter(
   createLimit: RequestHandler = (_req, _res, next) => next(),
 ): Router {
   const router = Router();
-  router.post('/events', auth, createLimit, jsonBody, handlers.create);
+  router.post('/events', auth, jsonBody, createLimit, handlers.create);
   router.get('/events', auth, handlers.list);
   router.get('/events/:eventId', auth, handlers.get);
   router.post('/events/:eventId/cover-upload', auth, handlers.createCoverUpload);

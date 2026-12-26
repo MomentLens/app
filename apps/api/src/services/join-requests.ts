@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { FullName, InviteRole, MembershipRole, MembershipStatus } from '@momentlens/shared-types';
+import { StoredName, InviteRole, MembershipRole, MembershipStatus } from '@momentlens/shared-types';
 import type {
   AttendeeMembership,
   ListPendingRequestsRequest,
@@ -82,7 +82,7 @@ export interface JoinRequestStore {
 const PendingRow = z.object({
   id: z.uuid(),
   user_id: z.uuid(),
-  full_name: FullName,
+  full_name: StoredName,
   role: InviteRole,
   requested_at: RequestTime,
   access_version: z.string(),
