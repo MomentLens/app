@@ -70,16 +70,30 @@ def purge_expired_events(store: Store, storage: Storage) -> int:
 
 def clean_orphan_objects(store: Store, storage: Storage, *, now: datetime | None = None) -> int:
     """Deletes unreferenced app objects older than ORPHAN_GRACE while preserving live rows,
-    upload keys, `backups/`, `PROBE_KEY`, and recent uploads."""
+    upload keys, `backups/`, `PROBE_KEY`, and recent uploads. Deletes nothing when the database
+    names under half of the app's objects."""
     cutoff = (now if now is not None else datetime.now(UTC)) - ORPHAN_GRACE
     referenced = store.referenced_r2_keys()
-    deleted = 0
+    ours = 0
+    unnamed: list[storage_module.StoredObject] = []
     for obj in storage.list_objects(""):
-        key = obj.key
-        if key in referenced or key == storage_module.PROBE_KEY:
+        if obj.key == storage_module.PROBE_KEY or not _APP_KEY_RE.match(obj.key):
             continue
-        if not _APP_KEY_RE.match(key):
-            continue
+        ours += 1
+        if obj.key not in referenced:
+            unnamed.append(obj)
+    # A worker beside the wrong database, a laptop's own or a standby's before its restore, finds
+    # rows for few of the bucket's files or for none, and would delete everybody's photos.
+    if len(unnamed) * 2 > ours:
+        log.error(
+            "retention deleted no orphans: the database names only %d of %d files in the bucket,"
+            " so it may be the wrong database",
+            ours - len(unnamed),
+            ours,
+        )
+        return 0
+    deleted = 0
+    for obj in unnamed:
         if obj.last_modified is None:
             continue
         modified = (
@@ -89,7 +103,7 @@ def clean_orphan_objects(store: Store, storage: Storage, *, now: datetime | None
         )
         if modified > cutoff:
             continue
-        storage.delete(key)
+        storage.delete(obj.key)
         deleted += 1
     if deleted:
         log.info("retention deleted %d orphaned R2 object(s)", deleted)
