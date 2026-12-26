@@ -105,7 +105,7 @@ k6 run -e GUESTS=150 -e RUN_ID=150-guests guests.js
 
 At the end k6 prints a summary table and writes two files: `results/<RUN_ID>-summary.md`, laid out like `report-template.md`, and `results/<RUN_ID>-k6.json` with every number. k6 exits with a non-zero code when a threshold fails.
 
-A run lasts the ramp (`GUESTS / RAMP_PER_SEC` seconds), then `SETTLE`, then `HOLD`, then up to 30 s while phones hang up. At the defaults, 150 guests take 75 + 30 + 300 seconds, about 7 minutes.
+A run lasts the ramp (`GUESTS / RAMP_PER_SEC` seconds), then `SETTLE`, then `HOLD`, then up to 30 s while phones hang up. At the defaults, 150 guests take 150 + 30 + 300 seconds, about 8 minutes.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -114,7 +114,7 @@ A run lasts the ramp (`GUESTS / RAMP_PER_SEC` seconds), then `SETTLE`, then `HOL
 | `BASE_URL` | `https://api.momentlens.me` | Server under test |
 | `SUPABASE_PUBLISHABLE_KEY` | required | From `apps/mobile/.env` |
 | `SEED` | `.seed/<host>.json` | Seed file |
-| `RAMP_PER_SEC` | 2 | Guests that arrive each second. Realtime accepts 100 joins a second for the whole server |
+| `RAMP_PER_SEC` | 1 | Guests that arrive each second. nginx refuses more than 60 sign-ins a minute from one address, after a burst of 30 (D-213), so a faster ramp needs machines on different addresses |
 | `SETTLE` | 30 | Seconds after the ramp before measuring starts |
 | `HOLD` | 300 | Seconds measured |
 | `UPLOADS_PER_MIN` | 10 | Photos a minute in each event |
@@ -172,7 +172,7 @@ k6 run -e GUESTS=3000 -e ACCOUNT_OFFSET=3000 -e RUN_ID=6000-b guests.js
 
 Each machine judges its own thresholds. The step passes only if every machine passes. Add each machine's requests a second for the total.
 
-`RAMP_PER_SEC` is per machine. Realtime accepts 100 joins a second in all, so keep the sum under that.
+`RAMP_PER_SEC` is per machine, and the sign-in limit is per address, so machines behind one router share it. Realtime accepts 100 joins a second in all, so keep the sum under that.
 
 ## Stress mode
 
