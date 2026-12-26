@@ -6,9 +6,9 @@
 # how a setting below reaches the server.
 #
 # First run: generates every Supabase secret into /opt/supabase/docker/.env (chmod 600, never in
-# git), then writes SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (the anon JWT), API_DATABASE_URL and
-# DATABASE_URL into the app's /srv/momentlens/.env. Later runs keep the secrets and re-apply the
-# settings.
+# git), then writes SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (the anon JWT) and API_DATABASE_URL into
+# the API's /etc/momentlens/api.env, and DATABASE_URL into the worker's worker.env beside it. Later
+# runs keep the secrets and re-apply the settings.
 #
 # The Resend API key is asked for when stdin is a terminal (ssh -t) and SMTP is not set yet.
 # Without it, Auth runs but no recovery email is sent.
@@ -23,7 +23,8 @@ SUPABASE_COMMIT="831d6302c7361c0a5115a91e953bdf084eb85330"
 SUPABASE_DIR="/opt/supabase"
 STACK_DIR="$SUPABASE_DIR/docker"
 STACK_ENV="$STACK_DIR/.env"
-APP_ENV="/srv/momentlens/.env"
+API_ENV="/etc/momentlens/api.env"
+WORKER_ENV="/etc/momentlens/worker.env"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICES=(db auth realtime)
 # Run by earlier versions of this script, and stopped by this one (D-164).
@@ -76,14 +77,6 @@ set_env() {
   rm -f "$tmp"
 }
 get_env() { sed -n "s/^$2=//p" "$1" | tail -n 1; }
-# Removes KEY's line from FILE, keeping the file's owner and mode as set_env does.
-unset_env() {
-  local file="$1" key="$2" tmp
-  tmp="$(mktemp)"
-  awk -v k="$key" 'index($0, k "=") != 1' "$file" >"$tmp"
-  cat "$tmp" >"$file"
-  rm -f "$tmp"
-}
 
 log "Fetching Supabase's docker/ folder at $SUPABASE_COMMIT"
 install -d -m 755 "$SUPABASE_DIR"
@@ -97,7 +90,10 @@ if [ "$(git -C "$SUPABASE_DIR" rev-parse -q --verify HEAD || true)" != "$SUPABAS
   # .env and volumes/db/data are untracked, so checkout leaves them alone.
   git -C "$SUPABASE_DIR" checkout -q --force "$SUPABASE_COMMIT"
 fi
-ln -sfn "$HERE/docker-compose.override.yml" "$STACK_DIR/docker-compose.override.yml"
+# A copy, not a link into the checkout: root runs this file, and the build user can edit the
+# checkout (D-213). An earlier version of this script made it a link, so that goes first.
+rm -f "$STACK_DIR/docker-compose.override.yml"
+install -m 644 "$HERE/docker-compose.override.yml" "$STACK_DIR/docker-compose.override.yml"
 
 log "Preparing $STACK_ENV"
 if [ ! -f "$STACK_ENV" ]; then
@@ -199,23 +195,43 @@ printf '%s\n' \
   die "Could not set the momentlens_api password. Read: docker logs supabase-db"
 note "momentlens_api can log in."
 
-log "Writing the Supabase variables into $APP_ENV"
+log "Setting the worker's database login"
+# It used to log in as postgres, which can read and change every table (D-213). worker-role.sql
+# holds its rights. They need the migrations' tables, which a new server does not have yet, so there
+# the first deploy after the migrations sets them.
+worker_password="$(get_env "$STACK_ENV" WORKER_DB_PASSWORD)"
+if [ -z "$worker_password" ]; then
+  worker_password="$(openssl rand -hex 32)"
+  set_env "$STACK_ENV" WORKER_DB_PASSWORD "$worker_password"
+fi
+psql_db() { docker exec -i supabase-db psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
+printf '%s\n' \
+  "do \$\$ begin if not exists (select from pg_catalog.pg_roles where rolname = 'momentlens_worker') then create role momentlens_worker login noinherit; end if; end \$\$;" \
+  "alter role momentlens_worker password '$worker_password';" |
+  psql_db || die "Could not set the momentlens_worker password. Read: docker logs supabase-db"
+# worker-role.sql names tables up to S-41's migration, so it waits for that one's last function.
+if [ "$(psql_db -tAc "select to_regprocedure('public.delete_expired_event(uuid)') is not null" </dev/null)" = t ]; then
+  psql_db -1 <"$HERE/worker-role.sql" || die "worker-role.sql failed"
+  note "momentlens_worker can log in, with the rights in worker-role.sql."
+else
+  note "momentlens_worker can log in. It has no rights until the migrations are pushed and momentlens-deploy runs."
+fi
+
+log "Writing the Supabase variables into $API_ENV and $WORKER_ENV"
 # The anon JWT, signed by Auth's ES256 key. The app and the API send it as their Supabase key:
 # Auth ignores it and Realtime verifies it. The sb_publishable_ key needed Envoy to swap it for
 # this JWT, so it is not used any more (D-164).
 anon="$(get_env "$STACK_ENV" ANON_KEY_ASYMMETRIC)"
-if [ -f "$APP_ENV" ]; then
-  set_env "$APP_ENV" SUPABASE_URL "$LOOPBACK_URL"
-  set_env "$APP_ENV" SUPABASE_PUBLISHABLE_KEY "$anon"
-  # The API holds no secret key since D-164. Clears the line an earlier run wrote.
-  unset_env "$APP_ENV" SUPABASE_SECRET_KEY
+if [ -f "$API_ENV" ] && [ -f "$WORKER_ENV" ]; then
+  set_env "$API_ENV" SUPABASE_URL "$LOOPBACK_URL"
+  set_env "$API_ENV" SUPABASE_PUBLISHABLE_KEY "$anon"
   # The API's own login, which runs as service_role (D-164).
-  set_env "$APP_ENV" API_DATABASE_URL "postgresql://momentlens_api:$api_password@127.0.0.1:5432/postgres"
+  set_env "$API_ENV" API_DATABASE_URL "postgresql://momentlens_api:$api_password@127.0.0.1:5432/postgres"
   # Straight to Postgres on loopback: a session connection, which the worker's queue lock needs (D-123).
-  set_env "$APP_ENV" DATABASE_URL "postgresql://postgres:$(get_env "$STACK_ENV" POSTGRES_PASSWORD)@127.0.0.1:5432/postgres"
+  set_env "$WORKER_ENV" DATABASE_URL "postgresql://momentlens_worker:$worker_password@127.0.0.1:5432/postgres"
   note "Done. Restart the API and the worker to pick them up."
 else
-  note "$APP_ENV does not exist yet. provision.sh creates it; run this script again after."
+  note "$API_ENV or $WORKER_ENV does not exist yet. provision.sh creates them; run this script again after."
 fi
 
 log "Done"

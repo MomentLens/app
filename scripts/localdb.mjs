@@ -6,7 +6,8 @@
 //
 // `up` starts supabase/postgres at the tag the dev server runs, on 127.0.0.1:54329, then applies
 // supabase/test/ci-bootstrap.sql as supabase_admin and every migration in supabase/migrations/ in
-// order as postgres, each in one transaction and stopping at the first error. It then runs
+// order as postgres, each in one transaction and stopping at the first error, and gives the worker's
+// login the rights in infra/supabase/worker-role.sql. It then runs
 // supabase/test/shim.test.mjs, because a wrong auth.uid() lets every negative test pass (fu-8-02),
 // starts supabase/test/stand-in-auth.mjs on 127.0.0.1:54321, and makes one account, which the
 // worker's SQL test needs to own its test photo. Any failure exits non-zero.
@@ -54,6 +55,8 @@ const settings = {
   SUPABASE_SERVICE_ROLE_KEY: 'stand-in-service-role-key',
   API_DATABASE_URL: db('momentlens_api'),
   DATABASE_URL: db('postgres'),
+  // The worker's own login, for infra/supabase/test_worker_role.py. Nothing else reads it.
+  WORKER_DATABASE_URL: db('momentlens_worker'),
   RLS_LOCAL_DB: '1',
 };
 
@@ -64,7 +67,8 @@ const die = (msg) => {
 };
 const docker = (args, input) =>
   spawnSync('docker', args, { encoding: 'utf8', input, maxBuffer: 64e6 });
-const psql = (login, file) =>
+const psql = (login, file) => psqlText(login, readFileSync(file, 'utf8'));
+const psqlText = (login, sql) =>
   docker(
     [
       'exec',
@@ -87,7 +91,7 @@ const psql = (login, file) =>
       '-f',
       '-',
     ],
-    readFileSync(file, 'utf8'),
+    sql,
   );
 
 const down = () => {
@@ -162,6 +166,16 @@ const up = async () => {
     if (r.status !== 0) die(`${file} failed:\n${r.stderr}`);
   }
   log(`applied the bootstrap and ${migrations.length} migrations (${since()})`);
+
+  // The worker's login and its rights, as setup.sh makes them. The grant to postgres is for the
+  // tests alone, which switch to the role from their own session.
+  const worker = psqlText(
+    'postgres',
+    `create role momentlens_worker login noinherit password '${PASSWORD}';
+grant momentlens_worker to postgres;
+${readFileSync(join(root, 'infra', 'supabase', 'worker-role.sql'), 'utf8')}`,
+  );
+  if (worker.status !== 0) die(`worker-role.sql failed:\n${worker.stderr}`);
 
   const shim = spawnSync(
     process.execPath,

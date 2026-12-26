@@ -1,8 +1,9 @@
 // The dev server: its VM, the deploys, the logs, the migrations and the SSH tunnel (hb §13.4).
 //
 //   node scripts/server.mjs status                    is it up, healthy, and on which commit
-//   node scripts/server.mjs up                        start the VM and wait until the API answers
-//   node scripts/server.mjs down                      deallocate the VM
+//   node scripts/server.mjs up                        start the VM, wait for the API, renew the certificate
+//   node scripts/server.mjs down [--no-backup]        back up to R2, then deallocate the VM
+//   node scripts/server.mjs backup-key                once: make the key the backups are encrypted to
 //   node scripts/server.mjs deploy [branch] [--skip-worker]
 //   node scripts/server.mjs logs api|worker [--lines 100] [--since 10m] [--grep <text>]
 //   node scripts/server.mjs worker stop|start         hand the job queue to a worker on this machine
@@ -15,8 +16,9 @@
 // password: migrations take the address from DATABASE_URL in the root .env.
 import { spawn, spawnSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -49,6 +51,15 @@ export const nativeBuilds = (ps) =>
     .filter((l) => /GradleWrapperMain|(^|[\s/])xcodebuild\s/.test(l))
     .filter((l) => !/xcodebuild\s+-(version|showsdks|list|showBuildSettings)\b/.test(l))
     .map((l) => (/GradleWrapperMain/.test(l) ? 'Gradle' : 'xcodebuild'));
+
+// The three lines `status` asks the server for: both services, and the CPU's share of its ticks. A
+// burstable VM with no credits left is held to 30% of its CPU, and Linux calls it neither busy nor
+// stolen: the clock ticks of each CPU just stop adding up to a hundred a second (fu-9-03).
+export const readings = (text) => {
+  const [api, worker, ticks] = text.split('\n');
+  const share = /^\d+$/.test(ticks ?? '') ? Number(ticks) : null;
+  return { api, worker, share, throttled: share !== null && share < 70 };
+};
 
 // The migration address, from the root .env. The server's Postgres offers no TLS and the tunnel
 // already encrypts, so without sslmode=disable the CLI refuses to connect.
@@ -158,6 +169,28 @@ const ssh = (command, { quiet = false, input } = {}) => {
     stop(`ssh ${ALIAS} could not connect. \`pnpm check:machine\` checks the alias`);
   return { ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 };
+// Every tick /proc/stat counted over 2 seconds, as a percentage of what those seconds hold.
+const TICKS = [
+  "t() { awk '/^cpu /{s=0; for(i=2;i<=9;i++) s+=$i; print s}' /proc/stat; }",
+  'a=$(t); x=$(date +%s%N); sleep 2; b=$(t); y=$(date +%s%N)',
+  'echo $(( (b-a)*100000000000/((y-x)*$(getconf CLK_TCK)*$(nproc)) ))',
+].join('; ');
+
+// Azure's own count of the credits left, or null on a machine whose az cannot see the VM.
+const credits = async () => {
+  try {
+    const seen = az(
+      ...['monitor', 'metrics', 'list', '--resource', await vmId()],
+      ...['--metric', 'CPU Credits Remaining', '--interval', 'PT1M'],
+      ...['--query', 'value[0].timeseries[0].data[].average'],
+    );
+    return seen?.filter((n) => typeof n === 'number').at(-1) ?? null;
+  } catch (e) {
+    if (e instanceof Stop) return null;
+    throw e;
+  }
+};
+
 const deployed = () =>
   ssh(
     `sudo -u momentlens git -C ${APP_DIR} log -1 --format='%h %s' && sudo -u momentlens git -C ${APP_DIR} branch --show-current`,
@@ -236,9 +269,19 @@ const verbs = {};
 verbs.status = async () => {
   if (!(await healthy())) return say(`API: no answer\nVM: ${(await power()).replace(/^VM /, '')}`);
   const [commit, branch] = deployed();
-  const { text } = ssh('systemctl is-active momentlens-api momentlens-worker', { quiet: true });
-  const [api, worker] = text.split('\n');
-  say(`API: healthy (${api})\nWorker: ${worker}\nRuns: ${branch} at ${commit}`);
+  const { api, worker, share, throttled } = readings(
+    ssh(`systemctl is-active momentlens-api momentlens-worker; ${TICKS}`, { quiet: true }).text,
+  );
+  // A deploy that went back to an older version leaves the checkout on a commit and no branch.
+  say(
+    `API: healthy (${api})\nWorker: ${worker}\nRuns: ${branch || 'no branch, after a deploy that went back'} at ${commit}`,
+  );
+  const left = await credits();
+  if (left !== null) say(`CPU credits: ${Math.round(left)}`);
+  if (throttled)
+    say(`WARNING: the VM is out of CPU credits and runs at ${share}% speed. Measure nothing now.`);
+  else if (left !== null && left < 60)
+    say('WARNING: under 60 credits, about 20 minutes of full use. Then the VM drops to 30% speed.');
 };
 
 verbs.up = async () => {
@@ -265,12 +308,72 @@ verbs.up = async () => {
     say(`The API answers, after ${Math.round((Date.now() - started) / 1000)} s.`);
   }
   await verbs.status();
+  // The server is up for an hour or two at a time, and certbot's own timer waits up to 12 hours, so
+  // it ran once in 42 starts. This does nothing until 30 days before the certificate ends (D-213).
+  const renewal = ssh('sudo certbot renew --quiet --no-random-sleep-on-renew', { quiet: true });
+  if (!renewal.ok)
+    say(
+      `WARNING: the HTTPS certificate did not renew:\n${renewal.text.split('\n').slice(-5).join('\n')}`,
+    );
   say('Run `node scripts/server.mjs down` when the last result that needs it is in.');
 };
 
-verbs.down = async () => {
+verbs.down = async (args) => {
+  const [flag, ...rest] = args;
+  if (rest.length || (flag && flag !== '--no-backup')) stop('down takes --no-backup or nothing');
+  if (!(await healthy()) && /^VM dealloc/.test(await power()))
+    return say('The VM is already deallocated.');
+  if (!flag) {
+    say('Backing up the database and the keys to R2.');
+    // Sent from this checkout and run as root. Nothing is installed on the server for it.
+    let ok = false;
+    let why = '';
+    try {
+      const script = readFileSync(join(root, 'scripts', 'backup.sh'), 'utf8');
+      ({ ok } = ssh('sudo bash -s', { input: script }));
+    } catch (e) {
+      if (!(e instanceof Stop)) throw e;
+      why = `${e.message}. `;
+    }
+    if (!ok)
+      stop(
+        `${why}The backup failed, so the VM still runs, and bills. Fix it and run this again, or run \`node scripts/server.mjs down --no-backup\``,
+      );
+  }
   az('vm', 'deallocate', '--no-wait', '--ids', await vmId());
   say('Deallocating the VM. It stops billing in about a minute.');
+};
+
+// Backups are encrypted to a certificate whose private key never reaches the server, so whoever gets
+// into the server or the bucket cannot read an old one.
+verbs['backup-key'] = async () => {
+  await needUp();
+  const dir = process.env.MOMENTLENS_KEY_DIR ?? join(homedir(), '.momentlens');
+  const [key, cert] = [join(dir, 'backup-key.pem'), join(dir, 'backup-cert.pem')];
+  if (!existsSync(key) || !existsSync(cert)) {
+    if (existsSync(key))
+      stop(`${key} is there and its certificate is not. Move the key aside first`);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const made = spawnSync(
+      'openssl',
+      [
+        ...['req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-days', '3650'],
+        ...['-subj', '/CN=momentlens-backup', '-keyout', key, '-out', cert],
+      ],
+      { encoding: 'utf8' },
+    );
+    if (made.status !== 0) stop(`openssl could not make the key: ${made.stderr ?? made.error}`);
+    chmodSync(key, 0o600);
+  }
+  // A second key would leave the older backups to a key somebody may since have thrown away.
+  const to = '/etc/momentlens/backup-cert.pem';
+  const { ok } = ssh(
+    `sudo sh -c 'cat > ${to}.new && if [ -f ${to} ] && ! cmp -s ${to} ${to}.new; then rm ${to}.new; exit 1; fi; mv ${to}.new ${to}'`,
+    { input: readFileSync(cert, 'utf8') },
+  );
+  if (!ok) stop('the server refused it. It may already have a certificate from another machine');
+  say(`The server encrypts its backups to this machine's key from now on.
+The private key is ${key}. Copy it into a password manager: without it no backup can be opened.`);
 };
 
 verbs.deploy = async (args) => {
@@ -279,7 +382,7 @@ verbs.deploy = async (args) => {
   if (rest.length || !branchName(branch)) stop(`"${args.join(' ')}" is not one branch name`);
   await needUp();
   const { ok, text } = ssh(
-    `sudo bash ${APP_DIR}/scripts/deploy.sh --branch ${branch}${skip ? ' --skip-worker' : ''}`,
+    `sudo /usr/local/sbin/momentlens-deploy --branch ${branch}${skip ? ' --skip-worker' : ''}`,
     { quiet: true },
   );
   if (!ok) {
@@ -287,7 +390,9 @@ verbs.deploy = async (args) => {
     stop(
       /Not possible to fast-forward/.test(text)
         ? `${branch} was force-pushed since its last deploy. Deploy main, run ssh ${ALIAS} 'sudo -u momentlens git -C ${APP_DIR} branch -D ${branch}', and deploy it again`
-        : 'the deploy failed',
+        : /momentlens-deploy: (command )?not found/.test(text)
+          ? 'this server was set up before S-41. Run scripts/provision.sh on it once (its header has the command)'
+          : 'the deploy failed. The lines above say why, and whether the server went back to the last version',
     );
   }
   await verbs.status();
@@ -397,7 +502,8 @@ verbs.tunnel = async (args) => {
 const USAGE = `usage: node scripts/server.mjs <command>
   status                                     is it up, healthy, and on which commit
   up                                         start the VM, with the developer's yes, and wait for the API
-  down                                       deallocate the VM
+  down [--no-backup]                         back up to R2, then deallocate the VM
+  backup-key                                 once: make the key the backups are encrypted to
   deploy [<branch>] [--skip-worker]          deploy a branch, main by default
   logs api|worker [--lines <n>] [--since 10m] [--grep <text>]
   worker stop|start                          the server's worker
