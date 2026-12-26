@@ -6,6 +6,7 @@ import { pino } from 'pino';
 import { createApp } from '../../src/app';
 import type { AppDeps } from '../../src/app';
 import { createR2 } from '../../src/lib/r2';
+import { unlimitedRateLimiter } from '../../src/middleware/rate-limit';
 import type { AlbumStore } from '../../src/services/album';
 import type { BlurRegionStore } from '../../src/services/blur-regions';
 import type { EventStore } from '../../src/services/events';
@@ -35,7 +36,7 @@ const noEvents: EventStore = {
   listJoinRequests: () => Promise.resolve([]),
   findForCaller: () => Promise.resolve(null),
   findAccess: () => Promise.resolve(null),
-  setCover: () => Promise.resolve(false),
+  setCover: () => Promise.resolve({ outcome: 'not_found' }),
   settings: () => Promise.resolve(null),
   updateSettings: () => Promise.reject(new Error('no event store in this test')),
   albumStatus: () => Promise.resolve(null),
@@ -50,6 +51,7 @@ const noEvents: EventStore = {
 const noInvites: InviteStore = {
   resolve: () => Promise.resolve(null),
   join: () => Promise.resolve({ outcome: 'dead' }),
+  findEventForInvite: () => Promise.resolve(null),
   cancelJoinRequest: () => Promise.resolve(null),
 };
 
@@ -127,7 +129,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     updateProfile: () => Promise.reject(new Error('no profile writes in this test')),
     setAvatar: () => Promise.reject(new Error('no profile writes in this test')),
     consent: {
-      accepted: () => Promise.resolve(false),
+      accepted: () => Promise.resolve(true),
       accept: () => Promise.reject(new Error('no consent store in this test')),
     },
     pushTokens: {
@@ -167,6 +169,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     presignPut: r2.presignPut,
     objectSize: () => Promise.resolve(null),
     deleteObject: () => Promise.reject(new Error('no R2 deletes in this test')),
+    rateLimiter: unlimitedRateLimiter,
     ...overrides,
   };
 }

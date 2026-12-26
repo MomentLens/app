@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 
 import {
+  MAX_AUX_UPLOAD_BYTES,
   MAX_REFERENCES_PER_EVENT,
   ReferenceRejectReason,
   ReferenceStatus,
@@ -19,6 +20,8 @@ import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2
 import { ApiError } from '../middleware/errors';
 import { requireMember, toTimestamp } from './events';
 import type { EventStore } from './events';
+import { requireConsent } from './profiles';
+import type { ConsentStore } from './profiles';
 
 // Reference photos, one person's in one event (spec §4.2, D-91, D-141, D-172,
 // arch:face_reference). Every endpoint answers about the caller's own rows in the path's event and
@@ -171,6 +174,7 @@ export function createReferenceStore(sql: Sql): ReferenceStore {
 export interface ReferenceDeps {
   events: EventStore;
   references: ReferenceStore;
+  consent: ConsentStore;
   presignGet: PresignGet;
   presignPut: PresignPut;
   objectSize: ObjectSize;
@@ -221,6 +225,7 @@ export async function startReferenceUpload(
   eventId: string,
 ): Promise<CreateReferenceUploadResponse> {
   await requireMember(deps.events, eventId, userId);
+  await requireConsent(deps.consent, userId);
   if ((await deps.references.countKept(eventId, userId)) >= MAX_REFERENCES_PER_EVENT) {
     throw new ApiError('too_many_references', TOO_MANY);
   }
@@ -244,6 +249,7 @@ export async function addReference(
   referenceId: string,
 ): Promise<{ created: boolean; response: ListReferencesResponse }> {
   await requireMember(deps.events, eventId, userId);
+  await requireConsent(deps.consent, userId);
   const owner = await deps.references.findOwner(referenceId);
   if (owner !== null) {
     if (owner.userId !== userId || owner.eventId !== eventId) {
@@ -258,6 +264,13 @@ export async function addReference(
       await deps.deleteObject(key);
     }
     throw new ApiError('upload_missing', 'No reference photo has been uploaded for this uploadId');
+  }
+  if (size > MAX_AUX_UPLOAD_BYTES) {
+    await deps.deleteObject(key);
+    throw new ApiError(
+      'file_too_large',
+      `Reference photo exceeds ${MAX_AUX_UPLOAD_BYTES} byte limit`,
+    );
   }
   const outcome = await deps.references.add(referenceId, eventId, userId, key);
   switch (outcome) {

@@ -6,8 +6,10 @@ import {
   FlagPhotoResponse,
   ListAlbumRequest,
   ListAlbumResponse,
+  ListPeopleRequest,
   ListPeopleResponse,
   ListPhotoFacesResponse,
+  ListUploadersRequest,
   ListUploadersResponse,
   MediaDetailResponse,
   MediaImagesRequest,
@@ -97,17 +99,19 @@ export function listUploadersController(
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const answer = await listUploaders(events, album, eventId, id, presignGet);
+    const request = parseInput(ListUploadersRequest, req.query);
+    const answer = await listUploaders(events, album, eventId, id, presignGet, request);
     res.set('Cache-Control', 'no-store').json(ListUploadersResponse.parse(answer));
   };
 }
 
-// GET /events/{eventId}/media/people. The viewer is the session's user; the query is not read.
+// GET /events/{eventId}/media/people. The viewer is the session's user; only cursor is read.
 export function listPeopleController(events: EventStore, faces: FaceStore, presignGet: PresignGet) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const answer = await listPeople(events, faces, eventId, id, presignGet);
+    const request = parseInput(ListPeopleRequest, req.query);
+    const answer = await listPeople(events, faces, eventId, id, presignGet, request);
     res.set('Cache-Control', 'no-store').json(ListPeopleResponse.parse(answer));
   };
 }

@@ -6,9 +6,12 @@ import {
   ApprovalMode,
   EventType,
   InviteRole,
+  MAX_AUX_UPLOAD_BYTES,
+  MAX_EVENTS_PAGE,
+  MAX_SUB_EVENTS,
   MembershipRole,
   MembershipStatus,
-  MAX_SUB_EVENTS,
+  Timestamp,
 } from '@momentlens/shared-types';
 import type {
   ActivateDoNotPublishResponse,
@@ -22,6 +25,7 @@ import type {
   GetEventResponse,
   GetEventSettingsResponse,
   JoinRequest,
+  ListEventsRequest,
   ListEventsResponse,
   MarkEventViewedResponse,
   PresignedImage,
@@ -37,6 +41,8 @@ import type { Sql } from '../db/sql';
 import { coverKey } from '../lib/keys';
 import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
+import { requireConsent } from './profiles';
+import type { ConsentStore } from './profiles';
 import type { Notifier } from './push';
 
 // At most 150 active Guests in one event. The Admin and Photographers do not count (spec §4.17,
@@ -130,6 +136,11 @@ export interface AlbumWrite {
   changed: boolean;
 }
 
+// What set_event_cover did (supabase/migrations/20261226160000_s41_db_hardening.sql).
+export type SetCoverResult =
+  | { outcome: 'not_found' }
+  | { outcome: 'updated' | 'unchanged'; coverVersion: number; coverProcessedAt: string | null };
+
 // What activate_dnp did (supabase/migrations/20261129111119_dnp_activation_and_avatars.sql).
 export type ActivateDnpResult =
   | { outcome: 'not_found' | 'not_member' | 'no_accepted_reference' }
@@ -149,8 +160,8 @@ export interface EventStore {
   findForCaller(eventId: string, userId: string): Promise<CallerEvent | null>;
   // Null when no event has this id.
   findAccess(eventId: string, userId: string): Promise<MemberAccess | null>;
-  // False when the event does not exist or is soft-deleted, and then nothing was written.
-  setCover(eventId: string, key: string): Promise<boolean>;
+  // Stores cover_key and enqueues cover_process atomically (D-213).
+  setCover(eventId: string, key: string): Promise<SetCoverResult>;
   // Null when the event does not exist or is soft-deleted.
   settings(eventId: string): Promise<SettingsRecord | null>;
   // One update_event_settings call. A switch to auto admits Guests until maxGuests are active.
@@ -218,6 +229,25 @@ function toRecord(row: z.infer<typeof EventRow>): EventRecord {
     deletedAt: row.deleted_at,
   };
 }
+
+export function parseEventRecord(row: unknown): EventRecord {
+  return toRecord(EventRow.parse(row));
+}
+
+const SetCoverRow = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.enum(['updated', 'unchanged']),
+    cover_version: z.int().min(0),
+    cover_processed_at: z.string().transform(toTimestamp).nullable(),
+    message_id: z.int().nullable(),
+  }),
+  z.object({
+    outcome: z.literal('not_found'),
+    cover_version: z.null(),
+    cover_processed_at: z.null(),
+    message_id: z.null(),
+  }),
+]);
 
 // A row of list_my_events, with the dot's two timestamps that create_event does not return.
 const ListedEventRow = EventRow.extend({
@@ -530,12 +560,25 @@ export function createEventStore(sql: Sql): EventStore {
     },
 
     async setCover(eventId, key) {
-      // The deleted_at filter makes the write refuse an event deleted since findAccess read it.
+      // One call, one transaction: updates cover_key, clears cover_public_key/cover_processed_at,
+      // bumps cover_version, and enqueues cover_process (D-95, D-213).
       const rows = await sql`
-        update public.event set cover_key = ${key}
-        where id = ${eventId} and deleted_at is null
-        returning id`;
-      return z.array(z.object({ id: z.uuid() })).parse(rows).length === 1;
+        select * from public.set_event_cover(
+          p_event_id => ${eventId},
+          p_cover_key => ${key}
+        )`;
+      const [row, ...rest] = z.array(SetCoverRow).parse(rows);
+      if (row === undefined || rest.length > 0) {
+        throw new Error(`set_event_cover returned ${rest.length + (row ? 1 : 0)} rows, expected 1`);
+      }
+      if (row.outcome === 'not_found') {
+        return { outcome: 'not_found' };
+      }
+      return {
+        outcome: row.outcome,
+        coverVersion: row.cover_version,
+        coverProcessedAt: row.cover_processed_at,
+      };
     },
 
     async settings(eventId) {
@@ -696,7 +739,10 @@ export async function presignCover(key: string, presignGet: PresignGet): Promise
   return { url: await presignGet(key), cacheKey: key };
 }
 
-async function toSummary(record: EventRecord, presignGet: PresignGet): Promise<EventSummary> {
+export async function toEventSummary(
+  record: EventRecord,
+  presignGet: PresignGet,
+): Promise<EventSummary> {
   return {
     id: record.id,
     name: record.name,
@@ -710,6 +756,8 @@ async function toSummary(record: EventRecord, presignGet: PresignGet): Promise<E
     deletedAt: record.deletedAt,
   };
 }
+
+const toSummary = toEventSummary;
 
 // POST /events. Anyone signed in may create an event and becomes its Admin (spec §2.5.1, D-102).
 export async function createEvent(
@@ -738,26 +786,69 @@ export async function createEvent(
   }
 }
 
+const EventsCursorPayload = z.strictObject({
+  startsAt: Timestamp,
+  id: z.uuid(),
+});
+type EventsCursorPayload = z.infer<typeof EventsCursorPayload>;
+
+function encodeEventsCursor(payload: EventsCursorPayload): string {
+  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+}
+
+function decodeEventsCursor(token: string): EventsCursorPayload {
+  try {
+    const bytes = Buffer.from(token, 'base64url');
+    if (bytes.toString('base64url') !== token) throw new Error('Noncanonical token');
+    return EventsCursorPayload.parse(JSON.parse(bytes.toString('utf8')) as unknown);
+  } catch {
+    throw new ApiError('invalid_request', 'Invalid cursor');
+  }
+}
+
+function compareListedEvents(
+  a: Pick<EventRecord, 'startsAt' | 'id'>,
+  b: Pick<EventRecord, 'startsAt' | 'id'>,
+): number {
+  const startDiff = Date.parse(b.startsAt) - Date.parse(a.startsAt);
+  if (startDiff !== 0) return startDiff;
+  return a.id.localeCompare(b.id);
+}
+
 // GET /events. The store returns only the caller's active memberships, so every cover here is one
-// the caller may see. The join requests carry no cover, and are the caller's own pending rows only.
+// the caller may see. The join requests carry no cover, and are returned on the first page only
+// (D-213).
 export async function listEvents(
   store: EventStore,
   presignGet: PresignGet,
   userId: string,
+  request: ListEventsRequest = {},
 ): Promise<ListEventsResponse> {
+  const cursor = request.cursor === undefined ? null : decodeEventsCursor(request.cursor);
   const [records, joinRequests] = await Promise.all([
     store.listForMember(userId),
-    store.listJoinRequests(userId),
+    cursor === null ? store.listJoinRequests(userId) : Promise.resolve([]),
   ]);
+  const sorted = [...records].sort(compareListedEvents);
+  const filtered =
+    cursor === null ? sorted : sorted.filter((row) => compareListedEvents(row, cursor) > 0);
+  const hasMore = filtered.length > MAX_EVENTS_PAGE;
+  const page = hasMore ? filtered.slice(0, MAX_EVENTS_PAGE) : filtered;
+  const last = page[page.length - 1];
+  const nextCursor =
+    hasMore && last !== undefined
+      ? encodeEventsCursor({ startsAt: last.startsAt, id: last.id })
+      : null;
   return {
     events: await Promise.all(
-      records.map(async (record) => ({
+      page.map(async (record) => ({
         ...(await toSummary(record, presignGet)),
         lastViewedAt: record.lastViewedAt,
         latestActivityAt: record.latestActivityAt,
       })),
     ),
     joinRequests,
+    nextCursor,
   };
 }
 
@@ -897,10 +988,18 @@ export async function setEventCover(
     }
     throw new ApiError('upload_missing', 'No cover has been uploaded for this uploadId');
   }
-  if (!(await store.setCover(eventId, key))) {
+  if (size > MAX_AUX_UPLOAD_BYTES) {
+    await deleteObject(key);
+    throw new ApiError('file_too_large', `Cover exceeds ${MAX_AUX_UPLOAD_BYTES} byte limit`);
+  }
+  const result = await store.setCover(eventId, key);
+  if (result.outcome === 'not_found') {
     throw new ApiError('not_found', 'No such event');
   }
-  return { cover: await presignCover(key, presignGet) };
+  return {
+    cover: await presignCover(key, presignGet),
+    coverStatus: result.coverProcessedAt === null ? 'processing' : 'ready',
+  };
 }
 
 const SETTINGS_REFUSAL = "Only the event's Admin reads or changes its settings";
@@ -1022,12 +1121,15 @@ export async function markEventViewed(
 }
 
 // POST /events/{eventId}/do-not-publish, for any active member with at least one accepted
-// reference in this event (spec §4.11, D-56, D-87, D-129, D-183).
+// reference in this event (spec §4.11, D-56, D-87, D-129, D-183, D-213).
 export async function activateDoNotPublish(
   store: EventStore,
+  consent: ConsentStore,
   userId: string,
   eventId: string,
 ): Promise<ActivateDoNotPublishResponse> {
+  await requireActiveMember(store, eventId, userId);
+  await requireConsent(consent, userId);
   const result = await store.activateDoNotPublish(eventId, userId);
   switch (result.outcome) {
     case 'not_found':

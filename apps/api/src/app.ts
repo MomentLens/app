@@ -86,7 +86,9 @@ import { listVenueQrsController, regenerateVenueQrController } from './controlle
 import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from './lib/r2';
 import { optionalAuth, requireAuth } from './middleware/auth';
 import type { VerifyToken } from './middleware/auth';
-import { errorHandler, notFound } from './middleware/errors';
+import { errorHandler, malformedUriCheck, notFound, uriErrorConverter } from './middleware/errors';
+import { createRateLimiter } from './middleware/rate-limit';
+import type { RateLimiter } from './middleware/rate-limit';
 import { requestLog } from './middleware/request-log';
 import { attendeesRouter } from './routes/attendees';
 import { blurRegionsRouter } from './routes/blur-regions';
@@ -156,6 +158,7 @@ export interface AppDeps {
   presignPut: PresignPut;
   objectSize: ObjectSize;
   deleteObject: DeleteObject;
+  rateLimiter?: RateLimiter;
 }
 
 // Built separately from index.ts so tests get an app without a listening port.
@@ -163,6 +166,8 @@ export interface AppDeps {
 // from apps/api/AGENTS.md.
 export function createApp(deps: AppDeps): Express {
   const app = express();
+  // Trust X-Forwarded-For from nginx on loopback only so per-IP rate limits see real clients.
+  app.set('trust proxy', 'loopback');
   app.use(requestLog(deps.logger));
   app.use(helmet());
   // Every answer depends on who asked, an error's too, so none may be cached.
@@ -170,7 +175,9 @@ export function createApp(deps: AppDeps): Express {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  app.use(malformedUriCheck);
   const auth = requireAuth(deps.verifyToken);
+  const limiters = deps.rateLimiter ?? createRateLimiter();
   app.use(healthRouter(healthController(deps.checkDatabase)));
   app.use(
     profilesRouter(auth, {
@@ -189,27 +196,31 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use(
-    eventsRouter(auth, {
-      create: createEventController(deps.events, deps.presignGet),
-      list: listEventsController(deps.events, deps.presignGet),
-      get: getEventController(deps.events, deps.presignGet),
-      createCoverUpload: createCoverUploadController(deps.events, deps.presignPut),
-      setCover: setEventCoverController(
-        deps.events,
-        deps.objectSize,
-        deps.deleteObject,
-        deps.presignGet,
-      ),
-      getSettings: getEventSettingsController(deps.events, deps.presignGet),
-      updateSettings: updateEventSettingsController(deps.events, deps.presignGet, deps.notifier),
-      getAlbum: getAlbumStatusController(deps.events),
-      setAlbum: setAlbumController(deps.events, deps.notifier),
-      markViewed: markEventViewedController(deps.events),
-      cancelJoinRequest: cancelJoinRequestController(deps.invites),
-      activateDoNotPublish: activateDoNotPublishController(deps.events),
-      delete: deleteEventController(deps.events, deps.notifier),
-      archive: archiveEventController(deps.events, deps.notifier),
-    }),
+    eventsRouter(
+      auth,
+      {
+        create: createEventController(deps.events, deps.presignGet),
+        list: listEventsController(deps.events, deps.presignGet),
+        get: getEventController(deps.events, deps.presignGet),
+        createCoverUpload: createCoverUploadController(deps.events, deps.presignPut),
+        setCover: setEventCoverController(
+          deps.events,
+          deps.objectSize,
+          deps.deleteObject,
+          deps.presignGet,
+        ),
+        getSettings: getEventSettingsController(deps.events, deps.presignGet),
+        updateSettings: updateEventSettingsController(deps.events, deps.presignGet, deps.notifier),
+        getAlbum: getAlbumStatusController(deps.events),
+        setAlbum: setAlbumController(deps.events, deps.notifier),
+        markViewed: markEventViewedController(deps.events),
+        cancelJoinRequest: cancelJoinRequestController(deps.invites),
+        activateDoNotPublish: activateDoNotPublishController(deps.events, deps.consent),
+        delete: deleteEventController(deps.events, deps.notifier),
+        archive: archiveEventController(deps.events, deps.notifier),
+      },
+      limiters.createEvent,
+    ),
   );
   app.use(
     subEventsRouter(auth, {
@@ -265,11 +276,15 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use(
-    blurRegionsRouter(auth, {
-      add: addBlurRegionController(deps.blurRegions),
-      list: listBlurRegionsController(deps.blurRegions),
-      remove: removeBlurRegionController(deps.blurRegions),
-    }),
+    blurRegionsRouter(
+      auth,
+      {
+        add: addBlurRegionController(deps.blurRegions),
+        list: listBlurRegionsController(deps.blurRegions),
+        remove: removeBlurRegionController(deps.blurRegions),
+      },
+      limiters.blurRegionWrite,
+    ),
   );
   app.use(
     reviewQueueRouter(auth, {
@@ -282,6 +297,7 @@ export function createApp(deps: AppDeps): Express {
   const referenceDeps = {
     events: deps.events,
     references: deps.references,
+    consent: deps.consent,
     presignGet: deps.presignGet,
     presignPut: deps.presignPut,
     objectSize: deps.objectSize,
@@ -289,20 +305,29 @@ export function createApp(deps: AppDeps): Express {
     logger: deps.logger,
   };
   app.use(
-    referencesRouter(auth, {
-      list: listReferencesController(referenceDeps),
-      createUpload: createReferenceUploadController(referenceDeps),
-      add: addReferenceController(referenceDeps),
-      remove: removeReferenceController(referenceDeps),
-    }),
+    referencesRouter(
+      auth,
+      {
+        list: listReferencesController(referenceDeps),
+        createUpload: createReferenceUploadController(referenceDeps),
+        add: addReferenceController(referenceDeps),
+        remove: removeReferenceController(referenceDeps),
+      },
+      limiters.referenceUpload,
+    ),
   );
   app.use(
-    invitesRouter(optionalAuth(deps.verifyToken), auth, {
-      resolve: resolveInviteController(deps.invites, deps.presignGet),
-      join: joinEventController(deps.invites, deps.notifier),
-      list: listEventInvitesController(deps.inviteManagement),
-      regenerate: regenerateEventInviteController(deps.inviteManagement),
-    }),
+    invitesRouter(
+      optionalAuth(deps.verifyToken),
+      auth,
+      {
+        resolve: resolveInviteController(deps.invites, deps.presignGet),
+        join: joinEventController(deps.invites, deps.consent, deps.presignGet, deps.notifier),
+        list: listEventInvitesController(deps.inviteManagement),
+        regenerate: regenerateEventInviteController(deps.inviteManagement),
+      },
+      { failedLookup: limiters.failedInviteLookup, join: limiters.joinEvent },
+    ),
   );
   app.use(
     venueQrsRouter(auth, {
@@ -311,6 +336,7 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use(notFound);
+  app.use(uriErrorConverter);
   // After every route and before any other error middleware, so it sees each error a route passes
   // on. It reports errors with a status of 500 or more and hands every error to the next handler,
   // which writes the response. Without SENTRY_DSN it reports nothing.

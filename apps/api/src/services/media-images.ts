@@ -14,13 +14,15 @@ export interface MediaImagesRecord {
   uploadKey: string;
   uploadThumbKey: string;
   publicKey: string | null;
+  publicDisplayKey?: string | null;
   publicThumbKey: string | null;
   variantVersion: number;
   processedAt: string | null;
   deletedAt: string | null;
-  // The requester's own file and thumbnail from the dnp_subject row whose subject belongs to them,
-  // both null when they are not a subject in this photo (D-57, hb §5.2).
+  // The requester's own file, display file and thumbnail from the dnp_subject row whose subject
+  // belongs to them, all null when they are not a subject in this photo (D-57, D-213, hb §5.2).
   variantKey: string | null;
+  variantDisplayKey?: string | null;
   variantThumbKey: string | null;
 }
 
@@ -36,11 +38,13 @@ const MediaImageDbRow = z.object({
   upload_key: z.string(),
   upload_thumb_key: z.string(),
   public_key: z.string().nullable(),
+  public_display_key: z.string().nullable(),
   public_thumb_key: z.string().nullable(),
   variant_version: z.number(),
   processed_at: z.string().nullable(),
   deleted_at: z.string().nullable(),
   variant_key: z.string().nullable(),
+  variant_display_key: z.string().nullable(),
   variant_thumb_key: z.string().nullable(),
 });
 
@@ -53,11 +57,12 @@ export function createMediaImagesStore(sql: Sql): MediaImagesStore {
       // (media_id, subject_id) and subject's unique user_id leave at most one row per photo.
       const rows = await sql`
         select m.id, m.event_id, m.uploader_user_id, m.upload_key, m.upload_thumb_key,
-          m.public_key, m.public_thumb_key, m.variant_version, m.processed_at, m.deleted_at,
-          own.variant_key, own.variant_thumb_key
+          m.public_key, m.public_display_key, m.public_thumb_key, m.variant_version,
+          m.processed_at, m.deleted_at,
+          own.variant_key, own.variant_display_key, own.variant_thumb_key
         from public.media m
         left join lateral (
-          select d.variant_key, d.variant_thumb_key
+          select d.variant_key, d.variant_display_key, d.variant_thumb_key
           from public.dnp_subject d
           join public.subject s on s.id = d.subject_id
           where d.media_id = m.id and s.user_id = ${userId}
@@ -74,11 +79,13 @@ export function createMediaImagesStore(sql: Sql): MediaImagesStore {
         uploadKey: r.upload_key,
         uploadThumbKey: r.upload_thumb_key,
         publicKey: r.public_key,
+        publicDisplayKey: r.public_display_key,
         publicThumbKey: r.public_thumb_key,
         variantVersion: r.variant_version,
         processedAt: r.processed_at,
         deletedAt: r.deleted_at,
         variantKey: r.variant_key,
+        variantDisplayKey: r.variant_display_key,
         variantThumbKey: r.variant_thumb_key,
       }));
     },
@@ -123,17 +130,23 @@ export async function serveMediaImages(
       continue;
     }
 
-    // Both keys come from columns the worker wrote; nothing here builds a derived key (root
-    // invariant 12). A subject's row always carries both files, so a thumbnail never falls back
-    // to the public one while the full size is theirs.
+    // All keys come from columns the worker wrote; nothing here builds a derived key (root
+    // invariant 12). A subject's row always carries both full and thumbnail files, so a thumbnail
+    // or 2048 px display request never falls back to the public file while the full size is
+    // theirs (D-57, D-213). When a photo is at or below 2048 px (or pre-S-41), the display column
+    // is null and falls back to the matching full column.
     const isOwnVariant = row.variantKey !== null && row.variantThumbKey !== null;
     const key = isOwnVariant
       ? request.size === 'thumbnail'
         ? row.variantThumbKey
-        : row.variantKey
+        : request.size === 'display'
+          ? (row.variantDisplayKey ?? row.variantKey)
+          : row.variantKey
       : request.size === 'thumbnail'
         ? row.publicThumbKey
-        : row.publicKey;
+        : request.size === 'display'
+          ? (row.publicDisplayKey ?? row.publicKey)
+          : row.publicKey;
     if (!key) {
       continue;
     }
