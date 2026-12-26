@@ -304,6 +304,7 @@ def test_registry_names_match_their_message_models():
             "face_reference_id": str(uuid4()),
             "subject_id": str(uuid4()),
             "event_id": str(uuid4()),
+            "cover_version": 1,
         }
         assert job.message.model_validate(body).job == name
 
@@ -385,3 +386,53 @@ def test_when_the_job_cannot_list_them_every_photo_with_a_face_in_the_event_is_u
     assert store.state.media[no_face]["processed_at"] == "earlier"
     assert store.state.media[elsewhere]["processed_at"] == "earlier"
     assert len(store.state.archived) == 1
+
+
+def test_reference_process_jumps_ahead_of_older_face_process_messages():
+    store, storage = FakeStore(), FakeStorage()
+    order = []
+
+    def record(name):
+        from app.jobs.base import JobMessage
+
+        class AnyMsg(JobMessage):
+            pass
+
+        return Job(name=name, message=AnyMsg, run=lambda ctx, msg: order.append((name, ctx.msg_id)))
+
+    first = store.send({"job": "face_process", "media_id": str(uuid4())})
+    second = store.send({"job": "blur_region", "media_id": str(uuid4())})
+    ref_first = store.send({"job": "reference_process", "face_reference_id": str(uuid4())})
+    ref_second = store.send({"job": "reference_process", "face_reference_id": str(uuid4())})
+
+    jobs = {
+        "face_process": record("face_process"),
+        "blur_region": record("blur_region"),
+        "reference_process": record("reference_process"),
+    }
+    drain(make_worker(store, storage, jobs=jobs))
+
+    assert order == [
+        ("reference_process", ref_first),
+        ("reference_process", ref_second),
+        ("face_process", first),
+        ("blur_region", second),
+    ]
+
+
+def test_startup_sweep_runs_once_when_lock_is_taken():
+    from app.loop import Worker
+
+    store, storage = FakeStore(), FakeStorage()
+    sweeps = []
+    worker = Worker(
+        store,
+        storage,
+        REGISTRY,
+        threading.Event(),
+        startup_sweep=lambda: sweeps.append("ran"),
+        poll_interval_s=0,
+    )
+    worker.step()
+    worker.step()
+    assert sweeps == ["ran"]

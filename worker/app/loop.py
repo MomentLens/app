@@ -37,7 +37,7 @@ from app.images import DecodeError
 from app.jobs import face_process, media_delete
 from app.jobs.base import ArchiveNow, Job, JobContext, JobMessage
 from app.queue import Message
-from app.storage import READ_AHEAD, ObjectMissing, Storage, StorageUnavailable
+from app.storage import READ_AHEAD, ObjectMissing, ObjectTooLarge, Storage, StorageUnavailable
 
 log = logging.getLogger("momentlens.worker.loop")
 
@@ -50,7 +50,7 @@ RETRY_WAIT_S = 5.0
 LOCK_WAIT_S = 10.0
 
 # Errors that say what went wrong in their message, so their traceback adds nothing to the log.
-_EXPECTED = (DecodeError, StorageUnavailable)
+_EXPECTED = (DecodeError, ObjectTooLarge, StorageUnavailable)
 
 
 def report_archive(
@@ -96,6 +96,7 @@ class Worker:
     jobs: Mapping[str, Job]
     stop: threading.Event
     report: Callable[..., None] = report_archive
+    startup_sweep: Callable[[], None] | None = None
     retry_wait_s: float = RETRY_WAIT_S
     poll_interval_s: float = POLL_INTERVAL_S
     lock_wait_s: float = LOCK_WAIT_S
@@ -104,6 +105,7 @@ class Worker:
     storage_wait_s: tuple[float, float] = (5.0, 60.0)
     _reconnect_wait: float = field(init=False)
     _waiting_for_lock: bool = field(init=False, default=False)
+    _startup_swept: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         self._reconnect_wait = self.reconnect_wait_s[0]
@@ -165,6 +167,14 @@ class Worker:
                 len(unhidden),
                 unhidden,
             )
+        if self.startup_sweep is not None and not self._startup_swept:
+            try:
+                self.startup_sweep()
+                self._startup_swept = True
+            except DatabaseUnavailable:
+                raise
+            except Exception:
+                log.exception("startup sweep failed; continuing to serve the queue")
         return True
 
     def _read_ahead(self, message: Message) -> None:
@@ -221,6 +231,12 @@ class Worker:
             self._final(
                 message, job.name, ids, kind="missing_object", known=True, reason=str(error)
             )
+        except ObjectTooLarge as error:
+            self._final(
+                message, job.name, ids, kind="object_too_large", known=True, reason=str(error)
+            )
+        except DecodeError as error:
+            self._final(message, job.name, ids, kind=error.kind, known=True, reason=str(error))
         except ArchiveNow as error:
             self._final(message, job.name, ids, kind=error.kind, known=True, reason=str(error))
         except StorageUnavailable as error:

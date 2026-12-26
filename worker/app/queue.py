@@ -27,8 +27,33 @@ class Message:
     body: Any
 
 
+PRIORITY_JOB = "reference_process"
+
+
 def read(cur: Cursor[Any], queue: str, visibility_timeout_s: int) -> Message | None:
-    """Reads the oldest visible message and hides it for `visibility_timeout_s`."""
+    """Reads the oldest visible `reference_process` message when one exists, otherwise the oldest
+    visible message of any job, and hides it for `visibility_timeout_s` (D-213, p5-detect-02)."""
+    table = _table(queue)
+    cur.execute(
+        sql.SQL(
+            "with next_priority as ("
+            " select msg_id from {table}"
+            " where vt <= clock_timestamp() and message->>'job' = %s"
+            " order by msg_id asc limit 1 for update skip locked"
+            ")"
+            " update {table} q"
+            " set vt = clock_timestamp() + make_interval(secs => %s),"
+            " read_ct = q.read_ct + 1"
+            " from next_priority"
+            " where q.msg_id = next_priority.msg_id"
+            " returning q.msg_id, q.read_ct, q.message"
+        ).format(table=table),
+        (PRIORITY_JOB, visibility_timeout_s),
+    )
+    row = cur.fetchone()
+    if row is not None:
+        return Message(msg_id=row[0], read_ct=row[1], body=row[2])
+
     cur.execute(
         "select msg_id, read_ct, message from pgmq.read(%s::text, %s::integer, 1::integer)",
         (queue, visibility_timeout_s),
