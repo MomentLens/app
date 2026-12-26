@@ -108,6 +108,7 @@ esac`,
 while case "$1" in *=*) true ;; *) false ;; esac; do shift; done
 case "$*" in
   git*) exec "$@" ;;
+  *"python --version") echo asked >> '${at('python-as-build-user')}'; exec "$@" ;;
   *"api build"*) ${says("build $(git -C '" + at('app') + "' rev-parse HEAD)")}; ! ${broken} build ] ;;
   *"pip install"*) ${says('worker-install')} ;;
   *fetch_model*) ${says('model-fetch')}; ! ${broken} model ] ;;
@@ -162,6 +163,55 @@ describe('deploy.sh', { concurrency: 4 }, () => {
     const skipped = await w.deploy('--skip-worker');
     assert.equal(skipped.code, 0, skipped.text);
     assert.doesNotMatch(skipped.calls, /momentlens-worker|worker-install/);
+    // Root asks the build user's Python for its version as that user.
+    assert.ok(existsSync(w.at('python-as-build-user')));
+  });
+
+  test('a commit deployed with --skip-worker is never one to go back to', posix, async (t) => {
+    const w = world(t);
+    assert.equal((await w.deploy('--branch', 'main')).code, 0);
+    w.commit({ broken: 'worker' });
+    assert.equal((await w.deploy('--branch', 'main', '--skip-worker')).code, 0);
+    assert.equal(readFileSync(w.at('state/good'), 'utf8').trim(), w.first);
+
+    w.commit({ broken: 'api' });
+    assert.equal((await w.deploy('--branch', 'main')).code, 1);
+    assert.equal(w.head(), w.first);
+  });
+
+  test('a commit pushed after the checks ran waits for the next deploy', posix, async (t) => {
+    const w = world(t);
+    const checked = w.commit({ a: '1' });
+    // Somebody merges a new migration while the checks run.
+    w.put(
+      w.at('bin/node'),
+      `#!/bin/bash
+if [ ! -e '${w.at('pushed')}' ] && [ -n "$MOMENTLENS_DEPLOY_COPY" ]; then
+  touch '${w.at('pushed')}' '${w.at('origin/supabase/migrations/20260202000000_b.sql')}'
+  git -C '${w.at('origin')}' add -A
+  git -C '${w.at('origin')}' -c user.name=t -c user.email=t@t commit -qm late --no-verify
+fi
+echo v26.1.0
+`,
+      0o755,
+    );
+    const { code, text, calls } = await w.deploy('--branch', 'main');
+    assert.equal(code, 0, text);
+    assert.ok(existsSync(w.at('pushed')));
+    assert.match(calls, new RegExp(`build ${checked}`));
+    assert.equal(w.head(), checked);
+    assert.match((await w.deploy('--branch', 'main')).text, /The database lacks: 20260202000000_b/);
+  });
+
+  test('a branch rewound on GitHub stops before anything restarts', posix, async (t) => {
+    const w = world(t);
+    w.commit({ a: '1' });
+    assert.equal((await w.deploy('--branch', 'main')).code, 0);
+    w.git(w.at('origin'), 'reset', '-q', '--hard', w.first);
+    const { code, text, calls } = await w.deploy('--branch', 'main');
+    assert.equal(code, 1);
+    assert.match(text, /Not possible to fast-forward/);
+    assert.doesNotMatch(calls, /restart/);
   });
 
   for (const [part, before] of [
