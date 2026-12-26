@@ -11,6 +11,11 @@ startup right after acquiring the queue advisory lock rather than on a fixed-hou
    `backups/`, `PROBE_KEY`, and any in-flight recent uploads.
 3. `enqueue_unpublished_reprocesses`: enqueues one `reprocess` job per live event holding an
    unpublished versioned photo (`p6-account-02`).
+4. `enqueue_unprocessed_covers`: enqueues one `cover_process` job per live event whose cover has
+   not been through it: a cover from before S-41, or one whose job failed for good.
+
+The cover sweep runs first. It touches only Postgres, so an R2 outage that ends the others early
+cannot leave covers hidden until the next start.
 """
 
 from __future__ import annotations
@@ -103,9 +108,18 @@ def enqueue_unpublished_reprocesses(store: Store) -> int:
     return count
 
 
+def enqueue_unprocessed_covers(store: Store) -> int:
+    """Enqueues one `cover_process` job per live event whose cover nobody can see yet."""
+    count = store.enqueue_unprocessed_covers()
+    if count:
+        log.info("startup sweep enqueued %d cover_process job(s) for unprocessed covers", count)
+    return count
+
+
 def run_startup_sweep(store: Store, storage: Storage) -> None:
-    """Runs all three startup sweeps in order: expired retention, orphan R2 cleanup, then
-    reprocess recovery."""
+    """Runs all four startup sweeps in order: cover recovery, expired retention, orphan R2
+    cleanup, then reprocess recovery."""
+    enqueue_unprocessed_covers(store)
     purge_expired_events(store, storage)
     clean_orphan_objects(store, storage)
     enqueue_unpublished_reprocesses(store)
