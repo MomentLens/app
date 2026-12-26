@@ -17,6 +17,7 @@ import logging
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Any
 from uuid import UUID
@@ -57,6 +58,30 @@ class MediaRow:
     # deleted_at is set. Nobody can restore the photo, so every job but media_delete skips it
     # (D-130).
     deleted: bool
+    # 2048 px viewer display file key, or None when the photo is <= 2048 px (D-213).
+    public_display_key: str | None = None
+
+
+@dataclass(frozen=True)
+class EventCoverRow:
+    """An event's cover columns as cover_process reads them (D-213)."""
+
+    id: UUID
+    cover_key: str | None
+    cover_public_key: str | None
+    cover_version: int
+    processed: bool
+    deleted: bool
+
+
+@dataclass(frozen=True)
+class ExpiredEventRow:
+    """A soft-deleted event past D-184's 14-day window, returned by expired_deleted_events()."""
+
+    id: UUID
+    cover_key: str | None
+    cover_public_key: str | None
+    deleted_at: datetime
 
 
 @dataclass(frozen=True)
@@ -141,12 +166,14 @@ class NewFace:
 
 @dataclass(frozen=True)
 class DnpSubject:
-    """One dnp_subject row: a Do Not Publish subject in a photo and the keys of their own file
-    and thumbnail, at the media row's variant_version (arch:dnp_subject)."""
+    """One dnp_subject row: a Do Not Publish subject in a photo and the keys of their own file,
+    thumbnail, and optional 2048 px display file, at the media row's variant_version
+    (arch:dnp_subject, D-213)."""
 
     subject_id: UUID
     variant_key: str
     variant_thumb_key: str
+    variant_display_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -269,6 +296,7 @@ class Tx:
         public_thumb_key: str,
         faces: list[NewFace],
         subjects: list[DnpSubject],
+        public_display_key: str | None = None,
     ) -> bool:
         """Publishes a row no job has written yet with its faces and subjects. False when no row
         matched, and then nothing is written.
@@ -283,6 +311,7 @@ class Tx:
             "update public.media"
             " set width = %(width)s, height = %(height)s,"
             " public_key = %(public)s, public_thumb_key = %(thumb)s,"
+            " public_display_key = %(display)s,"
             " variant_version = variant_version + 1, processed_at = now()"
             " where id = %(id)s and variant_version = 0",
             {
@@ -291,6 +320,7 @@ class Tx:
                 "height": height,
                 "public": public_key,
                 "thumb": public_thumb_key,
+                "display": public_display_key,
             },
         )
         if self._cur.rowcount != 1:
@@ -329,6 +359,7 @@ class Tx:
         public_thumb_key: str,
         subjects: list[DnpSubject],
         face_subjects: Sequence[tuple[UUID, UUID | None, bool]] = (),
+        public_display_key: str | None = None,
     ) -> bool:
         """Points the row and its subjects at a regeneration's files. False when no row matched,
         and then nothing is written.
@@ -345,6 +376,7 @@ class Tx:
         self._cur.execute(
             "update public.media"
             " set public_key = %(public)s, public_thumb_key = %(thumb)s,"
+            " public_display_key = %(display)s,"
             " variant_version = variant_version + 1,"
             " processed_at = coalesce(processed_at, now())"
             " where id = %(id)s and variant_version = %(version)s and variant_version > 0",
@@ -353,6 +385,7 @@ class Tx:
                 "version": read_version,
                 "public": public_key,
                 "thumb": public_thumb_key,
+                "display": public_display_key,
             },
         )
         if self._cur.rowcount != 1:
@@ -365,17 +398,20 @@ class Tx:
         self,
         media_id: UUID,
         read_version: int,
-        files: tuple[str, str, list[DnpSubject]] | None,
+        files: tuple[str, str, list[DnpSubject]]
+        | tuple[str, str, str | None, list[DnpSubject]]
+        | None,
         faces: Sequence[FaceUpdate],
     ) -> bool:
         """One photo's part of reprocess: its face rows' new matches and, when its blurred faces
-        changed, its new files (D-178). False when the row was deleted or rewritten since the job
-        read it, and then nothing is written.
+        changed, its new files (D-178, D-213). False when the row was deleted or rewritten since
+        the job read it, and then nothing is written.
 
-        `files` is the public key, the public thumbnail key and the subjects, at read_version + 1.
-        The row's variant_version goes up by one with them (root invariant 2) and processed_at is
-        left as it is: reprocess never publishes (arch §5). Every file is in R2 before this runs,
-        so a published row never points at a file that is not there (root invariant 1).
+        When `files` is present, variant_version goes up by one (root invariant 2) and
+        processed_at is set via `coalesce(processed_at, now())` so a photo unpublished by an
+        earlier failed reprocess is republished only once its rebuilt files are in R2 (D-213,
+        p5-render-01, root invariant 1). When `files` is None, media is untouched so an untouched
+        unpublished photo stays unpublished.
         """
         self._cur.execute(
             "select 1 from public.media where id = %s and variant_version = %s"
@@ -385,12 +421,18 @@ class Tx:
         if self._cur.fetchone() is None:
             return False
         if files is not None:
-            public_key, public_thumb_key, subjects = files
+            if len(files) == 4:
+                public_key, public_thumb_key, public_display_key, subjects = files
+            else:
+                public_key, public_thumb_key, subjects = files
+                public_display_key = None
             self._cur.execute(
                 "update public.media"
-                " set public_key = %s, public_thumb_key = %s, variant_version = variant_version + 1"
+                " set public_key = %s, public_thumb_key = %s, public_display_key = %s,"
+                " variant_version = variant_version + 1,"
+                " processed_at = coalesce(processed_at, now())"
                 " where id = %s",
-                (public_key, public_thumb_key, media_id),
+                (public_key, public_thumb_key, public_display_key, media_id),
             )
             self._replace_subjects(media_id, subjects)
         if faces:
@@ -415,6 +457,20 @@ class Tx:
                 ],
             )
         return True
+
+    def finish_cover_process(
+        self, event_id: UUID, read_version: int, cover_public_key: str
+    ) -> bool:
+        """Publishes a processed event cover at `read_version` after its blurred file (if any) is
+        in R2 (root invariant 1, D-213). False when a newer cover replaced it or the event went."""
+        self._cur.execute(
+            "update public.event"
+            " set cover_public_key = %s, cover_processed_at = now()"
+            " where id = %s and cover_version = %s and cover_key is not null"
+            " and deleted_at is null and cover_processed_at is null",
+            (cover_public_key, event_id, read_version),
+        )
+        return self._cur.rowcount == 1
 
     def enqueue_reprocess(self, subject_id: UUID, event_id: UUID) -> None:
         """Sends reprocess for one subject in one event through the migration's one sender,
@@ -442,8 +498,18 @@ class Tx:
         if subjects:
             self._cur.executemany(
                 "insert into public.dnp_subject"
-                " (media_id, subject_id, variant_key, variant_thumb_key) values (%s, %s, %s, %s)",
-                [(media_id, s.subject_id, s.variant_key, s.variant_thumb_key) for s in subjects],
+                " (media_id, subject_id, variant_key, variant_thumb_key, variant_display_key)"
+                " values (%s, %s, %s, %s, %s)",
+                [
+                    (
+                        media_id,
+                        s.subject_id,
+                        s.variant_key,
+                        s.variant_thumb_key,
+                        s.variant_display_key,
+                    )
+                    for s in subjects
+                ],
             )
 
 
@@ -617,8 +683,8 @@ class Store:
         with self._statement() as cur:
             cur.execute(
                 "select id, event_id, upload_key, upload_thumb_key, content_hash, public_key,"
-                " public_thumb_key, variant_version, processed_at is not null,"
-                " deleted_at is not null from public.media where id = %s",
+                " public_thumb_key, public_display_key, variant_version,"
+                " processed_at is not null, deleted_at is not null from public.media where id = %s",
                 (media_id,),
             )
             row = cur.fetchone()
@@ -632,9 +698,10 @@ class Store:
             content_hash=row[4],
             public_key=row[5],
             public_thumb_key=row[6],
-            variant_version=row[7],
-            published=bool(row[8]),
-            deleted=bool(row[9]),
+            public_display_key=row[7],
+            variant_version=row[8],
+            published=bool(row[9]),
+            deleted=bool(row[10]),
         )
 
     def blur_regions(self, media_id: UUID) -> list[BlurRegion]:
@@ -668,7 +735,7 @@ class Store:
         with self._statement(binary=True) as cur:
             cur.execute(
                 "select m.id, m.event_id, m.upload_key, m.upload_thumb_key, m.content_hash,"
-                " m.public_key, m.public_thumb_key, m.variant_version,"
+                " m.public_key, m.public_thumb_key, m.public_display_key, m.variant_version,"
                 f" m.processed_at is not null, {_FACE_COLUMNS}"
                 " from public.media m join public.face f on f.media_id = m.id"
                 " where m.event_id = %s and m.deleted_at is null and m.variant_version > 0"
@@ -688,24 +755,33 @@ class Store:
                     content_hash=r[4],
                     public_key=r[5],
                     public_thumb_key=r[6],
-                    variant_version=r[7],
-                    published=bool(r[8]),
+                    public_display_key=r[7],
+                    variant_version=r[8],
+                    published=bool(r[9]),
                     deleted=False,
                 )
                 photo = photos[r[0]] = EventPhoto(row=row, faces=[])
-            photo.faces.append(_stored_face(r[9:]))
+            photo.faces.append(_stored_face(r[10:]))
         return list(photos.values())
 
     def dnp_subjects(self, media_id: UUID) -> list[DnpSubject]:
         """The photo's dnp_subject rows, so a regeneration can delete the files they replace."""
         with self._statement() as cur:
             cur.execute(
-                "select subject_id, variant_key, variant_thumb_key from public.dnp_subject"
-                " where media_id = %s order by subject_id",
+                "select subject_id, variant_key, variant_thumb_key, variant_display_key"
+                " from public.dnp_subject where media_id = %s order by subject_id",
                 (media_id,),
             )
             rows = cur.fetchall()
-        return [DnpSubject(subject_id=r[0], variant_key=r[1], variant_thumb_key=r[2]) for r in rows]
+        return [
+            DnpSubject(
+                subject_id=r[0],
+                variant_key=r[1],
+                variant_thumb_key=r[2],
+                variant_display_key=r[3],
+            )
+            for r in rows
+        ]
 
     def clustered_faces(self, event_id: UUID) -> list[ClusterFace]:
         """Every unmatched face already in an Unknown cluster in the event, for clustering a new
@@ -762,6 +838,96 @@ class Store:
         return ReferenceRow(
             id=row[0], event_id=row[1], subject_id=row[2], photo_key=row[3], status=row[4]
         )
+
+    # --- event covers and startup sweeps (D-213) --------------------------------------------
+
+    def event_cover_for_job(self, event_id: UUID) -> EventCoverRow | None:
+        """The event cover columns cover_process reads, or None when the event is gone."""
+        with self._statement() as cur:
+            cur.execute(
+                "select id, cover_key, cover_public_key, cover_version,"
+                " cover_processed_at is not null, deleted_at is not null"
+                " from public.event where id = %s",
+                (event_id,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return EventCoverRow(
+            id=row[0],
+            cover_key=row[1],
+            cover_public_key=row[2],
+            cover_version=row[3],
+            processed=bool(row[4]),
+            deleted=bool(row[5]),
+        )
+
+    def enqueue_unpublished_reprocesses(self) -> int:
+        """Startup sweep helper: enqueues one reprocess per live event holding an unpublished
+        versioned photo (p6-account-02, D-213)."""
+        with self._statement() as cur:
+            cur.execute("select public.enqueue_unpublished_reprocesses()")
+            row = cur.fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
+
+    def expired_deleted_events(self) -> list[ExpiredEventRow]:
+        """Soft-deleted events past D-184's 14-day window (D-213)."""
+        with self._statement() as cur:
+            cur.execute(
+                "select id, cover_key, cover_public_key, deleted_at"
+                " from public.expired_deleted_events()"
+            )
+            rows = cur.fetchall()
+        return [
+            ExpiredEventRow(id=r[0], cover_key=r[1], cover_public_key=r[2], deleted_at=r[3])
+            for r in rows
+        ]
+
+    def event_media_ids(self, event_id: UUID) -> list[UUID]:
+        """Every media id belonging to `event_id`, deleted or live, for R2 deletion before hard
+        delete."""
+        with self._statement() as cur:
+            cur.execute("select id from public.media where event_id = %s order by id", (event_id,))
+            return [row[0] for row in cur.fetchall()]
+
+    def event_reference_keys(self, event_id: UUID) -> list[str]:
+        """Every reference photo key belonging to `event_id`, for R2 deletion before hard delete."""
+        with self._statement() as cur:
+            cur.execute(
+                "select photo_key from public.face_reference where event_id = %s order by id",
+                (event_id,),
+            )
+            return [row[0] for row in cur.fetchall() if row[0]]
+
+    def delete_expired_event(self, event_id: UUID) -> bool:
+        """Hard-deletes one event only when past D-184's 14-day window (D-213)."""
+        with self._statement() as cur:
+            cur.execute("select public.delete_expired_event(%s)", (event_id,))
+            row = cur.fetchone()
+        return bool(row and row[0])
+
+    def referenced_r2_keys(self) -> set[str]:
+        """Every R2 object key currently referenced by any live Postgres row, for startup orphan
+        cleanup (D-213). Never omits upload keys of live photos."""
+        with self._statement() as cur:
+            cur.execute(
+                "select key from ("
+                " select unnest(array["
+                "  upload_key, upload_thumb_key, public_key, public_thumb_key, public_display_key"
+                " ]) as key from public.media where deleted_at is null"
+                " union all"
+                " select unnest(array["
+                "  variant_key, variant_thumb_key, variant_display_key"
+                " ]) as key from public.dnp_subject"
+                " union all"
+                " select unnest(array[cover_key, cover_public_key]) as key from public.event"
+                " union all"
+                " select avatar_key as key from public.profile"
+                " union all"
+                " select photo_key as key from public.face_reference"
+                ") referenced where key is not null"
+            )
+            return {row[0] for row in cur.fetchall()}
 
     # --- internals --------------------------------------------------------------------------
 

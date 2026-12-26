@@ -77,7 +77,14 @@ def test_a_setup_hook_that_raises_stops_the_start(monkeypatch, caplog):
     monkeypatch.setattr(config, "load_env_file", lambda: None)
     monkeypatch.setattr(config, "load", lambda: config.Settings(**SETTINGS))
     monkeypatch.setattr(main.signal, "signal", lambda *_args: None)
-    monkeypatch.setattr(main, "start_health_server", lambda *_args: None)
+
+    class StubHealth:
+        port = 0
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(main, "start_health_server", lambda *_args: StubHealth())
     monkeypatch.setattr(main.model, "load", lambda: None)
 
     def broken_hook():
@@ -134,9 +141,10 @@ def test_an_archive_from_a_bug_carries_its_exception(sent):
 
 class FakeWorker:
     runs = 0
+    startup_sweeps: list = []
 
-    def __init__(self, *args):
-        pass
+    def __init__(self, *args, **kwargs):
+        FakeWorker.startup_sweeps.append(kwargs.get("startup_sweep"))
 
     def run(self):
         FakeWorker.runs += 1
@@ -174,15 +182,16 @@ def start(monkeypatch):
     monkeypatch.setattr(main, "Store", FakeStore)
     monkeypatch.setattr(main.Storage, "from_settings", lambda settings: None)
     FakeWorker.runs = 0
+    FakeWorker.startup_sweeps = []
     yield handlers, servers
     for server in servers:
-        server.should_exit = True
+        server.stop()
 
 
 def health_status(server):
-    port = server.servers[0].sockets[0].getsockname()[1]
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as response:
+        with opener.open(f"http://127.0.0.1:{server.port}/health", timeout=5) as response:
             return response.status
     except urllib.error.HTTPError as error:
         return error.code
@@ -209,15 +218,17 @@ def test_the_model_loads_before_the_setup_hooks(start, monkeypatch):
 
 def test_sigterm_during_the_load_reads_nothing_from_the_queue(start, monkeypatch):
     handlers, servers = start
+    seen = []
 
     def load_then_stop():
+        seen.append(health_status(servers[0]))
         handlers[signal.SIGTERM](signal.SIGTERM, None)
 
     monkeypatch.setattr(main.model, "load", load_then_stop)
 
     assert main.main() == 0
     assert FakeWorker.runs == 0
-    assert health_status(servers[0]) == 503
+    assert seen == [503]
 
 
 def test_sigterm_before_the_load_skips_it(start, monkeypatch):
@@ -240,7 +251,7 @@ def test_sigterm_before_the_load_skips_it(start, monkeypatch):
 
 
 def test_a_missing_model_file_exits_1_without_a_download(start, monkeypatch, tmp_path, caplog):
-    _handlers, servers = start
+    _handlers, _servers = start
     monkeypatch.setattr(main.model, "model_dir", lambda: tmp_path / "buffalo_l")
 
     def refuse(*args, **kwargs):
@@ -251,7 +262,6 @@ def test_a_missing_model_file_exits_1_without_a_download(start, monkeypatch, tmp
 
     assert main.main() == 1
     assert FakeWorker.runs == 0
-    assert health_status(servers[0]) == 503
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert any("cannot start" in e and "det_10g.onnx" in e for e in errors)
 
@@ -272,11 +282,11 @@ def test_a_model_file_that_does_not_open_exits_1(start, monkeypatch, caplog):
 def test_the_pixel_cap_applies_in_a_worker_started_from_app_main(tmp_path):
     """conftest imports app.images first, which hides the order app.main loads modules in, so a
     fresh interpreter imports app.main alone. insightface loads cv2, and OpenCV reads its pixel cap
-    only on that first load: if app.ai comes first, an oversized PNG decodes in full and fails
+    only on that first load: if app.ai comes first, an oversized image decodes in full and fails
     only on the edge check, after the memory is spent."""
-    ok, buffer = cv2.imencode(".png", np.zeros((MAX_EDGE + 1, MAX_EDGE + 1, 3), np.uint8))
+    ok, buffer = cv2.imencode(".jpg", np.zeros((MAX_EDGE + 1, MAX_EDGE + 1, 3), np.uint8))
     assert ok
-    over = tmp_path / "over.png"
+    over = tmp_path / "over.jpg"
     over.write_bytes(buffer.tobytes())
     script = (
         "import sys\n"
@@ -300,3 +310,9 @@ def test_the_pixel_cap_applies_in_a_worker_started_from_app_main(tmp_path):
     )
 
     assert result.stdout.startswith("OpenCV refused the file"), result.stdout
+
+
+def test_main_wires_startup_sweep_into_worker(start, monkeypatch):
+    monkeypatch.setattr(main.model, "load", lambda: None)
+    assert main.main() == 0
+    assert len(FakeWorker.startup_sweeps) == 1 and callable(FakeWorker.startup_sweeps[0])

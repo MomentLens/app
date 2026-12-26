@@ -44,3 +44,43 @@ def test_the_pixel_cap_is_set_before_opencv_loads():
         cv2.imdecode(np.frombuffer(over, np.uint8), images.DECODE_FLAGS)
     with pytest.raises(DecodeError, match="refused"):
         images.dimensions(over)
+
+
+def _jpeg_with_sos_count(scans: int) -> bytes:
+    """Minimal byte stream with JPEG magic bytes and `scans` SOS (FF DA) marker headers."""
+    # Each SOS segment has 2-byte length = 2 (no header payload) followed by a dummy byte.
+    return b"\xff\xd8\xff\xe0\x00\x02" + (b"\xff\xda\x00\x02\x00" * scans) + b"\xff\xd9"
+
+
+def test_non_jpeg_bytes_are_rejected_even_when_valid_png_or_webp():
+    png_ok, png_buf = cv2.imencode(".png", np.zeros((32, 32, 3), np.uint8))
+    webp_ok, webp_buf = cv2.imencode(".webp", np.zeros((32, 32, 3), np.uint8))
+    assert png_ok and webp_ok
+    for payload in (png_buf.tobytes(), webp_buf.tobytes()):
+        with pytest.raises(DecodeError, match="JPEG"):
+            images.decode(payload)
+
+
+def test_jpeg_with_over_32_sos_scans_is_rejected_before_decoding():
+    with pytest.raises(DecodeError, match="scans"):
+        images.decode(_jpeg_with_sos_count(images.MAX_JPEG_SCANS + 1))
+
+
+def test_jpeg_sos_limit_allows_up_to_32_scans():
+    assert images.count_jpeg_scans(_jpeg_with_sos_count(images.MAX_JPEG_SCANS)) == (
+        images.MAX_JPEG_SCANS
+    )
+
+
+def test_decode_timeout_kills_hung_subprocess_and_next_decode_recovers(monkeypatch):
+    # A helper subprocess that reads one length-prefixed frame and sleeps instead of replying.
+    hang_code = "import sys, time; sys.stdin.buffer.read(4); time.sleep(10)"
+    monkeypatch.setattr(images, "_DECODER_CMD", [images.sys.executable, "-c", hang_code])
+    images.close_decoder()
+
+    with pytest.raises(images.DecodeTimeoutError, match="timed out"):
+        images.decode(jpeg(64, 64), timeout_s=0.2)
+
+    # Restore the real decoder command and verify a fresh subprocess decodes normally.
+    monkeypatch.undo()
+    assert images.dimensions(jpeg(64, 48)) == (64, 48)

@@ -12,6 +12,7 @@ import copy
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -22,7 +23,9 @@ from app.ai.model import FaceModel
 from app.db import (
     BlurRegion,
     DnpSubject,
+    EventCoverRow,
     EventPhoto,
+    ExpiredEventRow,
     FaceUpdate,
     LockedMedia,
     MediaRow,
@@ -32,8 +35,8 @@ from app.db import (
     StoredFace,
 )
 from app.images import cv2
-from app.queue import Message
-from app.storage import ObjectMissing
+from app.queue import PRIORITY_JOB, Message
+from app.storage import ObjectMissing, ObjectTooLarge, StoredObject
 
 
 class Crash(BaseException):
@@ -65,6 +68,10 @@ class State:
     faces: dict[UUID, list[dict[str, Any]]] = field(default_factory=dict)
     # A photo's dnp_subject rows.
     subjects: dict[UUID, list[DnpSubject]] = field(default_factory=dict)
+    # Events by id: cover_key, cover_public_key, cover_version, cover_processed_at, deleted_at.
+    events: dict[UUID, dict[str, Any]] = field(default_factory=dict)
+    # Referenced profile avatar keys.
+    avatars: set[str] = field(default_factory=set)
 
 
 class FakeTx:
@@ -114,6 +121,7 @@ class FakeTx:
         public_thumb_key: str,
         faces: list[NewFace],
         subjects: list[DnpSubject],
+        public_display_key: str | None = None,
     ) -> bool:
         self._store.fault("finish_face_process")
         row = self._state.media.get(media_id)
@@ -124,6 +132,7 @@ class FakeTx:
             height=height,
             public_key=public_key,
             public_thumb_key=public_thumb_key,
+            public_display_key=public_display_key,
             variant_version=1,
             processed_at="now",
         )
@@ -142,6 +151,7 @@ class FakeTx:
         public_thumb_key: str,
         subjects: list[DnpSubject],
         face_subjects: Any = (),
+        public_display_key: str | None = None,
     ) -> bool:
         self._store.fault("finish_blur_region")
         row = self._state.media.get(media_id)
@@ -150,6 +160,7 @@ class FakeTx:
         row.update(
             public_key=public_key,
             public_thumb_key=public_thumb_key,
+            public_display_key=public_display_key,
             variant_version=read_version + 1,
             processed_at=row["processed_at"] or "now",
         )
@@ -175,11 +186,17 @@ class FakeTx:
         ):
             return False
         if files is not None:
-            public_key, public_thumb_key, subjects = files
+            if len(files) == 4:
+                public_key, public_thumb_key, public_display_key, subjects = files
+            else:
+                public_key, public_thumb_key, subjects = files
+                public_display_key = None
             row.update(
                 public_key=public_key,
                 public_thumb_key=public_thumb_key,
+                public_display_key=public_display_key,
                 variant_version=read_version + 1,
+                processed_at=row["processed_at"] or "now",
             )
             self._state.subjects[media_id] = list(subjects)
         by_id = {f.id: f for f in faces}
@@ -196,6 +213,22 @@ class FakeTx:
                     dnp_subject_id=new.dnp_subject_id,
                     dnp_shared=new.dnp_shared,
                 )
+        return True
+
+    def finish_cover_process(
+        self, event_id: UUID, read_version: int, cover_public_key: str
+    ) -> bool:
+        self._store.fault("finish_cover_process")
+        row = self._state.events.get(event_id)
+        if (
+            row is None
+            or row["deleted_at"] is not None
+            or row["cover_key"] is None
+            or row["cover_version"] != read_version
+            or row["cover_processed_at"] is not None
+        ):
+            return False
+        row.update(cover_public_key=cover_public_key, cover_processed_at="now")
         return True
 
     def enqueue_reprocess(self, subject_id: UUID, event_id: UUID) -> None:
@@ -257,6 +290,17 @@ class FakeStore:
         self.state.messages[msg_id] = FakeMessage(msg_id, body, read_ct, hidden)
         return msg_id
 
+    def add_event(self, event_id: UUID | None = None, **overrides: Any) -> UUID:
+        event_id = event_id or uuid4()
+        self.state.events[event_id] = {
+            "cover_key": None,
+            "cover_public_key": None,
+            "cover_version": 0,
+            "cover_processed_at": None,
+            "deleted_at": None,
+        } | overrides
+        return event_id
+
     def add_media(self, media_id: UUID | None = None, **overrides: Any) -> UUID:
         media_id = media_id or uuid4()
         self.state.media[media_id] = {
@@ -266,6 +310,7 @@ class FakeStore:
             "content_hash": "0" * 64,
             "public_key": None,
             "public_thumb_key": None,
+            "public_display_key": None,
             "variant_version": 0,
             "width": None,
             "height": None,
@@ -384,7 +429,10 @@ class FakeStore:
         visible = [m for m in self.state.messages.values() if not m.hidden]
         if not visible:
             return None
-        message = min(visible, key=lambda m: m.msg_id)
+        priority = [
+            m for m in visible if isinstance(m.body, dict) and m.body.get("job") == PRIORITY_JOB
+        ]
+        message = min(priority or visible, key=lambda m: m.msg_id)
         message.read_ct += 1
         message.hidden = True
         return Message(message.msg_id, message.read_ct, copy.deepcopy(message.body))
@@ -428,10 +476,134 @@ class FakeStore:
             content_hash=row["content_hash"],
             public_key=row["public_key"],
             public_thumb_key=row["public_thumb_key"],
+            public_display_key=row.get("public_display_key"),
             variant_version=row["variant_version"],
             published=row["processed_at"] is not None,
             deleted=row["deleted_at"] is not None,
         )
+
+    def event_cover_for_job(self, event_id: UUID) -> EventCoverRow | None:
+        self.fault("event_cover_for_job")
+        row = self.state.events.get(event_id)
+        if row is None:
+            return None
+        return EventCoverRow(
+            id=event_id,
+            cover_key=row["cover_key"],
+            cover_public_key=row["cover_public_key"],
+            cover_version=row["cover_version"],
+            processed=row["cover_processed_at"] is not None,
+            deleted=row["deleted_at"] is not None,
+        )
+
+    def enqueue_unpublished_reprocesses(self) -> int:
+        events = sorted(
+            {
+                r["event_id"]
+                for r in self.state.media.values()
+                if r["deleted_at"] is None
+                and r["processed_at"] is None
+                and r["variant_version"] > 0
+                and self.state.events.get(r["event_id"], {}).get("deleted_at") is None
+            },
+            key=str,
+        )
+        enqueued = 0
+        for ev in events:
+            already = any(
+                m.read_ct == 0
+                and isinstance(m.body, dict)
+                and m.body.get("job") == "reprocess"
+                and m.body.get("event_id") == str(ev)
+                for m in self.state.messages.values()
+            )
+            if not already:
+                self.send(
+                    {
+                        "job": "reprocess",
+                        "subject_id": "00000000-0000-0000-0000-000000000000",
+                        "event_id": str(ev),
+                    }
+                )
+                enqueued += 1
+        return enqueued
+
+    def expired_deleted_events(self) -> list[ExpiredEventRow]:
+        cutoff = datetime.now(UTC) - timedelta(days=14)
+        out = []
+        for ev_id, row in self.state.events.items():
+            deleted_at = row.get("deleted_at")
+            if isinstance(deleted_at, datetime) and deleted_at <= cutoff:
+                out.append(
+                    ExpiredEventRow(
+                        id=ev_id,
+                        cover_key=row["cover_key"],
+                        cover_public_key=row["cover_public_key"],
+                        deleted_at=deleted_at,
+                    )
+                )
+        return sorted(out, key=lambda e: (e.deleted_at, str(e.id)))
+
+    def event_media_ids(self, event_id: UUID) -> list[UUID]:
+        return sorted(
+            (m for m, r in self.state.media.items() if r["event_id"] == event_id), key=str
+        )
+
+    def event_reference_keys(self, event_id: UUID) -> list[str]:
+        return [
+            r["photo_key"]
+            for r in self.state.references.values()
+            if r["event_id"] == event_id and r.get("photo_key")
+        ]
+
+    def delete_expired_event(self, event_id: UUID) -> bool:
+        cutoff = datetime.now(UTC) - timedelta(days=14)
+        row = self.state.events.get(event_id)
+        if (
+            row is None
+            or not isinstance(row.get("deleted_at"), datetime)
+            or row["deleted_at"] > cutoff
+        ):
+            return False
+        del self.state.events[event_id]
+        for media_id in [m for m, r in self.state.media.items() if r["event_id"] == event_id]:
+            del self.state.media[media_id]
+            self.state.faces.pop(media_id, None)
+            self.state.subjects.pop(media_id, None)
+            self.state.regions.pop(media_id, None)
+        for ref_id in [r for r, v in self.state.references.items() if v["event_id"] == event_id]:
+            del self.state.references[ref_id]
+        return True
+
+    def referenced_r2_keys(self) -> set[str]:
+        keys: set[str] = set()
+        for r in self.state.media.values():
+            if r["deleted_at"] is None:
+                for col in (
+                    "upload_key",
+                    "upload_thumb_key",
+                    "public_key",
+                    "public_thumb_key",
+                    "public_display_key",
+                ):
+                    if r.get(col):
+                        keys.add(r[col])
+        for subs in self.state.subjects.values():
+            for s in subs:
+                keys.add(s.variant_key)
+                keys.add(s.variant_thumb_key)
+                if s.variant_display_key:
+                    keys.add(s.variant_display_key)
+        for e in self.state.events.values():
+            if e.get("cover_key"):
+                keys.add(e["cover_key"])
+            if e.get("cover_public_key"):
+                keys.add(e["cover_public_key"])
+        for ref in self.state.references.values():
+            if ref.get("photo_key"):
+                keys.add(ref["photo_key"])
+        keys.update(self.state.avatars)
+        return keys
 
     def reference_for_job(self, reference_id: UUID) -> ReferenceRow | None:
         self.fault("reference_for_job")
@@ -521,6 +693,7 @@ class FakeStorage:
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes | list[bytes]] = {}
+        self.modified: dict[str, datetime] = {}
         self.reads: list[str] = []
         # Every PUT as (key, content type), and every DELETE by key, in order, failed ones included.
         self.puts: list[tuple[str, str]] = []
@@ -539,19 +712,20 @@ class FakeStorage:
         # What the loop last asked to fetch ahead, one entry per message.
         self.ahead: list[list[str]] = []
 
-    def read_ahead(self, keys: list[str]) -> None:
+    def read_ahead(self, keys: list[str], *, max_bytes: int | None = None) -> None:
         self.ahead.append(list(keys))
 
-    def read(self, key: str) -> bytes:
+    def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
         self.reads.append(key)
         if self.read_faults:
             raise self.read_faults.pop(0)
         value = self.objects.get(key)
         if value is None:
             raise ObjectMissing(f"no object at {key}")
-        if isinstance(value, list):
-            return value.pop(0) if len(value) > 1 else value[0]
-        return value
+        data = (value.pop(0) if len(value) > 1 else value[0]) if isinstance(value, list) else value
+        if max_bytes is not None and len(data) > max_bytes:
+            raise ObjectTooLarge(f"{key} is {len(data)} bytes, over the {max_bytes}-byte cap")
+        return data
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.puts.append((key, content_type))
@@ -565,9 +739,16 @@ class FakeStorage:
             raise self.delete_faults.pop(0)
         self.objects.pop(key, None)
 
-    def list(self, prefix: str) -> list[str]:
+    def list_objects(self, prefix: str) -> list[StoredObject]:
         self.lists.append(prefix)
-        return sorted(k for k in self.objects if k.startswith(prefix))
+        return [
+            StoredObject(key=k, last_modified=self.modified.get(k))
+            for k in sorted(self.objects)
+            if k.startswith(prefix)
+        ]
+
+    def list(self, prefix: str) -> list[str]:
+        return [obj.key for obj in self.list_objects(prefix)]
 
     def reachable(self) -> bool:
         self.probes += 1

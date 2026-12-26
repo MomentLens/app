@@ -66,7 +66,7 @@ def run(ctx: JobContext, message: Message) -> None:
     # The key comes from the row, which the API wrote (root invariant 12). Verify SHA-256 against
     # media.content_hash before decoding or running detection (root invariant 7, D-212). Read as
     # stored: Stage 1 already turned it upright (D-99).
-    raw = ctx.storage.read(row.upload_key)
+    raw = ctx.storage.read(row.upload_key, max_bytes=storage.MAX_PHOTO_BYTES)
     try:
         storage.verify_hash(raw, row.content_hash, row.upload_key)
     except HashMismatch as error:
@@ -145,6 +145,7 @@ def run(ctx: JobContext, message: Message) -> None:
             files.public_thumb_key,
             new_faces,
             files.subjects,
+            files.public_display_key,
         )
 
     ctx.commit(write)
@@ -153,6 +154,7 @@ def run(ctx: JobContext, message: Message) -> None:
         variants.delete_attempt(ctx.storage, where, files.written)
         log.info("%s the row changed or went before the update, so nothing was written", where)
         return
+    variants.delete_replaced(ctx.storage, where, row, (), files)
     log.info(
         "%s published at %sx%s, variant_version=1, %d face(s), %d blurred in the public file,"
         " %d Do Not Publish subject(s), %d region(s), match threshold %s",

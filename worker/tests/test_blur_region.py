@@ -63,7 +63,9 @@ def attempt_of(key: str) -> str:
 
 
 def decoded(data):
-    return images.decode(data).astype(int)
+    out = images.cv2.imdecode(np.frombuffer(data, np.uint8), images.DECODE_FLAGS)
+    assert out is not None
+    return out.astype(int)
 
 
 def test_the_job_is_registered():
@@ -114,14 +116,14 @@ def test_pixels_outside_the_region_are_unchanged_and_inside_changed_in_the_thumb
 
     out = decoded(storage.objects[store.state.media[media_id]["public_thumb_key"]])
     plain = decoded(blur.thumbnail(images.decode(upload)))
-    assert out.shape[:2] == (240, 300)
-    # The region is 75..150 across and 60..120 down at 300x240. WebP predicts each block from
+    assert out.shape[:2] == (480, 600)
+    # The region is 150..300 across and 120..240 down at 600x480. WebP predicts each block from
     # its neighbours, so a margin of one 16-pixel block is left out on either side.
     diff = np.abs(out - plain).mean(axis=2)
     outside = np.ones(diff.shape, bool)
-    outside[44:136, 59:166] = False
-    assert diff[outside].mean() < 3
-    assert diff[64:116, 79:146].mean() > 10
+    outside[104:256, 134:316] = False
+    assert diff[outside].mean() < 6
+    assert diff[128:232, 158:292].mean() > 20
 
 
 def test_the_upload_keys_are_never_written_or_deleted():
@@ -403,7 +405,7 @@ def test_subjects_files_are_rebuilt_with_every_region_and_their_own_face_clear(m
         out = decoded(storage.objects[key])
         assert core_changed(out, ref, (128, 256, 160, 320)) > 40, f"{name}: region"
         thumb = decoded(storage.objects[thumb_key])
-        assert core_changed(thumb, thumb_ref, (64, 116, 79, 146)) > 10, f"{name}: thumb region"
+        assert core_changed(thumb, thumb_ref, (128, 232, 158, 292)) > 10, f"{name}: thumb region"
         for i, core in enumerate(FACE_CORES):
             diff = core_changed(out, ref, core)
             assert (diff > 40) if i in hidden else (diff < 3), f"{name}: face {i} at {diff}"

@@ -310,3 +310,39 @@ def test_a_truncated_list_with_no_next_page_fails_the_try(stubbed):
     # A partial list would let media_delete finish and leave the rest of the prefix (D-177).
     with pytest.raises(RuntimeError):
         storage.list("a/")
+
+
+def test_read_rejects_object_when_content_length_exceeds_max_bytes(stubbed):
+    storage, stubber, _ = stubbed
+    data = b"x" * 20
+    stubber.add_response(
+        "get_object",
+        {"Body": body(data), "ContentLength": 20},
+        {"Bucket": BUCKET, "Key": "a/upload.jpg"},
+    )
+    with pytest.raises(storage_module.ObjectTooLarge):
+        storage.read("a/upload.jpg", max_bytes=10)
+
+
+def test_read_streams_with_hard_byte_cap_when_content_length_is_missing_or_small(stubbed):
+    storage, stubber, _ = stubbed
+    data = b"a" * 32
+    # ContentLength claims 10, but the stream sends 32 bytes.
+    stubber.add_response(
+        "get_object",
+        {"Body": StreamingBody(io.BytesIO(data), 10), "ContentLength": 10},
+        {"Bucket": BUCKET, "Key": "a/upload.jpg"},
+    )
+    with pytest.raises(storage_module.ObjectTooLarge):
+        storage.read("a/upload.jpg", max_bytes=16)
+
+
+def test_read_accepts_object_at_exact_max_bytes(stubbed):
+    storage, stubber, _ = stubbed
+    data = b"z" * 16
+    stubber.add_response(
+        "get_object",
+        {"Body": body(data), "ContentLength": 16},
+        {"Bucket": BUCKET, "Key": "a/upload.jpg"},
+    )
+    assert storage.read("a/upload.jpg", max_bytes=16) == data

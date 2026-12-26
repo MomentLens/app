@@ -643,3 +643,90 @@ def test_hash_mismatch_unpublishes_that_photo_only_and_carries_on(world, thresho
     assert msg_id not in store.state.messages and store.state.archived == {}
     assert len(reported) == 1
     assert ("archive_reason", "hash_mismatch") in tags
+
+
+# --- S-41 negative tests (D-213: republish only rebuilt, orphan cleanup, oversized upload) ---
+
+
+def test_reprocess_republishes_rebuilt_unpublished_photo_and_leaves_untouched_unpublished(
+    world, threshold
+):
+    store, storage = world
+    event_id = uuid4()
+    s = store.add_member(event_id, embedding(0), dnp=False)
+    rebuilt_id = publish(store, storage, event_id, regions=[REGION])
+    untouched_id = publish(store, storage, event_id)
+    # Both photos were previously unpublished (e.g. from an earlier failed job).
+    store.state.media[rebuilt_id]["processed_at"] = None
+    store.state.media[untouched_id]["processed_at"] = None
+    # Remove face 0 from untouched_id so turning DNP on for S changes only rebuilt_id's blur plan,
+    # while untouched_id stays un-rebuilt (even if we add an active match change for another face).
+    store.state.faces[untouched_id] = [store.state.faces[untouched_id][2]]
+    active_other = store.add_member(event_id, embedding(2), dnp=False)
+
+    set_dnp(store, s)
+    send(store, s, event_id)
+    drain(make_worker(store, storage))
+
+    assert store.state.media[rebuilt_id]["processed_at"] is not None
+    assert store.state.media[rebuilt_id]["variant_version"] == 2
+    # Stored manual blur region is still applied on the republished photo (root invariant 6).
+    full_ref, _ = plain(storage, rebuilt_id)
+    assert (
+        changed(pixels(storage, store.state.media[rebuilt_id]["public_key"]), full_ref, REGION_CORE)
+        > 40
+    )
+
+    # Untouched unpublished photo had its match updated, but its files were not rebuilt, so it
+    # MUST stay unpublished (D-213, root invariant 1).
+    assert store.state.faces[untouched_id][0]["matched_subject_id"] == active_other
+    assert store.state.media[untouched_id]["processed_at"] is None
+    assert store.state.media[untouched_id]["variant_version"] == 1
+
+
+def test_reprocess_orphan_cleanup_removes_stale_attempts_and_keeps_live_and_upload_keys(
+    world, threshold
+):
+    store, storage = world
+    event_id = uuid4()
+    s = store.add_member(event_id, embedding(0), dnp=False)
+    media_id = publish(store, storage, event_id)
+    stale_attempt = f"{media_id}/public_v1_deadbeefcafe.jpg"
+    higher_version = f"{media_id}/public_v3_123456789abc.jpg"
+    storage.objects[stale_attempt] = b"abandoned attempt"
+    storage.objects[higher_version] = b"concurrent v3"
+
+    set_dnp(store, s)
+    send(store, s, event_id)
+    drain(make_worker(store, storage))
+
+    assert stale_attempt not in storage.objects
+    assert higher_version in storage.objects
+    assert f"{media_id}/upload.jpg" in storage.objects
+    assert f"{media_id}/upload_thumb.webp" in storage.objects
+    row = store.state.media[media_id]
+    assert row["public_key"] in storage.objects
+    assert row["public_thumb_key"] in storage.objects
+
+
+def test_oversized_upload_in_reprocess_unpublishes_that_photo_only_and_carries_on(
+    world, threshold, monkeypatch
+):
+    from app.storage import MAX_PHOTO_BYTES
+
+    store, storage = world
+    event_id, s, first, second = two_changing_photos(store, storage)
+    storage.objects[f"{first}/upload.jpg"] = b"x" * (MAX_PHOTO_BYTES + 1)
+    reported = []
+    monkeypatch.setattr(reprocess.sentry_sdk, "capture_message", lambda *a, **k: reported.append(a))
+    msg_id = send(store, s, event_id)
+    worker = make_worker(store, storage)
+
+    drain(worker)
+
+    assert store.state.media[first]["processed_at"] is None
+    assert store.state.media[first]["variant_version"] == 1
+    assert store.state.media[second]["processed_at"] is not None
+    assert store.state.media[second]["variant_version"] == 2
+    assert msg_id not in store.state.messages and store.state.archived == {}
+    assert len(reported) == 1
