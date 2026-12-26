@@ -116,7 +116,7 @@ export function LargeTitleScreen({
             ) : null,
           )}
           {trailing ? (
-            <View className="h-12 w-12 items-center justify-center">{trailing}</View>
+            <View className="h-[48px] w-[48px] items-center justify-center">{trailing}</View>
           ) : null}
         </View>
       </Animated.View>

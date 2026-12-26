@@ -11,11 +11,18 @@
     "primaryColor": "#C89B3C",
     "ios": {
       "bundleIdentifier": "me.momentlens.app",
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "me.momentlens.app",
       "googleServicesFile": "./google-services.json",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_MEDIA_IMAGES"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FAF6EF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -50,6 +57,12 @@
         }
       ],
       "expo-sqlite",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
       "expo-sharing",
       [
         "expo-camera",
