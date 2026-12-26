@@ -146,6 +146,22 @@ def test_orphan_cleanup_deletes_stale_unreferenced_objects_and_keeps_live_upload
     assert (live_keys | protected_keys) <= set(storage.objects)
 
 
+def test_orphan_cleanup_deletes_nothing_beside_the_wrong_database(caplog):
+    """A laptop's empty database, or a standby's before its restore, with the shared bucket."""
+    store, storage = FakeStore(), FakeStorage()
+    old = datetime.now(UTC) - timedelta(days=2)
+    for _ in range(3):
+        key = f"{uuid4()}/upload.jpg"
+        storage.objects[key] = b"photo"
+        storage.modified[key] = old
+    media_id = store.add_media()
+    storage.objects[f"{media_id}/upload.jpg"] = b"photo"
+
+    assert retention.clean_orphan_objects(store, storage) == 0
+    assert len(storage.objects) == 4
+    assert "wrong database" in caplog.text
+
+
 def test_startup_sweep_enqueues_reprocess_for_unpublished_versioned_photos():
     store, storage = FakeStore(), FakeStorage()
     event_id = uuid4()
