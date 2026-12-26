@@ -120,9 +120,20 @@ appId: ${APP_ID}
     text: 'Not Now|Not now|No thanks|Never'
     optional: true
 # The Admin's account has never been through the app, so its first sign-in meets this screen.
-- tapOn:
-    id: 'consent.agree-and-continue'
-    optional: true
+# Its button is under the text, below the edge of the screen.
+- extendedWaitUntil:
+    visible: 'Before you start|${EVENT_NAME}.*'
+    timeout: 20000
+- runFlow:
+    when:
+      visible: 'Before you start'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'consent.agree-and-continue'
+          direction: DOWN
+      - tapOn:
+          id: 'consent.agree-and-continue'
 - extendedWaitUntil:
     visible: '${EVENT_NAME}.*'
     timeout: 20000

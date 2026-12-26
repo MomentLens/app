@@ -1429,10 +1429,14 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
         .map((row) => row.id);
     }
 
-    // A Realtime subscription to UPDATEs on one event's row, as `user`, signed in on the client
-    // that subscribes, as the app opens one per open event. Every row it hears is kept in
+    // A Realtime subscription to UPDATEs on one event's row, or on its photos, as `user`, signed in
+    // on the client that subscribes, as the app opens one per open event. Every row it hears is kept in
     // `received`.
-    const listen = async (user: { email: string; password: string }, eventId: string) => {
+    const listen = async (
+      user: { email: string; password: string },
+      eventId: string,
+      table: 'event' | 'media' = 'event',
+    ) => {
       const client = createServerClient(project.url, project.publishableKey);
       const session = await client.auth.signInWithPassword({
         email: user.email,
@@ -1441,11 +1445,21 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
       expect(session.error).toBeNull();
       await client.realtime.setAuth(session.data.session?.access_token ?? null);
       const received: Record<string, unknown>[] = [];
+      const signals: Record<string, unknown>[] = [];
       const channel = client
-        .channel(`event-${eventId}-${randomUUID()}`)
+        // The app's topic, which the database's broadcasts name.
+        .channel(`media:event:${eventId}`)
+        .on('broadcast', { event: 'photo_unpublished' }, ({ payload }) => {
+          signals.push(payload as Record<string, unknown>);
+        })
         .on(
           'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'event', filter: `id=eq.${eventId}` },
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table,
+            filter: table === 'event' ? `id=eq.${eventId}` : `event_id=eq.${eventId}`,
+          },
           (payload) => {
             received.push(payload.new);
           },
@@ -1463,6 +1477,7 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
       });
       return {
         received,
+        signals,
         async close() {
           await client.removeAllChannels();
           await client.realtime.disconnect();
@@ -1586,6 +1601,65 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
           expect(outsider.received).toEqual([]);
         } finally {
           await Promise.all(listeners.map((listener) => listener.close()));
+        }
+      },
+      90_000,
+    );
+
+    // A failed `reprocess` or `blur_region` clears `processed_at`. The `media` policy hides the row
+    // from then on, so Realtime drops that change and a trigger broadcasts instead (D-213).
+    itNeedsRealtime(
+      'tells a Guest with the album open that a photo was unpublished',
+      async () => {
+        const [a, g] = await Promise.all([createNamedUser('Admin'), createNamedUser('Guest')]);
+        const event = await createdEvent(a.id);
+        await addMember(event.id, g.id, 'guest', 'active');
+        const subEvents = await admin.from('sub_event').select('id').eq('event_id', event.id);
+        expect(subEvents.error).toBeNull();
+        const [subEvent] = z.array(z.object({ id: z.uuid() })).parse(subEvents.data);
+        const id = randomUUID();
+        const now = new Date().toISOString();
+        const seeded = await admin.from('media').insert({
+          id,
+          event_id: event.id,
+          sub_event_id: subEvent?.id,
+          uploader_user_id: a.id,
+          uploader_role_at_upload: 'admin',
+          captured_at: now,
+          content_hash: 'd'.repeat(64),
+          size_bytes: 100,
+          upload_key: `${id}/upload.jpg`,
+          upload_thumb_key: `${id}/upload_thumb.webp`,
+          public_key: `${id}/upload.jpg`,
+          public_thumb_key: `${id}/public_thumb_v1_a1b2c3d4e5f6.webp`,
+          variant_version: 1,
+          uploaded_at: now,
+          processed_at: now,
+          deleted_at: null,
+        });
+        expect(seeded.error).toBeNull();
+        const setProcessed = async (value: string | null) => {
+          const { error } = await admin.from('media').update({ processed_at: value }).eq('id', id);
+          expect(error).toBeNull();
+        };
+
+        const guest = await listen(g, event.id, 'media');
+        try {
+          // The guest has to hear a change to a published photo first, or silence proves nothing.
+          for (let attempt = 0; attempt < 5 && guest.received.length === 0; attempt += 1) {
+            await setProcessed(new Date().toISOString());
+            await waitFor(() => guest.received.length > 0, 4_000);
+          }
+          expect(guest.received.length).toBeGreaterThan(0);
+
+          await setProcessed(null);
+          await waitFor(() => guest.signals.length > 0, 10_000);
+          expect(guest.signals).toHaveLength(1);
+          // The channel is public, so the message names no photo: only the id Realtime gives it.
+          expect(Object.keys(guest.signals[0] ?? {})).toEqual(['id']);
+          expect(guest.signals[0]?.id).not.toBe(id);
+        } finally {
+          await guest.close();
         }
       },
       90_000,
