@@ -217,6 +217,16 @@ test('P11: a heading inside an HTML comment fails the gate and makes no section'
     },
   ));
 
+test('code that cites a decision the log does not have fails the gate, and a test may', () => {
+  withCorpus({ 'scripts/x.mjs': '// Small thumbnails (D-02).\n' }, passes);
+  withCorpus({ 'worker/app/x.py': '# one\n# As D-77 says.\n' }, (doc) =>
+    failsWith(doc, 'unknown-decision', /worker\/app\/x\.py:2 {2}D-77 is not in/),
+  );
+  withCorpus({ 'scripts/x.test.mjs': "cite('D-77');\n" }, passes);
+  // A second checkout of the repo, which the desktop app makes inside the first.
+  withCorpus({ '.claude/worktrees/w/scripts/x.mjs': '// D-77\n' }, passes);
+});
+
 test('P17: a slice that depends on itself fails the gate', () =>
   withCorpus(
     { 'docs/WorkSlices.md': SLICES_HEAD + TABLE.replace('| U | S-01 |', '| U | S-01, S-02 |') },
