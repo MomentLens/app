@@ -852,7 +852,7 @@ One table per area, so a slice cites the part it needs.
 
 | Scenario | System behavior |
 |---|---|
-| Invite link expired or revoked | Clean error screen: "This link has expired or been revoked. Contact the event organizer." An invite is dead once revoked or once its event is deleted or archived; there is no time limit. |
+| Invite link revoked or event unavailable | Clean error screen: "This invite link is no longer valid. Contact the event organizer." An invite is dead once revoked or once its event is deleted or archived; there is no time limit. |
 | A removed person opens a live invite | They join again, pending or active by the event's approval mode. A blocked person gets the Join Blocked screen instead, which says they were blocked (D-102, D-115). |
 
 ### 5.2 Location verification
@@ -1019,6 +1019,6 @@ Reverse-engineer scope from this list. **If a feature does not appear here, it i
 
 ### Two answers to have ready, because they will be asked
 
-**"Why this server, and not the free tier or a laptop?"** One server ran development and runs the demo, so what the panel sees is what the team built and tested against. On 23 wedding and group photos, a 2-core free-tier ARM server took 3.5 times as long as an M1 laptop, and a laptop in the room is a single point of failure that still needs the network. An Azure 4-core AMD VM in UAE North (Dubai) delivers the lowest measured network latency to the team, and running it ~2 hours/day with static IP and standard storage costs nothing out of pocket on rotated Azure for Students credits. Quote the numbers in D-78, including the benchmark run on the server itself, and be ready to SSH in and show the systemd units.
+**"Why this server, and not the free tier or a laptop?"** One server ran development and runs the demo, so what the panel sees is what the team built and tested against. On 23 wedding and group photos, a 2-core free-tier ARM server took 3.5 times as long as an M1 laptop, and a laptop in the room is a single point of failure that still needs the network. An Azure 4-vCPU (2-core) AMD VM in UAE North (Dubai) delivers the lowest measured network latency to the team, and running it ~2 hours/day with static IP and standard storage costs nothing out of pocket on rotated Azure for Students credits. Quote the numbers in D-78, including the benchmark run on the server itself, and be ready to SSH in and show the systemd units.
 
 **"What are your thresholds?"** Give the measured number and the date it was measured, or describe the mechanism without a number. Never quote the example values that appeared in earlier drafts of this document.

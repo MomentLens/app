@@ -298,7 +298,7 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-40 | **Privacy and correctness fixes**: every finding that could publish an unblurred face, show a file to the wrong person or lose a photo, each with a negative test that failed before the fix (issues 305, 307, 303, 304 and stronger 4-cell blur; #306 moves to S-86 per D-210) | §4.11.4, §4.13, §5.4, §5.5, D-57, D-73, D-212 | U | S-38, S-39 |
-| S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate | §5, D-188 | C | S-40 |
+| S-41 | **Remaining fixes by area**, one PR stack per area, highest severity first, until the phase gate | §5, D-188, D-213 | C | S-40 |
 
 **S-40 covers issues 305, 307, 303, 304 and backlog item 11 (`CELLS = 4`)**, finalized at the read-back on 2026-12-26 (D-212). The migration needs a timestamp after `20261224190000`. Together they amend D-69, D-103, D-122, D-171, D-176, D-178, D-179, spec §4.11.4, spec §4.13, arch §3 to §5, root invariants 2 and 13, and the package `AGENTS.md` files. Issue 306 (crowd-detection miss at 640 px) moves to S-86 (D-210), and upload byte caps stay in S-41.
 
@@ -310,7 +310,7 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 
 **S-40, issue 304 and stronger blur: the worker makes the 300px WebP thumbnail for every photo**, the phone's own thumbnail is never published (enforced by a check on `media`, validated after a backfill of the older rows, and a guard in the serving endpoint, keeping `PreflightUploadResponse` unchanged), and `worker/app/blur.py` changes `CELLS` from 8 to 4 (D-212). Existing blurred dev photos pick up the 4-cell blur on S-26's wipe (D-180) or manual rebuild.
 
-**S-41 also takes every item marked S-41 in the backlog** near the end of this file. PRs 334 to 337, merged on 2026-12-25, already took part of issues 308 and 312.
+**S-41 also takes every item marked S-41 in the backlog** near the end of this file. PRs 334 to 337, merged on 2026-12-25, already took part of issues 308 and 312. Finalized at the read-back on 2026-12-26 (D-213, "Fix all. Not some."): S-41 ships all remaining findings from #297, #298, #300, #301, #308 to #314, and every S-41 backlog item across a 6-PR stack (`docs/s-41-rulings`, `feat/s-41-schema`, `feat/s-41-api`, `feat/s-41-worker`, `feat/s-41-mobile`, `feat/s-41-repo`), including cover blur, 14-day startup retention and R2 orphan sweeps, 600 px thumbnails and 2048 px display files, `expo-secure-store`, rate limits, byte caps, JPEG decode hardening, stdlib `/health`, list pagination and join summary, server isolation, backups, PR mutation gate, and doc cleanup.
 
 ---
 
@@ -614,7 +614,7 @@ Rules:            AGENTS.md, plus the AGENTS.md of each package this touches
 Contracts:        packages/shared-types. Do not duplicate a type.
 
 Stack constraints that override your training data:
-Expo SDK 57 (docs: https://docs.expo.dev/versions/v57.0.0/), RN 0.86, New
+Expo SDK 58 (docs: https://docs.expo.dev/versions/v58.0.0/), RN 0.88, New
 Architecture only. FlashList v2 (no estimatedItemSize, no MasonryFlashList).
 TanStack Query for server state, Zustand for UI state only, expo-sqlite for
 the upload queue. NativeWind v4 tokens, no hardcoded hex. No localStorage or

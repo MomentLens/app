@@ -125,3 +125,16 @@ test('a verify run counts only while the commit holds what it checked', posix, (
   w.scratch('summary.json', JSON.stringify({ files, rows: [{ ...rows[0], result: 'failed' }] }));
   w.stops(/the last verify\.mjs run failed: docs check/, 'post', 'S-12', 'build', 'repo');
 });
+
+test('issue lookup picks the slice issue over audit findings with the same prefix', posix, (t) => {
+  const w = world(t);
+  // Put a newer open finding before the real slice issue (and a lower-numbered non-slice issue).
+  w.state((s) => {
+    s.issues.unshift(
+      { number: 304, title: 'S-12: Audit finding', state: 'OPEN', body: 'Finding body only' },
+      { number: 2, title: 'S-12: Earlier note without card', state: 'OPEN', body: 'No card here' },
+    );
+  });
+  const text = w.passes('section', 'S-12', 'card');
+  assert.match(text, /## Slice card/);
+});

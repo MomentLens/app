@@ -44,7 +44,7 @@ Produce these seven, in this order:
 
    For each case, say what the docs say to do, citing the id, or say **"the docs do not say"**. Never fill a gap with a guess here; naming the gap is the work. Read the spec §5 subsections for this slice's area, whether or not the brief carries them; `doc spec §5` lists all six.
 5. **What the docs get wrong.** Hunt, do not wait to notice. Do each of these and report what you found:
-   - Look up every table, column, endpoint, job and R2 key the slice touches in `docs/ARCHITECTURE.md`, and compare it with how the spec and handbook sections in the brief describe it. Anything the API must do in one transaction has to go through a SQL function called with `rpc`, because supabase-js holds no transaction (D-95); flag any that the docs describe as two calls.
+   - Look up every table, column, endpoint, job and R2 key the slice touches in `docs/ARCHITECTURE.md`, and compare it with how the spec and handbook sections in the brief describe it. Anything the API must do in one transaction has to go through a SQL function called in one `postgres.js` statement (D-95, D-164); flag any that the docs describe as two calls.
    - Compare every number in the brief (limits, sizes, radii, windows, thresholds) across every place it appears.
    - Check every cited `D-nn` for an "Amended" line or a later entry that changes it: `node scripts/doc.mjs why <the ids> --refs` lists both without reprinting the bodies.
    - Check every rule in the brief against the numbered invariants in root `AGENTS.md`.

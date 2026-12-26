@@ -246,10 +246,18 @@ const findIssue = (id) => {
   const hits = ghJson(
     ...['issue', 'list', '--state', 'all', '--limit', '100'],
     ...['--search', `${id} in:title`, '--json', 'number,title,state'],
-  ).filter((i) => i.title.startsWith(`${id}:`));
+  )
+    .filter((i) => i.title.startsWith(`${id}:`))
+    .sort((a, b) => a.number - b.number);
   if (!hits.length) return null;
-  const { body, url } = ghJson('issue', 'view', String(hits[0].number), '--json', 'body,url');
-  return { ...hits[0], url, name: hits[0].title.slice(id.length + 1).trim(), body };
+  let first = null;
+  for (const hit of hits) {
+    const { body, url } = ghJson('issue', 'view', String(hit.number), '--json', 'body,url');
+    const full = { ...hit, url, name: hit.title.slice(id.length + 1).trim(), body };
+    if (hits.length === 1 || cutSection(body, 'card')) return full;
+    first ??= full;
+  }
+  return first;
 };
 const issueOf = (id) => findIssue(id) ?? stop(`no issue has a title that starts with "${id}:"`);
 

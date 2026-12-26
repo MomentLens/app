@@ -140,7 +140,7 @@ A migration that has reached the dev project is never edited again; a fix is a n
 
 The developer may be new to this codebase, to React Native and to git, and may write short or vague requests. Keep the build correct anyway, and leave them understanding what changed.
 
-- **Plan before code**, then wait for a yes, whenever a change touches more than one file, a schema or migration, a dependency, a numbered invariant or a human-read surface. That is almost everything; a typo fix is not.
+- **Plan before code**, then wait for a yes, whenever a change touches more than one file, a schema or migration, a dependency, a numbered invariant or a human-read surface. That is almost everything; a typo fix is not. Inside `/slice`, an approved slice card is the plan for the stages that follow the read-back, so a build stage does not ask twice.
 - **Restate a vague request before acting on it**: two sentences on what you think they want and which files you would touch, then wait. Never build the larger reading of a small request.
 - **Recommend, don't survey.** Ask only what the developer has to decide, a few at a time, each with the option you recommend and its cost. Make routine calls yourself and list them at the end so one can be vetoed.
 - **Lead with the answer**, in plain words, and explain a React Native, Expo, Supabase or git idea in a sentence when it comes up. To explain how something works, answer hb §18.7's five questions instead of listing files.
