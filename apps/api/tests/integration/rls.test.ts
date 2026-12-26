@@ -6171,7 +6171,7 @@ if (project === null) {
         const softDeletedId = randomUUID();
 
         const now = new Date().toISOString();
-        await admin.from('media').insert([
+        const seeded = await admin.from('media').insert([
           {
             id: unfinishedId,
             event_id: event.id,
@@ -6180,8 +6180,12 @@ if (project === null) {
             uploader_role_at_upload: 'admin',
             captured_at: now,
             content_hash: 'a'.repeat(64),
+            size_bytes: null,
             upload_key: `${unfinishedId}/upload.jpg`,
             upload_thumb_key: `${unfinishedId}/upload_thumb.webp`,
+            public_key: null,
+            public_thumb_key: null,
+            variant_version: 0,
             uploaded_at: null,
             processed_at: null,
             deleted_at: null,
@@ -6197,6 +6201,9 @@ if (project === null) {
             size_bytes: 100,
             upload_key: `${adminUnprocessedId}/upload.jpg`,
             upload_thumb_key: `${adminUnprocessedId}/upload_thumb.webp`,
+            public_key: null,
+            public_thumb_key: null,
+            variant_version: 0,
             uploaded_at: now,
             processed_at: null,
             deleted_at: null,
@@ -6212,6 +6219,9 @@ if (project === null) {
             size_bytes: 100,
             upload_key: `${guestUnprocessedId}/upload.jpg`,
             upload_thumb_key: `${guestUnprocessedId}/upload_thumb.webp`,
+            public_key: null,
+            public_thumb_key: null,
+            variant_version: 0,
             uploaded_at: now,
             processed_at: null,
             deleted_at: null,
@@ -6271,6 +6281,7 @@ if (project === null) {
             deleted_at: now,
           },
         ]);
+        expect(seeded.error).toBeNull();
 
         // Non-member, pending, blocked, removed, outsider: receive NOTHING (empty array)
         for (const user of [pen, blk, rem, out]) {
@@ -10165,6 +10176,7 @@ if (project === null) {
         const event = await createdEvent(
           a.id,
           request({
+            venues: [{ name: 'Hall', lat: 31.5204, lng: 74.3587 }],
             subEvents: [
               {
                 name: 'Mehndi',
