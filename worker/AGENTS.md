@@ -1,6 +1,6 @@
 # worker
 
-Python 3.14. A **pgmq consumer**, not a web server written in FastAPI. Root `AGENTS.md` has the invariants; they apply here too.
+Python 3.14. A **pgmq consumer**, not a web server. Root `AGENTS.md` has the invariants; they apply here too.
 
 Detail in Handbook §6, spec §4.11, and `docs/ARCHITECTURE.md` §2 (tables) and §5 (jobs).
 

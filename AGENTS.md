@@ -89,7 +89,7 @@ These four fail silently when they are wrong, so a person reads them and each ha
 
 - **Mobile**: Expo SDK 58, RN 0.88, TypeScript, Expo Router, Zustand, TanStack Query, NativeWind v4, FlashList v2, Reanimated v4, `expo-sqlite`
 - **API**: Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
-- **Worker**: Python 3.14, FastAPI (`/health` only; it is a pgmq consumer, not a web server), InsightFace via ONNX Runtime, OpenCV
+- **Worker**: Python 3.14, a pgmq consumer with a standard-library `/health` and no web framework (D-213), InsightFace via ONNX Runtime, OpenCV
 - **Tooling**: pnpm 12 workspaces, which download Node 26 (no `.nvmrc`), TypeScript 7 for `typecheck` and 6 for ESLint 9, Prettier, Jest (`jest-expo` in mobile only), pytest, Ruff, Maestro, Supabase CLI 3 (D-199)
 
 **Training data is older than this stack.** Before using an API from an Expo package, FlashList, NativeWind or Reanimated, read its page for the pinned version: `node scripts/stackdocs.mjs <name>` saves it into `.stackdocs/`. If you cannot reach the docs, say so; never write that API from memory.
