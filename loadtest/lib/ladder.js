@@ -13,7 +13,8 @@ export const config = {
   guests: number('GUESTS'),
   accountOffset: number('ACCOUNT_OFFSET', 0),
   // Guests that join a second. Realtime allows 100 joins a second in all (arch §7).
-  rampPerSecond: number('RAMP_PER_SEC', 2),
+  // nginx lets one address sign in 60 times a minute after a burst of 30 (D-213).
+  rampPerSecond: number('RAMP_PER_SEC', 1),
   settleSeconds: number('SETTLE', 30),
   holdSeconds: number('HOLD', 300),
   // Photos a minute in each event this machine drives.

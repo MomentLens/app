@@ -28,14 +28,15 @@
 #   --mail-from  sender address for Auth's emails. Passing it runs infra/supabase/setup.sh,
 #              which asks for the Resend API key when run over ssh -t. A server that has
 #              the stack already keeps its address, so there it can be left out.
-#   --branch   branch to check out (default: main)
+#   --branch   branch to check out (default: the one the server is on, or main on a new server).
+#              Its migrations go up first (server.mjs migrate --push), or this stops.
 #   --repo     git URL to clone (default: the public MomentLens repo)
 
 set -euo pipefail
 umask 022
 
 REPO_URL="https://github.com/MomentLens/app.git"
-BRANCH="main"
+BRANCH="" # the one already checked out, or main on a new server
 DOMAIN=""
 EMAIL=""
 MAIL_FROM=""
@@ -43,6 +44,9 @@ MAIL_FROM=""
 APP_USER="momentlens"
 APP_HOME="/var/lib/momentlens" # kept outside the checkout so caches never land in the git tree
 APP_DIR="/srv/momentlens"
+# Root's own clone. Root runs setup.sh and installs deploy.sh from here, and never from the checkout,
+# which the build user can edit (D-213). deploy.sh keeps its state in the same folder.
+ROOT_REPO="/var/lib/momentlens-deploy/repo.git"
 CONF_DIR="/etc/momentlens"
 API_ENV="$CONF_DIR/api.env"
 WORKER_ENV="$CONF_DIR/worker.env"
@@ -191,11 +195,41 @@ fi
 install -d -o "$APP_USER" -g "$APP_USER" -m 751 "$APP_HOME"
 install -d -o "$APP_USER" -g "$APP_USER" -m 755 "$APP_DIR"
 
-log "Checking out $BRANCH from $REPO_URL"
+if [ -z "$BRANCH" ]; then
+  BRANCH="main"
+  if [ -d "$APP_DIR/.git" ]; then
+    BRANCH="$(as_app git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)"
+    [ "$BRANCH" != HEAD ] || die "The checkout is on no branch, after a deploy that went back. Pass --branch NAME."
+  fi
+fi
+
+log "Fetching $BRANCH from $REPO_URL"
+install -d -m 700 "${ROOT_REPO%/*}"
+[ -d "$ROOT_REPO" ] || git init -q --bare "$ROOT_REPO"
+git -C "$ROOT_REPO" fetch -q --depth 1 "$REPO_URL" "refs/heads/$BRANCH"
+CHECKED="$(git -C "$ROOT_REPO" rev-parse FETCH_HEAD)"
+
+# The services restart below, so the database has to hold what this branch needs. A new server has
+# no migrations yet, and its API waits for them (Handbook §13.3.2).
+applied="$(docker exec supabase-db psql -U postgres -d postgres -tAc \
+  'select version from supabase_migrations.schema_migrations' 2>/dev/null || true)"
+if [ -n "$applied" ]; then
+  unpushed=""
+  for file in $(git -C "$ROOT_REPO" ls-tree --name-only "$CHECKED" supabase/migrations/); do
+    name="${file##*/}"
+    case "$name" in
+      *.sql) printf '%s\n' "$applied" | grep -x "${name%%_*}" >/dev/null || unpushed="$unpushed $name" ;;
+    esac
+  done
+  [ -z "$unpushed" ] ||
+    die "The database lacks:$unpushed. From a checkout of $BRANCH, run: node scripts/server.mjs migrate --push. Then run this again. Both services still run as they were."
+fi
+
+log "Checking out $BRANCH"
 if [ -d "$APP_DIR/.git" ]; then
   as_app git -C "$APP_DIR" fetch --prune origin
   as_app git -C "$APP_DIR" checkout "$BRANCH"
-  as_app git -C "$APP_DIR" merge --ff-only "origin/$BRANCH"
+  as_app git -C "$APP_DIR" merge --ff-only "$CHECKED"
 elif [ -z "$(ls -A "$APP_DIR")" ]; then
   as_app git clone --branch "$BRANCH" "$REPO_URL" "$APP_DIR"
 else
@@ -301,8 +335,8 @@ API_PORT="${API_PORT:-3000}" # apps/api falls back to 3000 when PORT is empty
 log "Preparing the worker's Python environment"
 # A venv made by another Python, such as the 3.12 one before D-199, is made again.
 venv_py="$APP_DIR/worker/.venv/bin/python"
-if [ -x "$venv_py" ] && ! "$venv_py" --version 2>/dev/null | grep -q "^Python $PYTHON_VERSION\."; then
-  note "worker/.venv runs $("$venv_py" --version 2>&1), not $PYTHON_VERSION. Making it again."
+if [ -x "$venv_py" ] && ! as_app "$venv_py" --version 2>/dev/null | grep "^Python $PYTHON_VERSION\." >/dev/null; then
+  note "worker/.venv runs $(as_app "$venv_py" --version 2>&1 || true), not $PYTHON_VERSION. Making it again."
   rm -rf "$APP_DIR/worker/.venv"
 fi
 if [ ! -x "$venv_py" ]; then
@@ -333,7 +367,10 @@ as_app pnpm --dir "$APP_DIR" --filter api build
 
 if [ -n "$MAIL_FROM" ]; then
   log "Self-hosted Supabase"
-  bash "$APP_DIR/infra/supabase/setup.sh" --domain "$DOMAIN" --mail-from "$MAIL_FROM"
+  setup_dir="$(mktemp -d)"
+  git -C "$ROOT_REPO" archive "$CHECKED" infra/supabase | tar -x -C "$setup_dir"
+  bash "$setup_dir/infra/supabase/setup.sh" --domain "$DOMAIN" --mail-from "$MAIL_FROM"
+  rm -rf "$setup_dir"
 else
   note "Skipped the self-hosted Supabase stack because no --mail-from was given."
 fi
@@ -425,7 +462,9 @@ if [ -f "$OLD_ENV" ]; then
 fi
 
 log "Installing momentlens-deploy"
-install -o root -g root -m 755 "$APP_DIR/scripts/deploy.sh" /usr/local/sbin/momentlens-deploy
+git -C "$ROOT_REPO" show "$CHECKED:scripts/deploy.sh" >/usr/local/sbin/momentlens-deploy.new
+chmod 755 /usr/local/sbin/momentlens-deploy.new
+mv /usr/local/sbin/momentlens-deploy.new /usr/local/sbin/momentlens-deploy
 
 # --- nginx ---------------------------------------------------------------------------
 
