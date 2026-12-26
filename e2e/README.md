@@ -54,3 +54,5 @@ SUPABASE_PUBLISHABLE_KEY=... node e2e/setup.mjs --platform ios
 ```
 
 `e2e/setup.mjs` keeps the test accounts' generated password in `e2e/.state/<host>.json` (gitignored, mode `0600`), deletes any leftover `E2E Smoke` events before starting, polls to check the Guest in via `POST /events/:id/attendees/:userId/force-verify`, and deletes the fresh event when Maestro finishes or is interrupted.
+
+On Android it turns the phone's autofill service off while Maestro runs, because Google's saved password can replace the one Maestro typed, and turns it back on afterwards. It keeps the phone's own setting in `e2e/.state/autofill-<serial>.json` until then, so after a killed run the next one restores it.
