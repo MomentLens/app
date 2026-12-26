@@ -2593,7 +2593,7 @@ export const BUGS = [
     plant: 'alter table public.media drop constraint media_public_thumb_not_upload_check;',
     undo: `alter table public.media add constraint media_public_thumb_not_upload_check check (
       public_thumb_key is null or public_thumb_key <> upload_thumb_key
-    ) not valid;`,
+    );`,
   },
   {
     id: 'sql-subject-pair-any-attempt',
