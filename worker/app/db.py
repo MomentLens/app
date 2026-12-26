@@ -870,6 +870,14 @@ class Store:
             row = cur.fetchone()
         return int(row[0]) if row and row[0] is not None else 0
 
+    def enqueue_unprocessed_covers(self) -> int:
+        """Startup sweep helper: enqueues one cover_process per live event whose cover has not
+        been through it (D-213)."""
+        with self._statement() as cur:
+            cur.execute("select public.enqueue_unprocessed_covers()")
+            row = cur.fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
+
     def expired_deleted_events(self) -> list[ExpiredEventRow]:
         """Soft-deleted events past D-184's 14-day window (D-213)."""
         with self._statement() as cur:

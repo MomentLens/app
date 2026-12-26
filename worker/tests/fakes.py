@@ -528,6 +528,27 @@ class FakeStore:
                 enqueued += 1
         return enqueued
 
+    def enqueue_unprocessed_covers(self) -> int:
+        self.fault("enqueue_unprocessed_covers")
+        enqueued = 0
+        for ev_id, row in self.state.events.items():
+            if (
+                row["deleted_at"] is not None
+                or row["cover_key"] is None
+                or row["cover_processed_at"] is not None
+                or row["cover_version"] < 1
+            ):
+                continue
+            body = {
+                "job": "cover_process",
+                "event_id": str(ev_id),
+                "cover_version": row["cover_version"],
+            }
+            if not any(m.read_ct == 0 and m.body == body for m in self.state.messages.values()):
+                self.send(body)
+                enqueued += 1
+        return enqueued
+
     def expired_deleted_events(self) -> list[ExpiredEventRow]:
         cutoff = datetime.now(UTC) - timedelta(days=14)
         out = []

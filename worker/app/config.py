@@ -1,6 +1,6 @@
 """The worker's settings, read once at startup.
 
-On the server systemd sets them from /srv/momentlens/.env (hb §13.3.3). A local run reads the
+On the server systemd sets them from /etc/momentlens/worker.env (hb §13.3.3). A local run reads the
 repo root's .env, the file the API's dev script reads, and never overrides a variable that is
 already set. `.env.example` lists every name.
 """
