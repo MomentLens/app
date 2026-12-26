@@ -26,8 +26,8 @@ export default function JoinErrorScreen() {
     <AuthScreen
       variant="status"
       icon="link-2-off"
-      title="This invite has expired"
-      subtitle="This link has expired or been revoked. Contact the event organizer."
+      title="This invite is no longer valid"
+      subtitle="This invite link is no longer valid. Contact the event organizer."
       footer={
         <>
           <Button

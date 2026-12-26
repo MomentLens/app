@@ -1,13 +1,12 @@
 import { FullName } from '@momentlens/shared-types';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Text, type TextInputInstance } from 'react-native';
+import { Pressable, Text, type TextInputInstance } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/form-message';
 import { FieldGroup } from '@/components/ui/field-group';
 import { TextField } from '@/components/ui/text-field';
-import { TextLink } from '@/components/ui/text-link';
 import { AuthScreen, Inset } from '@/features/auth/auth-screen';
 import { authErrorMessage } from '@/features/auth/messages';
 import {
@@ -102,15 +101,22 @@ export default function SignupScreen() {
             busy={busy}
             onPress={() => void signUp()}
           />
-          <Text className="pt-1 text-center font-bodySecondary text-bodySecondary text-textSecondary">
-            Already have an account?{' '}
-            <TextLink
-              testID="signup.log-in"
-              label={byPlatform('Log In', 'Log in')}
-              disabled={busy}
-              onPress={toLogin}
-            />
-          </Text>
+          <Pressable
+            testID="signup.log-in"
+            accessibilityRole="link"
+            accessibilityLabel={byPlatform('Log In', 'Log in')}
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={toLogin}
+            className="items-center justify-center pt-1 android:min-h-[48px]">
+            <Text className="text-center font-bodySecondary text-bodySecondary text-textSecondary">
+              Already have an account?{' '}
+              <Text
+                className={`font-fieldLabel text-bodySecondary text-accentText ${busy ? 'opacity-60' : ''}`}>
+                {byPlatform('Log In', 'Log in')}
+              </Text>
+            </Text>
+          </Pressable>
         </>
       }>
       <JoinBanner />

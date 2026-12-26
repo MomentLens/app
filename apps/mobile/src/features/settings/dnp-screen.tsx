@@ -250,7 +250,7 @@ export function DnpScreen({ eventId }: { eventId: string }) {
             accessibilityState={{ checked, disabled: !canCheck }}
             disabled={!canCheck}
             onPress={() => setChecked((current) => !current)}
-            className={`min-h-11 flex-row items-center gap-3 ${!canCheck ? 'opacity-45' : ''}`}>
+            className={`ios:min-h-11 android:min-h-[48px] flex-row items-center gap-3 ${!canCheck ? 'opacity-45' : ''}`}>
             <View
               className={`h-6 w-6 items-center justify-center border-2 ios:rounded-full android:rounded-sm ${
                 checked ? 'border-accent bg-accent' : 'border-borderStrong bg-transparent'

@@ -84,7 +84,7 @@ export function MyMediaViewer({ eventId, itemId }: { eventId: string; itemId: st
     queryFn: async ({ signal }) => {
       const { images } = await getMediaImages(
         eventId,
-        { mediaIds: [mediaId!], size: 'full' },
+        { mediaIds: [mediaId!], size: 'display' },
         signal,
         owner ?? undefined,
       );
@@ -251,7 +251,7 @@ function CloseButton({ onPress }: { onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel="Back"
       onPress={onPress}
-      className="h-12 w-12 items-center justify-center rounded-full active:bg-onPhoto/10">
+      className="h-[48px] w-[48px] items-center justify-center rounded-full active:bg-onPhoto/10">
       <Glyph name={GLYPH.back} tone="onPhoto" />
     </Pressable>
   );

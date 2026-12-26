@@ -95,9 +95,15 @@ type Attempt = 'next' | 'outage' | 'session' | 'cancelled';
 // something outside the runner, and a closed gate is also looked at again every 15 seconds.
 type Pass = 'idle' | 'paused' | 'offline' | 'cellular' | 'session' | 'error';
 
-// How soon a pass that met a closed network gate looks again, while photos wait. The phone's network
-// event normally wakes the runner first; this covers one that never came.
+// How soon a pass that met a closed network gate or a queue database error looks again, while
+// photos wait. The phone's network event normally wakes the runner first; this covers one that
+// never came, and a transient SQLite read failure (#298).
 const GATE_RECHECK_MS = 15_000;
+
+// How long Stage 1 (EXIF rotation, JPEG encode, SHA-256) may take before the runner releases the
+// lane and retries with backoff (#298). A hung native call would otherwise hold a lane and keep
+// Android's foreground service alive until restart.
+export const PREPARE_TIMEOUT_MS = 60_000;
 
 const PHOTO_TYPE = 'image/jpeg';
 const THUMBNAIL_TYPE = 'image/webp';
@@ -280,6 +286,10 @@ export class UploadRunner {
       } catch {
         at = null;
       }
+    } else if (pass === 'error') {
+      // A transient SQLite read error retries in 15 s instead of stalling until restart (#298).
+      // Activity stays `error` (not `backoff`) so Android's foreground service still stops.
+      at = this.deps.now() + GATE_RECHECK_MS;
     }
     if (this.stopped || this.suspended || this.deps.userId() !== userId) return;
     if (at !== null) {
@@ -473,8 +483,28 @@ export class UploadRunner {
     const attempts = row.retryCount + 1;
     if (!(await store.update(userId, id, { retryCount: attempts }, ['queued']))) return null;
     let prepared: PreparedUpload;
+    let cancelTimeout: () => void = () => undefined;
     try {
-      prepared = await this.deps.prepare(row);
+      prepared = await new Promise<PreparedUpload>((resolve, reject) => {
+        let settled = false;
+        cancelTimeout = this.deps.schedule(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error('Stage 1 timed out'));
+        }, PREPARE_TIMEOUT_MS);
+        this.deps.prepare(row).then(
+          (result) => {
+            if (settled) return;
+            settled = true;
+            resolve(result);
+          },
+          (error: unknown) => {
+            if (settled) return;
+            settled = true;
+            reject(error);
+          },
+        );
+      });
     } catch (error) {
       this.deps.warn?.('Stage 1 failed', error);
       if (attempts >= MAX_PREPARE_ATTEMPTS) {
@@ -485,6 +515,8 @@ export class UploadRunner {
         ]);
       }
       return null;
+    } finally {
+      cancelTimeout();
     }
     if (!(await store.prepared(userId, id, prepared.photoPath, prepared.contentHash))) {
       // My Media deleted the photo while Stage 1 ran.

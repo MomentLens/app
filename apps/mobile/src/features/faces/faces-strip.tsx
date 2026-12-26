@@ -62,7 +62,7 @@ function FaceChip({ face, onPress }: { face: PhotoFace; onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel={`Show photos of ${face.kind === 'person' ? label : 'this unknown person'}`}
       onPress={onPress}
-      className="h-11 flex-row items-center gap-2 rounded-full bg-onPhoto/15 pl-1.5 pr-4 active:opacity-70">
+      className="ios:h-11 android:min-h-[48px] flex-row items-center gap-2 rounded-full bg-onPhoto/15 pl-1.5 pr-4 active:opacity-70">
       {face.kind === 'person' ? (
         <MemberAvatar name={face.fullName} size={32} />
       ) : (

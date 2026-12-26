@@ -81,6 +81,7 @@ afterEach(() => {
   unwatch = undefined;
   queryClient.clear();
   onlineManager.setOnline(true);
+  jest.useRealTimers();
   jest.resetAllMocks();
 });
 
@@ -256,10 +257,13 @@ describe('pending request writes', () => {
   );
 
   it('does not report cached Guest places when a cap refusal cannot refresh', async () => {
+    jest.useFakeTimers();
     await seed();
     approve.mockRejectedValue(new ApiError('full', 422, 'event_full'));
     get.mockRejectedValue(new ApiError('offline'));
-    const result = await saveJoinRequestAction(EVENT, [requestTarget(TARGET)], 'approve', confirm);
+    const pending = saveJoinRequestAction(EVENT, [requestTarget(TARGET)], 'approve', confirm);
+    await jest.runAllTimersAsync();
+    const result = await pending;
     expect(result).toMatchObject({ ok: false, problem: expect.stringContaining('Refresh to see') });
     expect(result).not.toMatchObject({ problem: expect.stringContaining('3 Guest') });
   });
@@ -285,12 +289,13 @@ describe('pending request writes', () => {
   ])(
     'never retries an uncertain write and prevents further writes if refresh fails',
     async (error) => {
+      jest.useFakeTimers();
       await seed();
       approve.mockRejectedValue(error);
       get.mockRejectedValue(new ApiError('offline'));
-      expect(
-        await saveJoinRequestAction(EVENT, [requestTarget(TARGET)], 'approve', confirm),
-      ).toMatchObject({ ok: false });
+      const pending = saveJoinRequestAction(EVENT, [requestTarget(TARGET)], 'approve', confirm);
+      await jest.runAllTimersAsync();
+      expect(await pending).toMatchObject({ ok: false });
       expect(get).toHaveBeenCalled();
       await saveJoinRequestAction(EVENT, [requestTarget(TARGET)], 'approve', confirm);
       expect(approve).toHaveBeenCalledTimes(1);

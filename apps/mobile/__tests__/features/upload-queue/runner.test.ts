@@ -7,11 +7,14 @@ import type {
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import { BackgroundCoordinator, type NativeProtection } from '@/features/upload-queue/background';
 import {
   gateFor,
+  PREPARE_TIMEOUT_MS,
   UploadRunner,
   type NetworkGate,
   type PutResult,
+  type RunnerActivity,
   type RunnerDeps,
 } from '@/features/upload-queue/runner';
 import { QueueStore, type QueueDatabase, type QueueFiles } from '@/features/upload-queue/store';
@@ -1951,5 +1954,99 @@ describe('two photos at a time', () => {
     expect(await states()).toEqual([['item-1', 'uploaded']]);
     // The lane that failed says so, or a queue database that cannot be read leaves no trace.
     expect(warnings).toEqual([new Error('disk full')]);
+  });
+});
+
+describe('S-41 #298: prepare timeout, SQLite read-error retry, and idle foreground stop', () => {
+  it('times out a hung native prepare call, releases the lane with backoff, and ignores late results', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    const hung = deferred<{ photoPath: string; contentHash: string }>();
+    const runner = createRunner({
+      prepare: async (item) => {
+        prepares.push(item.id);
+        return hung.promise;
+      },
+    });
+    const run = runner.run();
+    await until(() => prepares.length === 1 && timers.some((t) => !t.cancelled));
+    // Advance clock to the Stage 1 timeout and fire it.
+    const timeout = timers.find((t) => !t.cancelled)!;
+    expect(timeout.at).toBe(clock + PREPARE_TIMEOUT_MS);
+    clock = timeout.at;
+    timeout.cancelled = true;
+    timeout.wake();
+    await run;
+
+    const row = await only();
+    expect(row).toMatchObject({
+      state: 'queued',
+      step: 'prepare',
+      retryCount: 1,
+      contentHash: null,
+      nextRetryAt: clock + 5_000,
+    });
+
+    // A late resolution after timeout must never persist a hash or move the row to preflight.
+    hung.resolve({ photoPath: 'A/item-1/upload.jpg', contentHash: '0'.repeat(64) });
+    await Promise.resolve();
+    expect((await only()).step).toBe('prepare');
+    expect((await only()).contentHash).toBeNull();
+  });
+
+  it('schedules a 15 second retry after a SQLite queue read error and uploads once it recovers', async () => {
+    await store.enqueue('A', EVENT, SUB, photo);
+    let broken = true;
+    const activities: RunnerActivity[] = [];
+    const runner = createRunner({
+      store: async () => {
+        if (broken) throw new Error('database is locked');
+        return store;
+      },
+      activity: (_userId, state) => activities.push(state),
+    });
+
+    await runner.run();
+    expect(activities).toEqual(['error']);
+    const live = timers.filter((t) => !t.cancelled);
+    expect(live).toHaveLength(1);
+    expect(live[0]!.at).toBe(clock + 15_000);
+
+    broken = false;
+    await fireNextTimer(runner);
+    expect((await only()).state).toBe('uploaded');
+    expect(activities.at(-1)).toBe('idle');
+  });
+
+  it('stops Android foreground protection when only waiting_verification rows remain in another event', async () => {
+    const waiting = await store.enqueue('A', OTHER_EVENT, SUB, photo);
+    await store.update('A', waiting.id, { state: 'waiting_verification' }, ['queued']);
+    await store.enqueue('A', EVENT, SUB, photo);
+
+    const started: string[] = [];
+    const stopped: string[] = [];
+    const native: NativeProtection = {
+      start: async (id) => {
+        started.push(id);
+        return true;
+      },
+      stop: async (id) => {
+        stopped.push(id);
+      },
+    };
+    let coordinator!: BackgroundCoordinator;
+    const runner = createRunner({
+      activity: (userId, state) => coordinator.activity(userId, state),
+    });
+    coordinator = new BackgroundCoordinator(
+      { native, runner, userId: () => user, makeId: () => 'task-1' },
+      true,
+    );
+
+    await runner.run();
+    await Promise.resolve();
+    expect(started).toEqual(['task-1']);
+    expect(stopped).toEqual(['task-1']);
+    expect((await store.listForEvent('A', EVENT))[0]!.state).toBe('uploaded');
+    expect((await store.listForEvent('A', OTHER_EVENT))[0]!.state).toBe('waiting_verification');
   });
 });

@@ -20,10 +20,25 @@ interface UseEventsOptions {
 // GET /events as server state (apps/mobile/AGENTS.md). api.ts has already refreshed and retried
 // once by the time a 401 reaches here, so it is not retried again. It survives a restart like the
 // event does, because a cold start with no signal reaches an event only through this list (D-119).
+const MAX_PAGES = 20;
+
+async function listAllEvents(signal?: AbortSignal): Promise<ListEventsResponse> {
+  const first = await listEvents(signal);
+  if (!first.nextCursor) return first;
+  const events = [...first.events];
+  let cursor: string | null | undefined = first.nextCursor;
+  for (let page = 1; cursor && page < MAX_PAGES; page++) {
+    const next = await listEvents(signal, cursor);
+    events.push(...next.events);
+    cursor = next.nextCursor;
+  }
+  return { events, joinRequests: first.joinRequests, nextCursor: cursor ?? null };
+}
+
 export function useEvents({ refetchInterval }: UseEventsOptions = {}) {
   return useQuery({
     queryKey: EVENTS_QUERY_KEY,
-    queryFn: ({ signal }) => listEvents(signal),
+    queryFn: ({ signal }) => listAllEvents(signal),
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.status === 401) && failureCount < 1,
     refetchInterval,

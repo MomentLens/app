@@ -198,7 +198,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
                 accessibilityState={{ selected }}
                 onPress={() => setRole(choice.value)}
                 android_ripple={{ color: ripple }}
-                className={`min-h-11 flex-row items-center gap-2 overflow-hidden px-4 ios:rounded-full android:rounded-lg ${selected ? 'ios:bg-textPrimary android:bg-accentTint' : 'ios:bg-surfaceMuted android:border android:border-borderStrong'}`}>
+                className={`ios:min-h-11 android:min-h-[48px] flex-row items-center gap-2 overflow-hidden px-4 ios:rounded-full android:rounded-lg ${selected ? 'ios:bg-textPrimary android:bg-accentTint' : 'ios:bg-surfaceMuted android:border android:border-borderStrong'}`}>
                 {selected && !IOS ? <Glyph name={GLYPH.check} size={18} tone="accentText" /> : null}
                 <Text
                   className={`font-bodySecondary text-bodySecondary ${selected ? 'ios:text-background android:text-accentText' : 'text-textSecondary'}`}>
@@ -251,7 +251,7 @@ export function AttendeesScreen({ eventId }: { eventId: string }) {
                 onPress={() => setCheckIn(choice.value)}
                 android_ripple={{ color: ripple }}
                 className={
-                  'min-h-11 justify-center overflow-hidden px-4 ios:rounded-full android:rounded-lg ' +
+                  'ios:min-h-11 android:min-h-[48px] justify-center overflow-hidden px-4 ios:rounded-full android:rounded-lg ' +
                   (checkIn === choice.value
                     ? 'ios:bg-textPrimary android:bg-accentTint'
                     : 'ios:bg-surfaceMuted android:border android:border-borderStrong')
