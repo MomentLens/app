@@ -73,7 +73,7 @@ export function EventTabScreen({
             onPress={() =>
               router.push({ pathname: '/event-preferences/[eventId]', params: { eventId } })
             }
-            className="active:opacity-80">
+            className="h-[48px] w-[48px] items-center justify-center active:opacity-80">
             <Avatar size={32} />
           </Pressable>
         )

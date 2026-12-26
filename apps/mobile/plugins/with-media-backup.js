@@ -5,7 +5,9 @@ const path = require('node:path');
 const exclusions = `
     <exclude domain="file" path="upload-queue/" />
     <exclude domain="file" path="SQLite/" />
-    <exclude domain="database" path="." />`;
+    <exclude domain="file" path="mmkv/" />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="SecureStore" />`;
 
 module.exports = function withMediaBackup(config) {
   config = withAndroidManifest(config, (mod) => {

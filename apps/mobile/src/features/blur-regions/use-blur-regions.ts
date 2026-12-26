@@ -33,13 +33,31 @@ function refused(eventId: string, error: unknown): boolean {
   return false;
 }
 
+const MAX_BLUR_PAGES = 20;
+
+async function listAllBlurRegions(
+  mediaId: string,
+  signal?: AbortSignal,
+): Promise<ListBlurRegionsResponse> {
+  const first = await listBlurRegions(mediaId, signal);
+  if (!first.nextCursor) return first;
+  const regions = [...first.regions];
+  let cursor: string | null | undefined = first.nextCursor;
+  for (let page = 1; cursor && page < MAX_BLUR_PAGES; page++) {
+    const next = await listBlurRegions(mediaId, signal, cursor);
+    regions.push(...next.regions);
+    cursor = next.nextCursor;
+  }
+  return { regions, nextCursor: cursor ?? null };
+}
+
 // GET /media/{mediaId}/blur-regions: a Guest's own regions, or every region for the Admin (D-170).
 export function useBlurRegions(eventId: string, mediaId: string) {
   return useQuery({
     queryKey: blurRegionsQueryKey(mediaId),
     queryFn: async ({ signal }) => {
       try {
-        return await listBlurRegions(mediaId, signal);
+        return await listAllBlurRegions(mediaId, signal);
       } catch (error) {
         refused(eventId, error);
         throw error;
@@ -63,7 +81,7 @@ export async function removedAfterAll(
   try {
     const { regions } = await client.fetchQuery({
       queryKey: blurRegionsQueryKey(mediaId),
-      queryFn: ({ signal }) => listBlurRegions(mediaId, signal),
+      queryFn: ({ signal }) => listAllBlurRegions(mediaId, signal),
       staleTime: 0,
       retry: false,
     });

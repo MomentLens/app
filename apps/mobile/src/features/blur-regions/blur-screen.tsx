@@ -186,7 +186,7 @@ export function BlurScreen({ eventId, mediaId }: { eventId: string; mediaId: str
             accessibilityRole="button"
             accessibilityLabel={waiting ? 'Saving the blur' : 'Close'}
             onPress={leave}
-            className="h-12 w-12 items-center justify-center">
+            className="h-[48px] w-[48px] items-center justify-center">
             {waiting ? (
               <ActivityIndicator className="text-onPhoto" />
             ) : (
@@ -263,7 +263,7 @@ function PhotoButton({
       disabled={disabled}
       onPress={onPress}
       className={`items-center justify-center rounded-full active:opacity-70 ${fill} ${
-        small ? 'ios:min-h-11 android:min-h-10 px-5' : 'ios:min-h-[50px] android:min-h-14 px-6'
+        small ? 'ios:min-h-11 android:min-h-[48px] px-5' : 'ios:min-h-[50px] android:min-h-14 px-6'
       }`}>
       <Text
         className={`font-buttonLabel ${small ? 'text-bodySecondary' : 'text-buttonLabel'} ${tone}`}>
