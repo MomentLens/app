@@ -620,6 +620,26 @@ def test_stale_face_process_deletes_only_its_own_attempt_files(detected, monkeyp
     assert f"{media_id}/upload_thumb.webp" in storage.objects
 
 
+def test_stale_face_process_on_a_clear_photo_keeps_the_upload(detected, monkeypatch):
+    # With nothing to blur, public_key is the upload itself, which the losing attempt never wrote.
+    detected([])
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _, _ = photo(store, storage)
+    real_commit = store.transaction
+
+    def beat_it():
+        store.state.media[media_id].update(variant_version=1, processed_at="winner")
+        return real_commit()
+
+    monkeypatch.setattr(store, "transaction", beat_it)
+    drain(make_worker(store, storage))
+
+    assert len(storage.puts) == 1
+    assert storage.deletes == [k for k, _ in storage.puts]
+    assert f"{media_id}/upload.jpg" in storage.objects
+    assert f"{media_id}/upload_thumb.webp" in storage.objects
+
+
 def test_lost_db_connection_during_face_process_commit_deletes_nothing(detected):
     detected()
     store, storage = FakeStore(), FakeStorage()

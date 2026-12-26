@@ -584,6 +584,14 @@ export const BUGS = [
     put: '    if True:',
   },
   {
+    id: 'worker-lost-race-deletes-upload',
+    inv: [12],
+    what: 'A worker that loses the version check on a photo with nothing to blur deletes the upload',
+    file: 'worker/app/variants.py',
+    find: 'return Files(upload_key, public_thumb_key, [], written=(public_thumb_key,))',
+    put: 'return Files(upload_key, public_thumb_key, [], written=(upload_key, public_thumb_key))',
+  },
+  {
     id: 'worker-clear-photo-client-thumb',
     inv: [13],
     what: "A photo with nothing to blur publishes the phone's thumbnail",
