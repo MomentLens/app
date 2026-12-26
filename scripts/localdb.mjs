@@ -177,6 +177,16 @@ ${readFileSync(join(root, 'infra', 'supabase', 'worker-role.sql'), 'utf8')}`,
   );
   if (worker.status !== 0) die(`worker-role.sql failed:\n${worker.stderr}`);
 
+  // pg_net with the rights the server's webhooks.sql gives, then what setup.sh does about them.
+  const net = psqlText(
+    'supabase_admin',
+    `create extension if not exists pg_net schema extensions;
+grant usage on schema net to postgres, anon, authenticated, service_role;
+grant execute on all functions in schema net to postgres, anon, authenticated, service_role;
+${readFileSync(join(root, 'infra', 'supabase', 'close-pg-net.sql'), 'utf8')}`,
+  );
+  if (net.status !== 0) die(`close-pg-net.sql failed:\n${net.stderr}`);
+
   const shim = spawnSync(
     process.execPath,
     ['--test', '--test-reporter=tap', 'supabase/test/shim.test.mjs'],
