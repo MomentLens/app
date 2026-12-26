@@ -1,6 +1,10 @@
 import type { Request, Response } from 'express';
 
-import { AddBlurRegionRequest, ListBlurRegionsResponse } from '@momentlens/shared-types';
+import {
+  AddBlurRegionRequest,
+  ListBlurRegionsRequest,
+  ListBlurRegionsResponse,
+} from '@momentlens/shared-types';
 
 import { authenticatedUser } from '../middleware/auth';
 import { parseInput, PathId } from '../middleware/body';
@@ -30,7 +34,8 @@ export function listBlurRegionsController(store: BlurRegionStore) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const mediaId = parseInput(PathId, req.params.mediaId);
-    const answer = await listBlurRegions(store, id, mediaId);
+    const request = parseInput(ListBlurRegionsRequest, req.query);
+    const answer = await listBlurRegions(store, id, mediaId, request);
     res.set('Cache-Control', 'no-store').json(ListBlurRegionsResponse.parse(answer));
   };
 }

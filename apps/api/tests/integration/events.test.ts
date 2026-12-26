@@ -50,6 +50,7 @@ import type {
   ListedEventRecord,
   EventStore,
   SettingsRecord,
+  SetCoverResult,
   UpdateSettingsResult,
   AlbumWrite,
   LifecycleWrite,
@@ -322,12 +323,17 @@ class FakeEvents implements EventStore {
     return Promise.resolve({ at: event.archivedAt, changed });
   }
 
-  setCover(eventId: string, key: string): Promise<boolean> {
+  setCover(eventId: string, key: string): Promise<SetCoverResult> {
     const event = this.events.get(eventId);
-    if (event === undefined || event.deleted) return Promise.resolve(false);
+    if (event === undefined || event.deleted) return Promise.resolve({ outcome: 'not_found' });
     this.covers.push({ eventId, key });
+    const unchanged = event.coverKey === key;
     event.coverKey = key;
-    return Promise.resolve(true);
+    return Promise.resolve({
+      outcome: unchanged ? 'unchanged' : 'updated',
+      coverVersion: 1,
+      coverProcessedAt: null,
+    });
   }
 
   // As event_settings: null for a deleted event, the pending requests counted, and the pending
@@ -1119,6 +1125,7 @@ describe('GET /events', () => {
     expect(ListEventsResponse.parse(await response.json())).toEqual({
       events: [],
       joinRequests: [],
+      nextCursor: null,
     });
   });
 
@@ -1634,7 +1641,7 @@ describe('the cover endpoints', () => {
       const racing = await startApp(
         deps({
           events: Object.assign(Object.create(store) as FakeEvents, {
-            setCover: () => Promise.resolve(false),
+            setCover: () => Promise.resolve({ outcome: 'not_found' as const }),
           }),
         }),
       );

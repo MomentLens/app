@@ -26,6 +26,7 @@ import type {
 import type { AppDeps } from '../../src/app';
 import type { VerifyToken } from '../../src/middleware/auth';
 import { MAX_ACTIVE_GUESTS } from '../../src/services/events';
+import type { EventRecord } from '../../src/services/events';
 import type { InvitePreviewRecord, InviteStore, JoinResult } from '../../src/services/invites';
 import { startApp, TEST_R2, testDeps } from '../support/app';
 import type { RunningApp } from '../support/app';
@@ -198,6 +199,26 @@ class FakeInvites implements InviteStore {
     return Promise.resolve({
       outcome: member === undefined ? 'created' : 'rejoined',
       membership: { role: invite.role, status },
+    });
+  }
+
+  findEventForInvite(lookup: InviteLookup, userId: string): Promise<EventRecord | null> {
+    const found = this.live(lookup);
+    if (found === null) return Promise.resolve(null);
+    const { event } = found;
+    const member = event.members.get(userId);
+    if (member?.status !== 'active') return Promise.resolve(null);
+    return Promise.resolve({
+      id: event.id,
+      name: event.name,
+      type: 'wedding',
+      role: member.role,
+      coverKey: event.coverKey,
+      startsAt: event.startsAt,
+      endsAt: event.endsAt,
+      archivedAt: null,
+      albumOpen: false,
+      deletedAt: null,
     });
   }
 
@@ -483,6 +504,18 @@ describe('POST /invites/join', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(JoinEventResponse.parse(await response.json())).toEqual({
       membership: { role: 'guest', status: 'active' },
+      event: {
+        id: event.id,
+        name: 'Ayesha & Bilal',
+        type: 'wedding',
+        role: 'guest',
+        cover: null,
+        startsAt: '2026-12-10T14:00:00.000Z',
+        endsAt: '2026-12-12T18:00:00.000Z',
+        archivedAt: null,
+        albumOpen: false,
+        deletedAt: null,
+      },
     });
     expect(store.joins).toEqual([
       { userId: A, lookup: { token: guest.token }, maxGuests: MAX_ACTIVE_GUESTS },

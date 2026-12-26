@@ -10,6 +10,7 @@ import {
   DeleteEventResponse,
   GetEventResponse,
   GetEventSettingsResponse,
+  ListEventsRequest,
   ListEventsResponse,
   MarkEventViewedResponse,
   SetAlbumRequest,
@@ -39,6 +40,7 @@ import {
   updateEventSettings,
 } from '../services/events';
 import type { EventStore } from '../services/events';
+import type { ConsentStore } from '../services/profiles';
 import type { Notifier } from '../services/push';
 
 // Every response is parsed with its contract before sending, so a stored row the contract rejects
@@ -62,7 +64,8 @@ export function createEventController(events: EventStore, presignGet: PresignGet
 export function listEventsController(events: EventStore, presignGet: PresignGet) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
-    const list = await listEvents(events, presignGet, id);
+    const request = parseInput(ListEventsRequest, req.query);
+    const list = await listEvents(events, presignGet, id, request);
     res.set('Cache-Control', 'no-store').json(ListEventsResponse.parse(list));
   };
 }
@@ -170,12 +173,12 @@ export function markEventViewedController(events: EventStore) {
   };
 }
 
-// POST /events/{eventId}/do-not-publish (spec §4.11, D-183).
-export function activateDoNotPublishController(events: EventStore) {
+// POST /events/{eventId}/do-not-publish (spec §4.11, D-183, D-213).
+export function activateDoNotPublishController(events: EventStore, consent: ConsentStore) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const eventId = parseInput(PathId, req.params.eventId);
-    const result = await activateDoNotPublish(events, id, eventId);
+    const result = await activateDoNotPublish(events, consent, id, eventId);
     res.set('Cache-Control', 'no-store').json(ActivateDoNotPublishResponse.parse(result));
   };
 }

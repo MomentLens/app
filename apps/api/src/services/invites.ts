@@ -11,6 +11,7 @@ import {
 } from '@momentlens/shared-types';
 import type {
   CancelJoinRequestResponse,
+  EventSummary,
   InviteLookup,
   JoinEventResponse,
   RegenerateInviteRequest,
@@ -22,7 +23,16 @@ import { isForeignKeyViolation } from '../db/sql';
 import type { Sql } from '../db/sql';
 import type { PresignGet } from '../lib/r2';
 import { ApiError } from '../middleware/errors';
-import { MAX_ACTIVE_GUESTS, presignCover, toTimestamp } from './events';
+import {
+  MAX_ACTIVE_GUESTS,
+  parseEventRecord,
+  presignCover,
+  toEventSummary,
+  toTimestamp,
+} from './events';
+import type { EventRecord } from './events';
+import { requireConsent } from './profiles';
+import type { ConsentStore } from './profiles';
 import type { Notifier } from './push';
 
 // A live invite's preview before its cover is presigned (D-115). Timestamps are already in
@@ -59,6 +69,9 @@ export interface InviteStore {
   resolve(lookup: InviteLookup, userId: string | null): Promise<InvitePreviewRecord | null>;
   // One join_event call, with maxGuests as the cap on active Guests.
   join(userId: string, lookup: InviteLookup, maxGuests: number): Promise<JoinResult>;
+  // Loads the joined event's EventRecord for an active member so POST /invites/join can return
+  // EventSummary without an extra client round trip (D-213).
+  findEventForInvite(lookup: InviteLookup, userId: string): Promise<EventRecord | null>;
   // Marks the user's pending row as removed, keeping dnp_activated_at and advancing
   // access_version, then returns the row the user holds there, if any (D-183).
   cancelJoinRequest(eventId: string, userId: string): Promise<Membership | null>;
@@ -174,6 +187,23 @@ export function createInviteStore(sql: Sql): InviteStore {
       }
     },
 
+    async findEventForInvite(lookup, userId) {
+      const params = lookupParams(lookup);
+      const rows = await sql`
+        select g.*
+        from public.invite i
+        cross join lateral public.get_my_event(p_event_id => i.event_id, p_user_id => ${userId}) g
+        where (i.token = ${params.p_token} or i.shortcode = ${params.p_shortcode})
+        limit 1`;
+      const [row] = rows;
+      if (row === undefined) return null;
+      const check = z
+        .object({ id: z.uuid().nullable(), status: MembershipStatus.nullable() })
+        .parse(row);
+      if (check.id === null || check.status !== 'active') return null;
+      return parseEventRecord(row);
+    },
+
     async cancelJoinRequest(eventId, userId) {
       // The status filter is the race guard. An update that meets a row an approve is updating
       // waits for it, then checks the filter again against the approved row and writes nothing
@@ -226,19 +256,32 @@ export async function resolveInvite(
 // caller active, since nobody has to approve it (spec §4.16, D-186).
 export async function joinEvent(
   store: InviteStore,
+  consent: ConsentStore,
+  presignGet: PresignGet,
   notifier: Notifier,
   userId: string,
   lookup: InviteLookup,
-): Promise<{ created: boolean; membership: JoinEventResponse['membership'] }> {
+): Promise<{
+  created: boolean;
+  membership: JoinEventResponse['membership'];
+  event: EventSummary | null;
+}> {
+  await requireConsent(consent, userId);
   const result = await store.join(userId, lookup, MAX_ACTIVE_GUESTS);
   switch (result.outcome) {
     case 'created':
     case 'rejoined':
-    case 'member':
+    case 'member': {
       if (result.outcome !== 'member' && result.membership.status === 'pending') {
         void notifier.joinRequested(lookup, userId);
       }
-      return { created: result.outcome === 'created', membership: result.membership };
+      let event: EventSummary | null = null;
+      if (result.membership.status === 'active') {
+        const record = await store.findEventForInvite(lookup, userId);
+        event = record === null ? null : await toEventSummary(record, presignGet);
+      }
+      return { created: result.outcome === 'created', membership: result.membership, event };
+    }
     case 'dead':
       throw new ApiError('not_found', 'No live invite has this token or code');
     case 'blocked':
