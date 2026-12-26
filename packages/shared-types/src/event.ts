@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PresignedImage } from './image';
-import { safeText } from './text';
+import { safeText, StoredName } from './text';
 
 /** At most 15 sub-events per event, and at least one (spec §4.17, D-88). */
 export const MAX_SUB_EVENTS = 15;
@@ -202,7 +202,7 @@ export type CreateEventRequest = z.infer<typeof CreateEventRequest>;
  */
 export const EventSummary = z.object({
   id: z.uuid(),
-  name: EventName,
+  name: StoredName,
   type: EventType,
   role: MembershipRole,
   cover: PresignedImage.nullable(),
@@ -227,7 +227,7 @@ export type CreateEventResponse = z.infer<typeof CreateEventResponse>;
  */
 export const JoinRequest = z.object({
   eventId: z.uuid(),
-  eventName: EventName,
+  eventName: StoredName,
   role: InviteRole,
   requestedAt: Timestamp,
 });

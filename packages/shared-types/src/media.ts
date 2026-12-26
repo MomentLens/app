@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { MembershipRole, Timestamp } from './event';
 import { PresignedImage } from './image';
-import { FullName } from './profile';
+import { StoredName } from './text';
 import { VerificationRecords } from './verification';
 
 /**
@@ -256,7 +256,7 @@ export const AlbumMediaItem = z.object({
   subEventId: z.uuid(),
   capturedAt: Timestamp,
   uploaderUserId: z.uuid(),
-  uploaderName: FullName,
+  uploaderName: StoredName,
   uploaderRole: MembershipRole,
   width: z.int().positive().nullable(),
   height: z.int().positive().nullable(),
@@ -357,7 +357,7 @@ export type MediaImagesResponse = z.infer<typeof MediaImagesResponse>;
  */
 export const Uploader = z.object({
   userId: z.uuid(),
-  fullName: FullName,
+  fullName: StoredName,
   role: MembershipRole,
   photoCount: z.int().positive(),
   avatar: PresignedImage.nullable(),
@@ -466,7 +466,7 @@ export type DeleteMediaResponse = z.infer<typeof DeleteMediaResponse>;
  */
 export const Person = z.object({
   userId: z.uuid(),
-  fullName: FullName,
+  fullName: StoredName,
   photoCount: z.int().positive(),
   avatar: PresignedImage.nullable(),
 });
@@ -502,7 +502,7 @@ export type ListPeopleResponse = z.infer<typeof ListPeopleResponse>;
  * Tapping a `person` filters the album with `personId`, and tapping an `unknown` with `clusterId`.
  */
 export const PhotoFace = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('person'), userId: z.uuid(), fullName: FullName }),
+  z.object({ kind: z.literal('person'), userId: z.uuid(), fullName: StoredName }),
   z.object({ kind: z.literal('unknown'), clusterId: z.uuid() }),
 ]);
 export type PhotoFace = z.infer<typeof PhotoFace>;
