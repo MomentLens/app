@@ -1092,9 +1092,9 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
     await app.close();
   });
 
-  it('throttles per-IP failed invite lookups after 10/min without throttling valid lookups or other IPs', async () => {
-    // 12 valid lookups from one IP succeed and never consume the failure budget.
-    for (let i = 0; i < 12; i += 1) {
+  it('throttles per-IP failed invite lookups after 60/min without throttling valid lookups or other IPs', async () => {
+    // 62 valid lookups from one IP succeed and never consume the failure budget.
+    for (let i = 0; i < 62; i += 1) {
       const ok = await fetch(`${app.baseUrl}/invites/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.10' },
@@ -1102,8 +1102,8 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
       });
       expect(ok.status).toBe(200);
     }
-    // 10 failed lookups return 404; 11th returns 429 rate_limited with Retry-After.
-    for (let i = 0; i < 10; i += 1) {
+    // 60 failed lookups return 404; the 61st returns 429 rate_limited with Retry-After.
+    for (let i = 0; i < 60; i += 1) {
       const miss = await fetch(`${app.baseUrl}/invites/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.10' },
@@ -1147,7 +1147,8 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
     lookupsWait = null;
     expect(statuses.filter((status) => status === 404).length).toBe(40);
     expect(statuses.filter((status) => status === 429).length).toBe(40);
-    // The 40 failures count, so the address waits.
+    // The 40 failures count toward the 60 a minute, so 20 more are answered and the next waits.
+    for (let i = 0; i < 20; i += 1) expect(await guess()).toBe(404);
     expect(await guess()).toBe(429);
   });
 
