@@ -183,7 +183,7 @@ const MAX_LOOKUPS_AT_ONCE = 40;
 
 export function createRateLimiter(options: { now?: () => number } = {}): RateLimiter {
   const now = options.now ?? (() => Date.now());
-  const failedInviteBucket = new SlidingWindowBucket([{ max: 10, windowMs: MINUTE }], now);
+  const failedInviteBucket = new SlidingWindowBucket([{ max: 60, windowMs: MINUTE }], now);
   const lookups = new InFlight();
 
   const failedInviteLookup: RequestHandler = (req, res, next) => {
