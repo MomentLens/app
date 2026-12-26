@@ -7,6 +7,8 @@ import type {
 
 import type { VerificationGate } from '@/features/verification/gate';
 
+import { isPossibleCaptureTime } from '@/lib/captured-at';
+
 import type { PreparedUpload } from './prepare';
 import type { QueueStore } from './store';
 import {
@@ -494,7 +496,12 @@ export class UploadRunner {
         }, PREPARE_TIMEOUT_MS);
         this.deps.prepare(row).then(
           (result) => {
-            if (settled) return;
+            if (settled) {
+              // Stage 1 finished after its time ran out. The retry writes a file of its own, so
+              // this one belongs to nobody.
+              void this.deps.discard(result.photoPath).catch(() => undefined);
+              return;
+            }
             settled = true;
             resolve(result);
           },
@@ -566,8 +573,12 @@ export class UploadRunner {
         {
           contentHash: row.contentHash,
           subEventId: row.subEventId,
-          // Always a capture time, so the album sorts every photo by it (D-147).
-          capturedAt: row.capturedAt ?? new Date(row.createdAt).toISOString(),
+          // Always a capture time, so the album sorts every photo by it (D-147). One the API would
+          // refuse gives way to when the photo entered the queue, for rows queued before S-41 too.
+          capturedAt:
+            row.capturedAt !== null && isPossibleCaptureTime(row.capturedAt, this.deps.now())
+              ? row.capturedAt
+              : new Date(row.createdAt).toISOString(),
           ...(records.length ? { verifications: records } : {}),
         },
         signal,

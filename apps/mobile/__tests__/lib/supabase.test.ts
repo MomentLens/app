@@ -44,6 +44,7 @@ jest.mock('react-native-mmkv', () => ({
       clearAll: () => store.clear(),
     };
   },
+  deleteMMKV: (id: string) => mockStores.get(id)?.clear(),
 }));
 
 const mockSecureStore = new Map<string, string>();
@@ -125,6 +126,9 @@ afterEach(() => {
   mockMmkvConfigs.length = 0;
   mockSecureStore.clear();
   jest.clearAllMocks();
+  mockSecureStoreSet.mockImplementation((key, value) => {
+    mockSecureStore.set(key, value);
+  });
   jest.useRealTimers();
   globalThis.fetch = originalFetch;
   if (cryptoDescriptor) {
@@ -193,6 +197,63 @@ describe('the client', () => {
     expect(lib.storedSessionUserId()).toBeNull();
     expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
     expect(mockStoreFor(LEGACY_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
+  });
+
+  describe('when the phone keystore throws', () => {
+    const refuse = () => {
+      throw new Error('Keystore operation failed');
+    };
+
+    it('keeps the key and the stored session for the next launch', () => {
+      load();
+      const key = mockSecureStore.get(KEY_NAME);
+      mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, storedSession());
+
+      mockSecureStoreGet.mockImplementationOnce(refuse);
+      expect(load().userIdAtLaunch).toBeNull();
+      expect(mockSecureStore.get(KEY_NAME)).toBe(key);
+
+      expect(load().userIdAtLaunch).toBe('user-a');
+    });
+
+    it('starts the app when a first key cannot be written, and the session lasts the launch', () => {
+      mockSecureStoreSet.mockImplementation(refuse);
+      const lib = load();
+      const { storage } = optionsPassed().auth;
+      storage.setItem(STORAGE_KEY, storedSession({ user: { id: 'user-b' } }));
+      expect(lib.storedSessionUserId()).toBe('user-b');
+      expect(mockStoreFor(ENCRYPTED_STORE_ID).size).toBe(0);
+      lib.removeStoredSession();
+      expect(lib.storedSessionUserId()).toBeNull();
+    });
+
+    it('keeps a new sign-in under a new key, and never shows the older session again', () => {
+      load();
+      mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, storedSession());
+      const { length } = mockMmkvConfigs;
+
+      mockSecureStoreGet.mockImplementationOnce(refuse);
+      load();
+      const { storage } = optionsPassed().auth;
+      storage.setItem(`${STORAGE_KEY}-code-verifier`, 'verifier');
+      // Only a session replaces the stored one.
+      expect(mockStoreFor(ENCRYPTED_STORE_ID).has(STORAGE_KEY)).toBe(true);
+      storage.setItem(STORAGE_KEY, storedSession({ user: { id: 'user-b' } }));
+      expect(storage.getItem(`${STORAGE_KEY}-code-verifier`)).toBe('verifier');
+      expect(mockMmkvConfigs.slice(length).at(-1)).toMatchObject({ id: ENCRYPTED_STORE_ID });
+
+      expect(load().userIdAtLaunch).toBe('user-b');
+    });
+
+    it('leaves a session from before S-41 where it is until the key can be read', () => {
+      mockStoreFor(LEGACY_STORE_ID).set(STORAGE_KEY, storedSession());
+      mockSecureStoreGet.mockImplementationOnce(refuse);
+      expect(load().userIdAtLaunch).toBe('user-a');
+      expect(mockStoreFor(LEGACY_STORE_ID).has(STORAGE_KEY)).toBe(true);
+
+      expect(load().userIdAtLaunch).toBe('user-a');
+      expect(mockStoreFor(LEGACY_STORE_ID).has(STORAGE_KEY)).toBe(false);
+    });
   });
 
   it('refuses to load without the Supabase URL', () => {

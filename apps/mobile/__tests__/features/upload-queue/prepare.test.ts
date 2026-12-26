@@ -6,6 +6,10 @@ import { prepareUpload } from '@/features/upload-queue/prepare';
 // A disk keyed by URI. The manipulator writes its JPEG into the cache, and the queue folder holds
 // the copy that is hashed and PUT.
 const mockDisk = new Map<string, Uint8Array>();
+let mockDigestFails = false;
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID(),
+}));
 jest.mock('expo-file-system', () => ({
   File: jest.fn((uri: string) => ({
     uri,
@@ -18,6 +22,7 @@ jest.mock('expo-file-system', () => ({
     },
     // The native digest: lower-case hex over the file's own bytes.
     digest: async (algorithm: string) => {
+      if (mockDigestFails) throw new Error('digest failed');
       const bytes = mockDisk.get(uri);
       if (!bytes) throw new Error(`no file at ${uri}`);
       if (algorithm !== 'SHA-256') throw new Error(`Unsupported digest algorithm: ${algorithm}`);
@@ -80,6 +85,7 @@ const SOURCE = 'A/item-1/source.heic';
 
 beforeEach(() => {
   mockDisk.clear();
+  mockDigestFails = false;
   mockDisk.set(files.uri(SOURCE), new TextEncoder().encode('heic bytes'));
   mockResize.mockClear();
   mockSave.mockClear();
@@ -88,9 +94,9 @@ beforeEach(() => {
 });
 
 describe('Stage 1 (spec §4.8.1, D-146)', () => {
-  it('writes upload.jpg as JPEG at 0.9 next to the source and hashes those exact bytes', async () => {
+  it('writes the upload as JPEG at 0.9 next to the source and hashes those exact bytes', async () => {
     const prepared = await prepareUpload(SOURCE, files);
-    expect(prepared.photoPath).toBe('A/item-1/upload.jpg');
+    expect(prepared.photoPath).toMatch(/^A\/item-1\/upload-[0-9a-f-]{36}\.jpg$/);
     expect(mockSave).toHaveBeenCalledWith({ format: 'jpeg', compress: 0.9 });
     const stored = mockDisk.get(files.uri(prepared.photoPath))!;
     expect(new TextDecoder().decode(stored)).toBe('jpeg:0.9:3000x4000');
@@ -130,11 +136,18 @@ describe('Stage 1 (spec §4.8.1, D-146)', () => {
     },
   );
 
-  it('replaces an upload.jpg left by a kill mid-Stage 1', async () => {
-    mockDisk.set(files.uri('A/item-1/upload.jpg'), new TextEncoder().encode('half written'));
-    const prepared = await prepareUpload(SOURCE, files);
-    expect(new TextDecoder().decode(mockDisk.get(files.uri(prepared.photoPath))!)).toBe(
-      'jpeg:0.9:3000x4000',
-    );
+  it('writes a file of its own each time, so a slow attempt never changes the bytes of a retry', async () => {
+    const first = await prepareUpload(SOURCE, files);
+    const sent = mockDisk.get(files.uri(first.photoPath))!;
+    mockSource = { width: 800, height: 600 };
+    const late = await prepareUpload(SOURCE, files);
+    expect(late.photoPath).not.toBe(first.photoPath);
+    expect(mockDisk.get(files.uri(first.photoPath))).toBe(sent);
+  });
+
+  it('leaves nothing behind when the hash cannot be read', async () => {
+    mockDigestFails = true;
+    await expect(prepareUpload(SOURCE, files)).rejects.toThrow('digest failed');
+    expect([...mockDisk.keys()]).toEqual([files.uri(SOURCE)]);
   });
 });
