@@ -17,10 +17,14 @@ export function invitesRouter(
   optional: RequestHandler,
   auth: RequestHandler,
   handlers: InviteHandlers,
+  limits: { failedLookup: RequestHandler; join: RequestHandler } = {
+    failedLookup: (_req, _res, next) => next(),
+    join: (_req, _res, next) => next(),
+  },
 ): Router {
   const router = Router();
-  router.post('/invites/resolve', optional, jsonBody, handlers.resolve);
-  router.post('/invites/join', auth, jsonBody, handlers.join);
+  router.post('/invites/resolve', limits.failedLookup, optional, jsonBody, handlers.resolve);
+  router.post('/invites/join', auth, limits.join, jsonBody, handlers.join);
   // Refusals carry no credentials, but they must not leave a cached management answer either.
   const noStore: RequestHandler = (_req, res, next) => {
     res.set('Cache-Control', 'no-store');

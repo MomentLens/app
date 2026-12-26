@@ -193,13 +193,18 @@ for (const [name, path] of endpoints) {
       await expectError(await get(path(), 'token-guest'), 400, 'invalid_request');
     });
 
-    // The endpoint reads no query, so a viewer named there changes nothing: the store gets the
-    // caller from the session.
+    // People parses strict cursor-only query params (refusing unknown viewerId with 400);
+    // faces reads no query, so a viewer named there changes nothing and the store gets the session user.
     it('takes the viewer from the session, never from the query', async () => {
       faces.strips.set(mediaId, { eventId, faces: [] });
       const res = await get(`${path()}?viewerId=${ADMIN}&p_viewer_id=${ADMIN}`, 'token-guest');
-      expect(res.status).toBe(200);
-      expect(faces.calls).toEqual([expect.objectContaining({ eventId, viewerId: GUEST })]);
+      if (name.includes('/people')) {
+        await expectError(res, 400, 'invalid_request');
+        expect(faces.calls).toEqual([]);
+      } else {
+        expect(res.status).toBe(200);
+        expect(faces.calls).toEqual([expect.objectContaining({ eventId, viewerId: GUEST })]);
+      }
     });
 
     it('never reaches the store on a refusal', async () => {
@@ -262,6 +267,7 @@ describe('GET /events/:eventId/media/people', () => {
           avatar: null,
         },
       ],
+      nextCursor: null,
     });
     expect(faces.calls).toEqual([{ fn: 'people', eventId, viewerId: GUEST }]);
   });
@@ -281,13 +287,14 @@ describe('GET /events/:eventId/media/people', () => {
     expect(res.status).toBe(200);
     expect(ListPeopleResponse.parse(await res.json())).toEqual({
       people: [{ userId: GUEST, fullName: 'Ayesha Khan', photoCount: 4, avatar: null }],
+      nextCursor: null,
     });
   });
 
   it('answers the Admin with an empty list when nobody is matched', async () => {
     const res = await get(`/events/${eventId}/media/people`, 'token-admin');
     expect(res.status).toBe(200);
-    expect(ListPeopleResponse.parse(await res.json())).toEqual({ people: [] });
+    expect(ListPeopleResponse.parse(await res.json())).toEqual({ people: [], nextCursor: null });
     expect(faces.calls).toEqual([{ fn: 'people', eventId, viewerId: ADMIN }]);
   });
 });
@@ -295,17 +302,23 @@ describe('GET /events/:eventId/media/people', () => {
 describe('GET /events/:eventId/media/:mediaId/faces', () => {
   const clusterId = randomUUID();
 
-  it('passes the caller from the session as the viewer and returns the strip in order', async () => {
+  it('passes the caller from the session as the viewer and returns the strip in order (Unknown Admin-only)', async () => {
     const strip: PhotoFace[] = [
       { kind: 'unknown', clusterId },
       { kind: 'person', userId: ADMIN, fullName: 'Bilal Ahmed' },
     ];
     faces.strips.set(mediaId, { eventId, faces: strip });
-    const res = await get(`/events/${eventId}/media/${mediaId}/faces`, 'token-guest');
-    expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(ListPhotoFacesResponse.parse(await res.json())).toEqual({ faces: strip });
-    expect(faces.calls).toEqual([{ fn: 'photoFaces', eventId, mediaId, viewerId: GUEST }]);
+    const adminRes = await get(`/events/${eventId}/media/${mediaId}/faces`, 'token-admin');
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.headers.get('cache-control')).toBe('no-store');
+    expect(ListPhotoFacesResponse.parse(await adminRes.json())).toEqual({ faces: strip });
+    expect(faces.calls).toEqual([{ fn: 'photoFaces', eventId, mediaId, viewerId: ADMIN }]);
+
+    const guestRes = await get(`/events/${eventId}/media/${mediaId}/faces`, 'token-guest');
+    expect(guestRes.status).toBe(200);
+    expect(ListPhotoFacesResponse.parse(await guestRes.json())).toEqual({
+      faces: [{ kind: 'person', userId: ADMIN, fullName: 'Bilal Ahmed' }],
+    });
   });
 
   it('answers an empty strip for a published photo with no named or Unknown face', async () => {

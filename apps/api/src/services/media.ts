@@ -3,7 +3,14 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
-import { currentSubEvent, MembershipRole, readingMatches } from '@momentlens/shared-types';
+import {
+  currentSubEvent,
+  MAX_CAPTURED_AT_FUTURE_MS,
+  MAX_PHOTO_BYTES,
+  MAX_THUMB_BYTES,
+  MembershipRole,
+  readingMatches,
+} from '@momentlens/shared-types';
 import type {
   CompleteUploadResponse,
   DeleteMediaResponse,
@@ -458,6 +465,16 @@ export async function preflightUpload(
   eventId: string,
   request: PreflightUploadRequest,
 ): Promise<{ created: boolean; upload: PreflightUploadResponse }> {
+  if (
+    request.capturedAt != null &&
+    Date.parse(request.capturedAt) > Date.now() + MAX_CAPTURED_AT_FUTURE_MS
+  ) {
+    throw new ApiError(
+      'invalid_request',
+      'Capture time cannot be more than 24 hours in the future',
+    );
+  }
+
   // Check 1 (arch §4.1, D-12, D-122, D-161): every role alike, and a resume too, since it runs
   // before start_upload can return the caller's own unfinished row. A closed album stops nothing
   // already past pre-flight, because completion does not check it (D-146).
@@ -620,6 +637,21 @@ export async function completeUpload(
       }
     }
     throw new ApiError('upload_missing', 'The photo or its thumbnail is not in storage');
+  }
+  // Enforce upload byte caps before completing (D-213): delete oversized objects first so a retry
+  // does not loop on R2's 412, propagating a delete error as 500.
+  if (photoSize > MAX_PHOTO_BYTES || thumbnailSize > MAX_THUMB_BYTES) {
+    const oversizedKeys: string[] = [];
+    if (photoSize > MAX_PHOTO_BYTES) oversizedKeys.push(upload.uploadKey);
+    if (thumbnailSize > MAX_THUMB_BYTES) oversizedKeys.push(upload.uploadThumbKey);
+    const results = await Promise.allSettled(oversizedKeys.map((key) => deps.deleteObject(key)));
+    const rejected = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    );
+    if (rejected !== undefined) {
+      throw rejected.reason;
+    }
+    throw new ApiError('file_too_large', 'The photo or its thumbnail exceeds the upload size cap');
   }
 
   const result = await deps.media.complete(mediaId, userId, photoSize);

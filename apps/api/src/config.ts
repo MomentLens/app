@@ -41,6 +41,20 @@ function jwtRole(token: string): unknown {
   }
 }
 
+export const DEFAULT_HOST = '127.0.0.1';
+
+// Defaults to loopback so nginx is the only public entry point (backlog #33, D-213).
+export function parseHost(raw: string | undefined): string {
+  if (raw === undefined || raw === '') {
+    return DEFAULT_HOST;
+  }
+  const host = raw.trim();
+  if (host.length === 0 || /\s/.test(host)) {
+    throw new Error(`HOST must be a hostname or IP with no spaces, got "${raw}"`);
+  }
+  return host;
+}
+
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
   const result = Env.safeParse(source);
   if (!result.success) {
