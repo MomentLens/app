@@ -31,9 +31,10 @@ interface MediaRowPayload {
 const QUIET_MS = 1000;
 const MAX_WAIT_MS = 4000;
 
-// realtime-js hands back the channel already on a topic until its leave completes, so a remount
-// inside that window would reuse a channel that is about to close. Each mount takes its own topic.
-let channelCount = 0;
+// The topic is fixed, because the database broadcasts to it by name. realtime-js hands back the channel
+// already on a topic until its leave completes, so a remount inside that window waits for the leave
+// here rather than reuse a channel that is about to close.
+const leaving = new Map<string, Promise<void>>();
 
 // Opens one Realtime channel per open event in the Event shell, carrying a `media` listener filtered
 // on event_id and an `event` listener on the event's own row (D-148, D-161). Removed on unmount and
@@ -43,6 +44,8 @@ let channelCount = 0;
 //   cache itself: only the API's answer releases waiting_album photos (arch §4.3). A soft delete
 //   reaches the phone this way too, and the refetch moves Admin/Guests into the 14-day deleted
 //   state (or Photographers into 404).
+// - `photo_unpublished` is a broadcast from the database and refetches the album. Realtime does not
+//   deliver the `media` change itself, because the policy hides the row from then on (D-213).
 // While the channel is down the album is asked again on a timer (connection-watch.ts).
 // Both refetch on reconnect, and the album's pages on app foreground; the event query refetches on
 // foreground by itself.
@@ -157,43 +160,51 @@ export function useMediaRealtime(eventId: string) {
       onReconnecting: (value) => setReconnecting(eventId, value),
     });
     let subscribedOnce = false;
-    channelCount += 1;
-    const channel = supabase
-      .channel(`media:event:${eventId}:${channelCount}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'media',
-          filter: `event_id=eq.${eventId}`,
-        },
-        (payload) => {
-          void handleMediaPayload(
-            payload as unknown as RealtimePostgresChangesPayload<MediaRowPayload>,
-          );
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'event', filter: `id=eq.${eventId}` },
-        refetchEvent,
-      )
-      .subscribe((status) => {
-        if (!active) return;
-        if (status !== 'SUBSCRIBED') {
-          watch.lost();
-        } else {
-          watch.connected();
-          // A rejoin after a dropped connection may have missed changes.
-          if (subscribedOnce) {
-            refetchAlbum();
-            refetchEvent();
-            void reconcileQueue();
+    const topic = `media:event:${eventId}`;
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    const open = () => {
+      if (!active) return;
+      channel = supabase
+        .channel(topic)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'media',
+            filter: `event_id=eq.${eventId}`,
+          },
+          (payload) => {
+            void handleMediaPayload(
+              payload as unknown as RealtimePostgresChangesPayload<MediaRowPayload>,
+            );
+          },
+        )
+        .on('broadcast', { event: 'photo_unpublished' }, scheduleRefetch)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'event', filter: `id=eq.${eventId}` },
+          refetchEvent,
+        )
+        .subscribe((status) => {
+          if (!active) return;
+          if (status !== 'SUBSCRIBED') {
+            watch.lost();
+          } else {
+            watch.connected();
+            // A rejoin after a dropped connection may have missed changes.
+            if (subscribedOnce) {
+              refetchAlbum();
+              refetchEvent();
+              void reconcileQueue();
+            }
+            subscribedOnce = true;
           }
-          subscribedOnce = true;
-        }
-      });
+        });
+    };
+    const previous = leaving.get(topic);
+    if (previous) void previous.then(open);
+    else open();
 
     // Refetch on foreground
     const appStateSub = AppState.addEventListener('change', (state) => {
@@ -206,7 +217,16 @@ export function useMediaRealtime(eventId: string) {
       statusFlight?.abort();
       if (refetchTimer !== undefined) clearTimeout(refetchTimer);
       appStateSub.remove();
-      void supabase.removeChannel(channel);
+      if (!channel) return;
+      const left: Promise<void> = Promise.resolve(supabase.removeChannel(channel))
+        .then(
+          () => undefined,
+          () => undefined,
+        )
+        .then(() => {
+          if (leaving.get(topic) === left) leaving.delete(topic);
+        });
+      leaving.set(topic, left);
     };
   }, [eventId, currentUserId]);
 }
