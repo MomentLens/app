@@ -91,9 +91,19 @@ describe('uploadCover', () => {
     const [url, options] = mockUpload.mock.calls[0]!;
     expect(url).toBe(UPLOAD_URL);
     expect(options?.httpMethod).toBe('PUT');
-    // Exactly one header: the content type R2 checks against the signature. The Supabase access
-    // token must never reach R2.
-    expect(options?.headers).toEqual({ 'Content-Type': 'image/jpeg' });
+    // Only the signed headers R2 checks against the signature. The Supabase access token must
+    // never reach R2 (D-212).
+    expect(options?.headers).toEqual({
+      'Content-Type': 'image/jpeg',
+      'If-None-Match': '*',
+    });
+  });
+
+  it('treats HTTP 412 as already stored and still sets the cover (D-212)', async () => {
+    mockUpload.mockResolvedValueOnce({ status: 412, body: '<Error/>', headers: {} });
+
+    await expect(uploadCover(EVENT_ID, cover)).resolves.toEqual(COVER);
+    expect(mockApi.setEventCover).toHaveBeenCalledWith(EVENT_ID, UPLOAD_ID);
   });
 
   it('sets the cover with the uploadId, never the URL or a key (root invariant 12)', async () => {

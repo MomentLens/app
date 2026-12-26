@@ -37,6 +37,15 @@ const mockPreflight = jest.fn(async (..._args: unknown[]) => ({
 }));
 const mockRecheckOnline = jest.fn(async () => false);
 const mockComplete = jest.fn(async () => ({ status: 'completed' as const }));
+type MockUploadOptions = {
+  httpMethod?: string;
+  headers?: Record<string, string>;
+  onProgress?: (event: { bytesSent: number; totalBytes: number }) => void;
+  signal?: AbortSignal;
+};
+const mockFileUpload = jest.fn(
+  async (_uri: string, _url: string, _options?: MockUploadOptions) => ({ status: 200 }),
+);
 
 jest.mock('../../../modules/local-media', () => ({ excludeMediaFromBackup: () => mockExclude() }));
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: (name: string) => mockOpenDatabase(name) }));
@@ -52,8 +61,8 @@ jest.mock('expo-file-system', () => ({
     get exists() {
       return true;
     }
-    upload() {
-      return Promise.resolve({ status: 200 });
+    upload(url: string, options?: MockUploadOptions) {
+      return mockFileUpload(this.uri, url, options);
     }
   },
 }));
@@ -116,6 +125,8 @@ beforeEach(() => {
   mockExclude.mockRejectedValue(new Error('Backup exclusion failed'));
   mockPreflight.mockClear();
   mockComplete.mockClear();
+  mockFileUpload.mockReset();
+  mockFileUpload.mockImplementation(async () => ({ status: 200 }));
   (
     globalThis as typeof globalThis & { __momentlensStopUploads?: () => void }
   ).__momentlensStopUploads?.();
@@ -511,6 +522,80 @@ describe('a phone that missed the event saying it is back online (#298)', () => 
     await queue.runUploads();
     expect(await queue.listForEvent('A', EVENT)).toMatchObject([{ state: 'uploaded' }]);
   });
+});
+
+describe('S-40 single-use R2 PUTs (D-212)', () => {
+  it('sends Content-Type and If-None-Match: * with no auth header on photo and thumbnail PUTs', async () => {
+    await queue.enqueue('A', EVENT, SUB, { uri: 'file:///picker/photo.jpg', capturedAt: null });
+    await queue.runUploads();
+
+    expect(mockFileUpload).toHaveBeenCalledTimes(2);
+    const byUrl = new Map(mockFileUpload.mock.calls.map(([, url, options]) => [url, options]));
+    expect(byUrl.get('https://r2.example.test/photo?sig=1')?.httpMethod).toBe('PUT');
+    expect(byUrl.get('https://r2.example.test/photo?sig=1')?.headers).toEqual({
+      'Content-Type': 'image/jpeg',
+      'If-None-Match': '*',
+    });
+    expect(byUrl.get('https://r2.example.test/thumb?sig=1')?.httpMethod).toBe('PUT');
+    expect(byUrl.get('https://r2.example.test/thumb?sig=1')?.headers).toEqual({
+      'Content-Type': 'image/webp',
+      'If-None-Match': '*',
+    });
+    expect(mockComplete).toHaveBeenCalledTimes(1);
+    expect(await queue.listForEvent('A', EVENT)).toMatchObject([
+      { state: 'uploaded', mediaId: MEDIA },
+    ]);
+  });
+
+  it.each([
+    ['photo 200, thumbnail 412 (partial resume)', 200, 412],
+    ['photo 412, thumbnail 200 (partial resume)', 412, 200],
+    ['both 412 (already stored on resume or second device)', 412, 412],
+  ])(
+    'treats HTTP 412 as already stored and completes: %s',
+    async (_label, photoStatus, thumbStatus) => {
+      mockFileUpload.mockImplementation(async (_uri, url) => ({
+        status: url.includes('/photo') ? photoStatus : thumbStatus,
+      }));
+
+      await queue.enqueue('A', EVENT, SUB, { uri: 'file:///picker/photo.jpg', capturedAt: null });
+      await queue.runUploads();
+
+      expect(mockComplete).toHaveBeenCalledTimes(1);
+      expect(await queue.listForEvent('A', EVENT)).toMatchObject([
+        { state: 'uploaded', mediaId: MEDIA, retryCount: 0 },
+      ]);
+    },
+  );
+
+  it.each([
+    ['photo PUT 403', 403, 200],
+    ['thumbnail PUT 403', 200, 403],
+  ])(
+    'fails %s without completing and backs off to preflight',
+    async (_label, photoStatus, thumbStatus) => {
+      mockFileUpload.mockImplementation(async (_uri, url) => ({
+        status: url.includes('/photo') ? photoStatus : thumbStatus,
+      }));
+      const store = await queue.getQueue();
+      const before = Date.now();
+      await store.enqueue('A', EVENT, SUB, { uri: 'file:///picker/photo.jpg', capturedAt: null });
+
+      queue.startUploads();
+      await until(async () => (await store.listForEvent('A', EVENT))[0]?.retryCount === 1);
+
+      expect(mockComplete).not.toHaveBeenCalled();
+      const [row] = await store.listForEvent('A', EVENT);
+      expect(row).toMatchObject({
+        state: 'queued',
+        step: 'preflight',
+        mediaId: MEDIA,
+        retryCount: 1,
+      });
+      expect(row?.nextRetryAt).not.toBeNull();
+      expect(row!.nextRetryAt!).toBeGreaterThanOrEqual(before + 4_000);
+    },
+  );
 });
 
 afterAll(() => {

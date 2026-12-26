@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
+import { PhotoUploadError } from '@/lib/photo-upload-error';
+
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const EVENT_ID = '0b6f1c2a-3d4e-4f5a-8b9c-0d1e2f3a4b5c';
 const UPLOAD_ID = '7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f';
@@ -99,6 +101,17 @@ describe('addReferencePhoto', () => {
     await expect(addReferencePhoto(EVENT_ID, OWNER, 'file:///picked/a.jpg')).rejects.toThrow(
       'refused',
     );
+    expect(mockApi.addReference).not.toHaveBeenCalled();
+    expect(mockSetQueryData).not.toHaveBeenCalled();
+  });
+
+  it('adds nothing when R2 refuses the reference PUT with 403', async () => {
+    mockPut = () =>
+      Promise.reject(new PhotoUploadError('refused', 'R2 refused the photo upload with HTTP 403.'));
+    const { addReferencePhoto } = load();
+    await expect(addReferencePhoto(EVENT_ID, OWNER, 'file:///picked/a.jpg')).rejects.toMatchObject({
+      failure: 'refused',
+    });
     expect(mockApi.addReference).not.toHaveBeenCalled();
     expect(mockSetQueryData).not.toHaveBeenCalled();
   });

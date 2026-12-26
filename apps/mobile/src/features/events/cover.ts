@@ -6,7 +6,8 @@ import type { DraftCover } from '@/features/events/draft';
 import { createCoverUpload, setEventCover } from '@/lib/api';
 import { encodeUploadJpeg } from '@/lib/upload-jpeg';
 
-// The content type the API signed the PUT with (apps/api/src/lib/r2.ts). R2 refuses any other.
+// The content type the API signed the PUT with alongside If-None-Match: * (apps/api/src/lib/r2.ts,
+// D-212). R2 refuses any other with 403.
 const COVER_CONTENT_TYPE = 'image/jpeg';
 
 // A picked photo as the JPEG the cover upload sends. Re-encoding writes new pixels with none of
@@ -19,8 +20,9 @@ export async function prepareCover(uri: string): Promise<DraftCover> {
 
 // Uploads a prepared cover for an event that exists, then sets it (D-110, arch §3). The file goes
 // from the phone straight to R2 on the presigned URL, never through the API (root invariant 5),
-// and carries only the signed content type, never the API's access token. The API is told the
-// uploadId and builds the key itself (root invariant 12).
+// and carries only the signed headers (Content-Type and If-None-Match: *, D-212), never the API's
+// access token. HTTP 412 means the object is already stored. The API is told the uploadId and
+// builds the key itself (root invariant 12).
 //
 // The two API calls throw ApiError, and the PUT to R2 throws CoverUploadError with its reason.
 export async function uploadCover(eventId: string, cover: DraftCover): Promise<PresignedImage> {
@@ -35,7 +37,7 @@ export async function uploadCover(eventId: string, cover: DraftCover): Promise<P
   try {
     result = await file.upload(uploadUrl, {
       httpMethod: 'PUT',
-      headers: { 'Content-Type': COVER_CONTENT_TYPE },
+      headers: { 'Content-Type': COVER_CONTENT_TYPE, 'If-None-Match': '*' },
     });
   } catch (error) {
     throw new CoverUploadError(
@@ -43,7 +45,7 @@ export async function uploadCover(eventId: string, cover: DraftCover): Promise<P
       `The cover upload did not reach R2: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  if (result.status < 200 || result.status >= 300) {
+  if ((result.status < 200 || result.status >= 300) && result.status !== 412) {
     throw new CoverUploadError(
       'refused',
       `R2 refused the cover upload with HTTP ${result.status}.`,
