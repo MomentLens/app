@@ -103,7 +103,7 @@ export function SubEventChips({
               ? `flex-row items-center rounded-full px-4 py-2 ${
                   isAllSelected ? 'bg-textPrimary' : 'bg-surfaceElevated'
                 }`
-              : `flex-row items-center rounded-lg border px-3.5 py-1.5 ${
+              : `min-h-[48px] flex-row items-center rounded-lg border px-3.5 py-1.5 ${
                   isAllSelected ? 'border-accent bg-accent/20' : 'border-border bg-surface'
                 }`
           }>
@@ -138,7 +138,7 @@ export function SubEventChips({
                   ? `flex-row items-center rounded-full px-4 py-2 ${
                       isSelected ? 'bg-textPrimary' : 'bg-surfaceElevated'
                     }`
-                  : `flex-row items-center rounded-lg border px-3.5 py-1.5 ${
+                  : `min-h-[48px] flex-row items-center rounded-lg border px-3.5 py-1.5 ${
                       isSelected ? 'border-accent bg-accent/20' : 'border-border bg-surface'
                     }`
               }>
@@ -171,7 +171,7 @@ export function SubEventChips({
             className={
               IOS
                 ? 'flex-row items-center rounded-full bg-surfaceElevated px-4 py-2'
-                : 'flex-row items-center rounded-lg border border-border bg-surface px-3.5 py-1.5'
+                : 'min-h-[48px] flex-row items-center rounded-lg border border-border bg-surface px-3.5 py-1.5'
             }>
             <Text className="font-body text-body text-textPrimary">More ▾</Text>
           </Pressable>

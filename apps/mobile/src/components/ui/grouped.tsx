@@ -53,14 +53,14 @@ export function Section({
             <View />
           )}
           {headerAction ? (
-            <Text
+            <Pressable
               testID={headerAction.testID}
               accessibilityRole="button"
-              suppressHighlighting
+              accessibilityLabel={headerAction.label}
               onPress={headerAction.onPress}
-              className="font-body text-body text-accentText">
-              {headerAction.label}
-            </Text>
+              className="items-end justify-center android:min-h-[48px] android:min-w-[48px]">
+              <Text className="font-body text-body text-accentText">{headerAction.label}</Text>
+            </Pressable>
           ) : null}
         </View>
       ) : null}

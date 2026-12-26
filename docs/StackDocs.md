@@ -73,18 +73,17 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 | expo-network | ~58.0.5 | https://docs.expo.dev/versions/v58.0.0/sdk/network/ | - | https://docs.expo.dev/llms.txt |
 | expo-notifications | ~58.1.9 | https://docs.expo.dev/versions/v58.0.0/sdk/notifications/ | - | https://docs.expo.dev/llms.txt |
 | expo-router | ~58.0.32 | https://docs.expo.dev/versions/v58.0.0/sdk/router/ | https://docs.expo.dev/router/migrate/sdk-57-to-58/ | https://docs.expo.dev/llms.txt |
+| expo-secure-store | ~58.0.4 | https://docs.expo.dev/versions/v58.0.0/sdk/securestore/ | - | https://docs.expo.dev/llms.txt |
 | expo-sharing | ~58.0.23 | https://docs.expo.dev/versions/v58.0.0/sdk/sharing/ | - | https://docs.expo.dev/llms.txt |
 | expo-splash-screen | ~58.0.14 | https://docs.expo.dev/versions/v58.0.0/sdk/splash-screen/ | - | https://docs.expo.dev/llms.txt |
 | expo-sqlite | ~58.0.18 | https://docs.expo.dev/versions/v58.0.0/sdk/sqlite/ | - | https://docs.expo.dev/llms.txt |
 | expo-status-bar | ~58.0.5 | https://docs.expo.dev/versions/v58.0.0/sdk/status-bar/ | - | https://docs.expo.dev/llms.txt |
 | expo-symbols | ~58.0.5 | https://docs.expo.dev/versions/v58.0.0/sdk/symbols/ | - | https://docs.expo.dev/llms.txt |
 | expo-system-ui | ~58.0.7 | https://docs.expo.dev/versions/v58.0.0/sdk/system-ui/ | - | https://docs.expo.dev/llms.txt |
-| expo-web-browser | ~58.1.0 | https://docs.expo.dev/versions/v58.0.0/sdk/webbrowser/ | - | https://docs.expo.dev/llms.txt |
 | jest | 30.5.2 | https://jestjs.io/docs/30.0/getting-started | - | - |
 | jest-expo | 58.0.15 | https://docs.expo.dev/develop/unit-testing/ | - | https://docs.expo.dev/llms.txt |
 | nativewind | 4.2.7 | https://www.nativewind.dev/docs | - | - |
 | react | 19.3.0 | https://react.dev/reference/react | - | https://react.dev/llms.txt |
-| react-dom | 19.3.0 | https://react.dev/reference/react | - | https://react.dev/llms.txt |
 | react-native | 0.88.1 | https://reactnative.dev/docs/0.88/getting-started | https://reactnative.dev/blog | https://reactnative.dev/llms.txt |
 | react-native-css-interop | 0.2.7 | https://www.nativewind.dev/docs | - | - |
 | react-native-gesture-handler | ~3.3.0 | https://docs.swmansion.com/react-native-gesture-handler/docs/ | - | - |
@@ -96,7 +95,6 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 | react-native-safe-area-context | ~5.11.1 | https://github.com/AppAndFlow/react-native-safe-area-context | - | - |
 | react-native-screens | ~4.30.1 | https://github.com/software-mansion/react-native-screens | - | - |
 | react-native-svg | 15.16.0 | https://github.com/react-native-community/react-native-svg | - | - |
-| react-native-web | ~0.21.4 | https://github.com/necolas/react-native-web | - | - |
 | react-native-worklets | 0.13.0 | https://docs.swmansion.com/react-native-worklets/docs/ | - | - |
 | tailwindcss | 3.4.19 | https://v3.tailwindcss.com/docs | - | - |
 | typescript | ~6.0.3 | https://www.typescriptlang.org/docs/ | - | - |

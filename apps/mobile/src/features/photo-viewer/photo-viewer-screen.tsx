@@ -355,7 +355,7 @@ function BarButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      className="h-12 w-12 items-center justify-center rounded-full active:bg-onPhoto/10">
+      className="h-[48px] w-[48px] items-center justify-center rounded-full active:bg-onPhoto/10">
       <Glyph name={glyph} tone="onPhoto" />
     </Pressable>
   );

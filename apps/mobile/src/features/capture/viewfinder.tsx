@@ -32,7 +32,7 @@ export default function Viewfinder(p: ViewfinderProps) {
           accessibilityRole="button"
           accessibilityLabel="Close camera"
           onPress={p.onClose}
-          className="h-12 w-12 items-center justify-center rounded-2xl bg-onPhoto/10">
+          className="h-[48px] w-[48px] items-center justify-center rounded-2xl bg-onPhoto/10">
           <Glyph name={GLYPH.close} tone="onPhoto" />
         </Pressable>
         <Text numberOfLines={1} className="flex-1 font-fieldLabel text-fieldLabel text-onPhoto">
@@ -65,7 +65,7 @@ export default function Viewfinder(p: ViewfinderProps) {
                 accessibilityState={{ selected }}
                 accessibilityLabel={mode === 'public' ? 'Public' : 'Local Only'}
                 onPress={() => p.onMode(mode)}
-                className={`min-h-12 flex-row items-center gap-2 rounded-full px-5 ${selected ? 'bg-accent' : ''}`}>
+                className={`min-h-[48px] flex-row items-center gap-2 rounded-full px-5 ${selected ? 'bg-accent' : ''}`}>
                 <Glyph
                   name={
                     mode === 'public'
