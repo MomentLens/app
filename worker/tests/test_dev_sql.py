@@ -1388,24 +1388,28 @@ CLEAR_CLIENT_THUMBNAILS = (
 
 def old_photo(conn, media_id, *, published=True, deleted=False):
     """The row as a worker from before S-40 left it: the phone's own thumbnail is the public one.
-    Drops S-40/S-41 media key checks for the insert and puts back the S-40 check NOT VALID,
-    simulating the pre-backfill schema state."""
-    conn.execute(
-        "alter table public.media"
-        " drop constraint media_public_thumb_not_upload_check,"
-        " drop constraint media_public_thumb_key_check,"
-        " drop constraint media_published_keys_check"
-    )
+    Drops S-40's check and turns S-41's trigger off for this one write, because both came later,
+    then puts the check back NOT VALID, as the server had it before the backfill."""
+    conn.execute("alter table public.media drop constraint media_public_thumb_not_upload_check")
+    conn.execute("alter table public.media disable trigger check_media_worker_keys")
     conn.execute(
         "update public.media set public_key = upload_key, public_thumb_key = upload_thumb_key,"
         " variant_version = 1, processed_at = case when %s then now() end,"
         " deleted_at = case when %s then now() end where id = %s",
         (published, deleted, media_id),
     )
+    conn.execute("alter table public.media enable trigger check_media_worker_keys")
     conn.execute(
         "alter table public.media add constraint media_public_thumb_not_upload_check check"
         " (public_thumb_key is null or public_thumb_key <> upload_thumb_key) not valid"
     )
+
+
+def clear_client_thumbnails(conn):
+    """Runs S-40's backfill as it ran then, before S-41's trigger."""
+    conn.execute("alter table public.media disable trigger check_media_worker_keys")
+    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    conn.execute("alter table public.media enable trigger check_media_worker_keys")
 
 
 def blur_jobs(conn, media_id):
@@ -1424,15 +1428,15 @@ def test_an_old_photo_can_be_unpublished_and_deleted_after_the_backfill(conn, me
     with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
         conn.execute(change, (media_id,))
 
-    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    clear_client_thumbnails(conn)
 
     assert conn.execute(change, (media_id,)).rowcount == 1
 
 
 def test_the_backfill_clears_the_client_thumbnail_and_queues_one_job(conn, media_id):
     old_photo(conn, media_id)
-    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
-    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    clear_client_thumbnails(conn)
+    clear_client_thumbnails(conn)
     _, _, public, thumb, version, published, upload, _ = media_row(conn, media_id)
     assert (public, thumb, version, published) == (upload, None, 1, True)
     assert blur_jobs(conn, media_id) == 1
@@ -1446,7 +1450,7 @@ def test_the_backfill_clears_the_client_thumbnail_and_queues_one_job(conn, media
 def test_the_backfill_never_queues_a_photo_outside_the_album(conn, media_id, state):
     # blur_region sets processed_at when it is null, so a job here would publish the photo again.
     old_photo(conn, media_id, **state)
-    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    clear_client_thumbnails(conn)
     assert media_row(conn, media_id)[3] is None
     assert blur_jobs(conn, media_id) == 0
 
@@ -1454,7 +1458,7 @@ def test_the_backfill_never_queues_a_photo_outside_the_album(conn, media_id, sta
 def test_the_backfill_leaves_a_worker_thumbnail_alone(conn, store, media_id):
     publish(conn, media_id, version=1)
     before = media_row(conn, media_id)
-    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    clear_client_thumbnails(conn)
     assert media_row(conn, media_id) == before
     assert blur_jobs(conn, media_id) == 0
 
@@ -1610,6 +1614,70 @@ def test_s41_media_and_dnp_subject_key_display_and_publish_checks(conn, media_id
             f"{media_id}/{subject_id}_display_v1_{ATTEMPT}.jpg",
         ),
     )
+
+
+@pytest.mark.parametrize("column", ["deleted_at = now()", "processed_at = null"])
+@pytest.mark.parametrize("thumb", ["public_thumb_v1.webp", None])
+def test_s41_a_photo_with_keys_from_before_s40_can_still_leave_the_album(
+    conn, media_id, column, thumb
+):
+    """Its keys carry no attempt token, and S-40's backfill left some with no thumbnail at all."""
+    conn.execute("alter table public.media disable trigger check_media_worker_keys")
+    conn.execute(
+        "update public.media set public_key = %s, public_thumb_key = %s, variant_version = 1,"
+        " processed_at = now() where id = %s",
+        (f"{media_id}/public_v1.jpg", thumb and f"{media_id}/{thumb}", media_id),
+    )
+    conn.execute("alter table public.media enable trigger check_media_worker_keys")
+    assert (
+        conn.execute(f"update public.media set {column} where id = %s", (media_id,)).rowcount == 1
+    )
+    # It does not come back into the album with no thumbnail.
+    if thumb is None and "processed_at" in column:
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("update public.media set processed_at = now() where id = %s", (media_id,))
+
+
+def test_s41_a_cover_never_processed_is_queued_once_at_startup(conn, media_id):
+    event_id = conn.execute(
+        "select event_id from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+
+    def queued():
+        return conn.execute(
+            "select count(*) from pgmq.q_jobs where message->>'job' = 'cover_process'"
+            " and message->>'event_id' = %s and (message->>'cover_version')::int = 1",
+            (str(event_id),),
+        ).fetchone()[0]
+
+    # No cover, so nothing to do.
+    conn.execute("select public.enqueue_unprocessed_covers()")
+    assert queued() == 0
+
+    # A cover from before S-41, as the migration's backfill leaves it.
+    cover_key = f"events/{event_id}/cover_{uuid4()}.jpg"
+    conn.execute(
+        "update public.event set cover_key = %s, cover_version = 1 where id = %s",
+        (cover_key, event_id),
+    )
+    conn.execute("select public.enqueue_unprocessed_covers()")
+    conn.execute("select public.enqueue_unprocessed_covers()")
+    assert queued() == 1
+
+    conn.execute("delete from pgmq.q_jobs where message->>'event_id' = %s", (str(event_id),))
+    conn.execute(
+        "update public.event set cover_public_key = cover_key, cover_processed_at = now()"
+        " where id = %s",
+        (event_id,),
+    )
+    conn.execute("select public.enqueue_unprocessed_covers()")
+    assert queued() == 0
+    conn.execute(
+        "update public.event set cover_processed_at = null, deleted_at = now() where id = %s",
+        (event_id,),
+    )
+    conn.execute("select public.enqueue_unprocessed_covers()")
+    assert queued() == 0
 
 
 def test_s41_manual_blur_region_min_size_check(conn, media_id):

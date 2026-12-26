@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { ApprovalMode, EventDescription, EventName } from './event';
 import { PresignedImage } from './image';
-import { FullName } from './profile';
+import { StoredDescription, StoredName } from './text';
 
 /**
  * The Event Settings form's fields, and the requests a switch to auto would admit (D-142). Only
@@ -21,12 +21,12 @@ import { FullName } from './profile';
  */
 export const EventSettings = z
   .object({
-    name: EventName,
-    description: EventDescription.nullable(),
+    name: StoredName,
+    description: StoredDescription.nullable(),
     approvalMode: ApprovalMode,
     cover: PresignedImage.nullable(),
     pendingCount: z.int().min(0),
-    pendingPhotographers: z.array(FullName),
+    pendingPhotographers: z.array(StoredName),
   })
   .refine((settings) => settings.pendingPhotographers.length <= settings.pendingCount, {
     path: ['pendingPhotographers'],

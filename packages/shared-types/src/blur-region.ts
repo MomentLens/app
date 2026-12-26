@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Timestamp } from './event';
-import { FullName } from './profile';
+import { StoredName } from './text';
 
 /**
  * A rectangle on a photo, as fractions of the stored image: `x` and `y` are its top-left corner,
@@ -59,7 +59,7 @@ export const BlurRegion = z.object({
   height: Fraction,
   drawnBy: z.object({
     userId: z.uuid(),
-    fullName: FullName,
+    fullName: StoredName,
   }),
   createdAt: Timestamp,
 });

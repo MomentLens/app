@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 import { BlurRegion } from './blur-region';
-import { EventName, Timestamp } from './event';
+import { Timestamp } from './event';
 import { AlbumMediaItem } from './media';
+import { StoredName } from './text';
 
 /** The most items one Review Queue page holds (D-181). */
 export const MAX_REVIEW_QUEUE_PAGE = 50;
@@ -43,7 +44,7 @@ export type ListFlaggedPhotosRequest = z.infer<typeof ListFlaggedPhotosRequest>;
  */
 export const FlaggedPhoto = z.object({
   media: AlbumMediaItem,
-  subEventName: EventName,
+  subEventName: StoredName,
   flagCount: z.int().positive(),
   latestFlaggedAt: Timestamp,
 });

@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import {
-  EventName,
   EventSummary,
   InviteRole,
   MAX_SUB_EVENTS,
@@ -10,6 +9,7 @@ import {
   Timestamp,
 } from './event';
 import { PresignedImage } from './image';
+import { StoredName } from './text';
 
 /**
  * An invite's token, the last segment of `momentlens://invite/{token}` (D-101): 32 random bytes as
@@ -73,11 +73,11 @@ export type InviteLookup = z.infer<typeof InviteLookup>;
  */
 export const InvitePreview = z.object({
   id: z.uuid(),
-  name: EventName,
+  name: StoredName,
   cover: PresignedImage.nullable(),
   startsAt: Timestamp,
   endsAt: Timestamp,
-  venueNames: z.array(EventName).min(1).max(MAX_SUB_EVENTS),
+  venueNames: z.array(StoredName).min(1).max(MAX_SUB_EVENTS),
 });
 export type InvitePreview = z.infer<typeof InvitePreview>;
 

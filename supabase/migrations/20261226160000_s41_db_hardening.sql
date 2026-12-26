@@ -22,9 +22,14 @@ grant select, insert, update, delete on table public.health_check to service_rol
 
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
-alter default privileges in schema public revoke all on functions from public, anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+-- Without a schema. Postgres itself gives PUBLIC the right to run a new function, and a default
+-- set for one schema can only add rights to that, so `in schema public` here would do nothing.
+alter default privileges revoke execute on functions from public;
 
--- Revoke pg_net outbound HTTP access from the API's role when the net schema is installed.
+-- Revoke pg_net outbound HTTP access from the API's role when the net schema is installed. This
+-- reaches only what postgres may take back. On the server supabase_admin owns pg_net and granted
+-- the rights, so infra/supabase/setup.sh takes them back as supabase_admin and checks.
 do $$
 begin
   if exists (select 1 from pg_catalog.pg_namespace where nspname = 'net') then
@@ -50,8 +55,11 @@ create index if not exists event_deleted_at_idx
 
 -- 3. 2048 px display file keys and worker key / publish CHECK constraints on media and dnp_subject
 -- (#309 sys-db-03, Q23, D-213, root invariants 1, 2, 12 and 13).
--- Added NOT VALID so pre-S-41 dev rows stay valid until rebuilt, while every new insert/update
--- must carry valid versioned+attempted worker keys and never publish without keys and version >= 1.
+-- Triggers hold public_key, public_thumb_key and the publish rule, and not CHECK constraints: Postgres
+-- checks a constraint on every later update of a row, NOT VALID or not. A photo from before S-40 has
+-- keys with no attempt token, so a CHECK would refuse to delete it (delete_media, D-130) or to take it
+-- out of the album (D-108), as 20261226083000_s40_clear_client_thumbnails.sql had to repair. The
+-- triggers look only at what an update changes. public_display_key is new, so it has no older rows.
 alter table public.media
   add column public_display_key text;
 
@@ -59,23 +67,63 @@ comment on column public.media.public_display_key is
   '2048 px public viewer file built by the worker when the photo exceeds 2048 px on its longest edge; null means serve public_key (D-213).';
 
 alter table public.media
-  add constraint media_public_key_check check (
-    public_key is null
-    or public_key = upload_key
-    or public_key ~ ('^' || id::text || '/public_v[1-9][0-9]*_[0-9a-f]{12}\.jpg$')
-  ) not valid,
-  add constraint media_public_thumb_key_check check (
-    public_thumb_key is null
-    or public_thumb_key ~ ('^' || id::text || '/public_thumb_v[1-9][0-9]*_[0-9a-f]{12}\.webp$')
-  ) not valid,
   add constraint media_public_display_key_check check (
     public_display_key is null
     or public_display_key ~ ('^' || id::text || '/public_display_v[1-9][0-9]*_[0-9a-f]{12}\.jpg$')
-  ) not valid,
-  add constraint media_published_keys_check check (
-    processed_at is null
-    or (public_key is not null and public_thumb_key is not null and variant_version >= 1)
-  ) not valid;
+  );
+
+create function public.check_media_worker_keys()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_insert constant boolean := tg_op = 'INSERT';
+begin
+  if (v_insert or new.public_key is distinct from old.public_key)
+    and new.public_key is not null
+    and new.public_key <> new.upload_key
+    and new.public_key !~ ('^' || new.id::text || '/public_v[1-9][0-9]*_[0-9a-f]{12}\.jpg$')
+  then
+    raise exception 'media %: public_key % is not a versioned worker key', new.id, new.public_key
+      using errcode = 'check_violation', constraint = 'media_public_key_check';
+  end if;
+
+  if (v_insert or new.public_thumb_key is distinct from old.public_thumb_key)
+    and new.public_thumb_key is not null
+    and new.public_thumb_key !~ (
+      '^' || new.id::text || '/public_thumb_v[1-9][0-9]*_[0-9a-f]{12}\.webp$'
+    )
+  then
+    raise exception 'media %: public_thumb_key % is not a versioned worker key',
+      new.id, new.public_thumb_key
+      using errcode = 'check_violation', constraint = 'media_public_thumb_key_check';
+  end if;
+
+  -- A photo in the album has both files (root invariant 1). Checked when it enters the album and
+  -- when a published photo's files change.
+  if new.processed_at is not null
+    and (
+      v_insert
+      or old.processed_at is null
+      or new.public_key is distinct from old.public_key
+      or new.public_thumb_key is distinct from old.public_thumb_key
+      or new.variant_version is distinct from old.variant_version
+    )
+    and (new.public_key is null or new.public_thumb_key is null or new.variant_version < 1)
+  then
+    raise exception 'media %: published without its files or a version', new.id
+      using errcode = 'check_violation', constraint = 'media_published_keys_check';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.check_media_worker_keys() from public, anon, authenticated;
+
+create trigger check_media_worker_keys
+before insert or update on public.media
+for each row execute function public.check_media_worker_keys();
 
 alter table public.dnp_subject
   add column variant_display_key text;
@@ -915,6 +963,59 @@ revoke execute on function public.enqueue_unpublished_reprocesses()
   from public, anon, authenticated;
 grant execute on function public.enqueue_unpublished_reprocesses() to service_role;
 
+-- Covers from before this migration were never sent to cover_process, and no reader returns a cover
+-- until that job has run. Version 1, so the sweep below picks them up when S-41's worker starts. No
+-- job is sent here: an older worker still running would archive it as unknown.
+update public.event set cover_version = 1 where cover_key is not null and cover_version = 0;
+
+-- Enqueues cover_process for each live event whose cover has not been through it, skipping one that
+-- already has a waiting message for the same version. The worker calls this at startup, so it also
+-- retries a cover whose job failed for good.
+create function public.enqueue_unprocessed_covers()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_event record;
+  v_enqueued integer := 0;
+begin
+  for v_event in
+    select e.id, e.cover_version
+    from public.event e
+    where e.deleted_at is null
+      and e.cover_key is not null
+      and e.cover_processed_at is null
+      and e.cover_version >= 1
+      and not exists (
+        select 1
+        from pgmq.q_jobs q
+        where q.read_ct = 0
+          and q.message->>'job' = 'cover_process'
+          and q.message->>'event_id' = e.id::text
+          and q.message->>'cover_version' = e.cover_version::text
+      )
+    order by e.id
+  loop
+    perform pgmq.send(
+      'jobs',
+      jsonb_build_object(
+        'job', 'cover_process',
+        'event_id', v_event.id,
+        'cover_version', v_event.cover_version
+      ),
+      0
+    );
+    v_enqueued := v_enqueued + 1;
+  end loop;
+  return v_enqueued;
+end;
+$$;
+
+revoke execute on function public.enqueue_unprocessed_covers() from public, anon, authenticated;
+grant execute on function public.enqueue_unprocessed_covers() to service_role;
+
 -- Lists soft-deleted events past D-184's 14-day window (the exact inverse of
 -- deleted_event_readable). The worker's startup retention sweep deletes each event's R2 objects
 -- first, then calls delete_expired_event(id).
@@ -961,3 +1062,37 @@ $$;
 
 revoke execute on function public.delete_expired_event(uuid) from public, anon, authenticated;
 grant execute on function public.delete_expired_event(uuid) to service_role;
+
+-- 9. A new account's name, held to FullName in packages/shared-types (D-109, D-213). The app calls
+-- Auth directly to sign up, so this trigger is the only check the server makes. It refuses control
+-- characters, and a name with nothing visible in it: the list is isInvisibleCodePoint's in text.ts.
+-- Not a CHECK on profile, which would refuse every later update of an older row, a push toggle's too.
+create or replace function public.create_profile_for_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  signup_name jsonb := new.raw_user_meta_data -> 'full_name';
+  v_name text;
+begin
+  if signup_name is null or pg_catalog.jsonb_typeof(signup_name) <> 'string' then
+    raise exception 'signup metadata needs full_name as a string'
+      using errcode = 'check_violation';
+  end if;
+  v_name := public.trim_whitespace(signup_name #>> '{}');
+  if v_name ~ '[\u0001-\u001F\u007F-\u009F]'
+    or v_name !~ (
+      '[^\u0001-\u0020\u007F-\u00A0\u00AD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5'
+      || '\u180B-\u180E\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\u3164\uFE00-\uFE0F'
+      || '\uFEFF\uFFA0\uFFF0-\uFFFF\U000E0000-\U000E01EF]'
+    )
+  then
+    raise exception 'signup full_name has control characters or nothing visible'
+      using errcode = 'check_violation';
+  end if;
+  insert into public.profile (user_id, full_name) values (new.id, v_name);
+  return new;
+end;
+$$;

@@ -9,8 +9,8 @@ import {
   VerificationState,
 } from './event';
 import { PresignedImage } from './image';
-import { FULL_NAME_MAX, FullName } from './profile';
-import { safeText } from './text';
+import { FULL_NAME_MAX } from './profile';
+import { safeText, StoredName } from './text';
 
 /**
  * An opaque membership version combining its row id and access counter (D-143). The app sends
@@ -31,7 +31,7 @@ export type AccessVersion = z.infer<typeof AccessVersion>;
  */
 export const Attendee = z.object({
   userId: z.uuid(),
-  fullName: FullName,
+  fullName: StoredName,
   role: MembershipRole,
   requestedAt: Timestamp,
   accessVersion: AccessVersion,
