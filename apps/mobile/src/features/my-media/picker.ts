@@ -1,5 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 
+import { isPossibleCaptureTime } from '@/lib/captured-at';
+
 export async function pickMedia(): Promise<ImagePicker.ImagePickerAsset[]> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
@@ -14,7 +16,15 @@ export async function pickMedia(): Promise<ImagePicker.ImagePickerAsset[]> {
 
 // EXIF without an offset uses the phone's local time, as D-98 requires. The picker can re-encode
 // its file, so keep this timestamp from the returned metadata rather than trusting its copy.
-export function pickedCapturedAt(exif: Record<string, unknown> | null | undefined): string | null {
+export function pickedCapturedAt(
+  exif: Record<string, unknown> | null | undefined,
+  now = Date.now(),
+): string | null {
+  const taken = exifTime(exif);
+  return taken !== null && isPossibleCaptureTime(taken, now) ? taken : null;
+}
+
+function exifTime(exif: Record<string, unknown> | null | undefined): string | null {
   const raw = exif?.DateTimeOriginal ?? exif?.DateTimeDigitized ?? exif?.DateTime;
   if (typeof raw !== 'string') return null;
   const match = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(raw);

@@ -1,7 +1,7 @@
 import {
-  EventName,
   InviteLookup,
   InviteRole,
+  StoredName,
   type InviteLookup as Lookup,
 } from '@momentlens/shared-types';
 import { useMemo } from 'react';
@@ -37,7 +37,7 @@ function parse(raw: string | undefined): PendingInvite | null {
   }
   const fields = stored as Record<string, unknown>;
   const lookup = InviteLookup.safeParse(fields.lookup);
-  const eventName = EventName.safeParse(fields.eventName);
+  const eventName = StoredName.safeParse(fields.eventName);
   const role = InviteRole.safeParse(fields.role);
   if (!lookup.success || !eventName.success || !role.success) {
     return null;

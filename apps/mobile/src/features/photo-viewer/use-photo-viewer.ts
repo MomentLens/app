@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { buildAlbumListItems } from '@/features/album/sections';
 import { useAlbum, type AlbumFilters } from '@/features/album/use-album';
-import { fullImageQuery } from '@/features/album/full-image';
+import { fullImageQuery, fullImageQueryKey } from '@/features/album/full-image';
 import { recheckEvent, retryUnlessRefused, useEvent } from '@/features/event-shell/use-event';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
 import { ApiError, deleteMedia, flagPhoto, getMediaDetail } from '@/lib/api';
@@ -142,7 +142,7 @@ export function usePhotoViewer(eventId: string, openedId: string, filters: Album
   }));
   const retryImage = useCallback(
     (mediaId: string) => {
-      void client.invalidateQueries({ queryKey: ['media-images', eventId, 'full', mediaId] });
+      void client.invalidateQueries({ queryKey: fullImageQueryKey(eventId, mediaId) });
     },
     [client, eventId],
   );
