@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   EventName,
+  EventSummary,
   InviteRole,
   MAX_SUB_EVENTS,
   Membership,
@@ -127,11 +128,16 @@ export type JoinEventRequest = z.infer<typeof JoinEventRequest>;
  * - A 422 `event_full` when the caller would be the 151st `active` Guest, shown inline on Join
  *   Confirmation. A Photographer does not count, and a request to a `manual` event past 150 is
  *   let in as `pending`, because the cap applies at approval (spec §4.17).
+ * - A 403 `consent_required` when the caller has not accepted `PRIVACY_POLICY_VERSION` (D-213).
+ * - A 429 `rate_limited` when the caller exceeds the per-account join rate limit (D-213).
+ * - `event` carries the joined event's `EventSummary` when `membership.status` is `active` so the
+ *   app can seed Event Home without a separate fetch, and `null` when `pending` (D-213).
  */
 export const JoinEventResponse = z.object({
   membership: Membership.extend({
     status: MembershipStatus.extract(['active', 'pending']),
   }),
+  event: EventSummary.nullable().optional(),
 });
 export type JoinEventResponse = z.infer<typeof JoinEventResponse>;
 
