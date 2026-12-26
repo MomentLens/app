@@ -2,7 +2,7 @@
 // must never pass for it.
 import { describe, expect, it } from '@jest/globals';
 
-import { loadEnv } from '../../src/config';
+import { loadEnv, parseHost } from '../../src/config';
 
 function jwt(claims: Record<string, unknown>): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -44,5 +44,22 @@ describe('loadEnv', () => {
 
   it('needs API_DATABASE_URL', () => {
     expect(() => loadEnv({ ...valid, API_DATABASE_URL: undefined })).toThrow('API_DATABASE_URL');
+  });
+});
+
+describe('parseHost', () => {
+  it('defaults to loopback 127.0.0.1 when HOST is unset or empty', () => {
+    expect(parseHost(undefined)).toBe('127.0.0.1');
+    expect(parseHost('')).toBe('127.0.0.1');
+  });
+
+  it('accepts an explicit host and trims outer whitespace', () => {
+    expect(parseHost('0.0.0.0')).toBe('0.0.0.0');
+    expect(parseHost(' 127.0.0.1 ')).toBe('127.0.0.1');
+  });
+
+  it('rejects whitespace-only or space-containing HOST values', () => {
+    expect(() => parseHost('   ')).toThrow('HOST');
+    expect(() => parseHost('127.0.0.1 0.0.0.0')).toThrow('HOST');
   });
 });

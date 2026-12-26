@@ -22,6 +22,7 @@ import {
   resolveInvite,
 } from '../services/invites';
 import type { InviteManagementStore, InviteStore } from '../services/invites';
+import type { ConsentStore } from '../services/profiles';
 import type { Notifier } from '../services/push';
 
 // Every response is parsed with its contract before sending, as in controllers/events.ts, and none
@@ -40,15 +41,27 @@ export function resolveInviteController(invites: InviteStore, presignGet: Presig
 }
 
 // POST /invites/join. 201 when this call made the caller's row, 200 for a rejoin or a repeat.
-export function joinEventController(invites: InviteStore, notifier: Notifier) {
+export function joinEventController(
+  invites: InviteStore,
+  consent: ConsentStore,
+  presignGet: PresignGet,
+  notifier: Notifier,
+) {
   return async (req: Request, res: Response): Promise<void> => {
     const { id } = authenticatedUser(req);
     const lookup = parseInput(JoinEventRequest, req.body);
-    const { created, membership } = await joinEvent(invites, notifier, id, lookup);
+    const { created, membership, event } = await joinEvent(
+      invites,
+      consent,
+      presignGet,
+      notifier,
+      id,
+      lookup,
+    );
     res
       .status(created ? 201 : 200)
       .set('Cache-Control', 'no-store')
-      .json(JoinEventResponse.parse({ membership }));
+      .json(JoinEventResponse.parse({ membership, event }));
   };
 }
 

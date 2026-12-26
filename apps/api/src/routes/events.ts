@@ -22,9 +22,13 @@ export interface EventHandlers {
 
 // requireAuth runs on each route, before the body is read, so an unauthenticated request is
 // answered 401 without parsing anything it sent.
-export function eventsRouter(auth: RequestHandler, handlers: EventHandlers): Router {
+export function eventsRouter(
+  auth: RequestHandler,
+  handlers: EventHandlers,
+  createLimit: RequestHandler = (_req, _res, next) => next(),
+): Router {
   const router = Router();
-  router.post('/events', auth, jsonBody, handlers.create);
+  router.post('/events', auth, createLimit, jsonBody, handlers.create);
   router.get('/events', auth, handlers.list);
   router.get('/events/:eventId', auth, handlers.get);
   router.post('/events/:eventId/cover-upload', auth, handlers.createCoverUpload);

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-import { MembershipRole } from '@momentlens/shared-types';
+import { MAX_BLUR_REGIONS_PAGE, MembershipRole, Timestamp } from '@momentlens/shared-types';
 import type {
   AddBlurRegionRequest,
   BlurRegion,
+  ListBlurRegionsRequest,
   ListBlurRegionsResponse,
 } from '@momentlens/shared-types';
 
@@ -195,16 +196,65 @@ function refuse(
   }
 }
 
+const BlurRegionCursorPayload = z.strictObject({
+  mediaId: z.uuid(),
+  createdAt: Timestamp,
+  id: z.uuid(),
+});
+type BlurRegionCursorPayload = z.infer<typeof BlurRegionCursorPayload>;
+
+function encodeBlurRegionCursor(payload: BlurRegionCursorPayload): string {
+  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+}
+
+function decodeBlurRegionCursor(token: string): BlurRegionCursorPayload {
+  try {
+    const bytes = Buffer.from(token, 'base64url');
+    if (bytes.toString('base64url') !== token) throw new Error('Noncanonical token');
+    return BlurRegionCursorPayload.parse(JSON.parse(bytes.toString('utf8')) as unknown);
+  } catch {
+    throw new ApiError('invalid_request', 'Invalid cursor');
+  }
+}
+
+function compareBlurRegion(
+  a: Pick<BlurRegion, 'createdAt' | 'id'>,
+  b: Pick<BlurRegion, 'createdAt' | 'id'>,
+): number {
+  const timeDiff = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (timeDiff !== 0) return timeDiff;
+  return a.id.localeCompare(b.id);
+}
+
 // GET /media/{mediaId}/blur-regions
 export async function listBlurRegions(
   store: BlurRegionStore,
   userId: string,
   mediaId: string,
+  request: ListBlurRegionsRequest = {},
 ): Promise<ListBlurRegionsResponse> {
   const access = await store.access(mediaId, userId);
   if (access.outcome !== 'active') refuse(access.outcome);
   if (access.role === 'photographer') refuse('wrong_role');
-  return { regions: await listFor(store, mediaId, userId, access.role) };
+
+  let cursor: BlurRegionCursorPayload | null = null;
+  if (request.cursor !== undefined) {
+    cursor = decodeBlurRegionCursor(request.cursor);
+    if (cursor.mediaId !== mediaId) {
+      throw new ApiError('invalid_request', 'Cursor media mismatch');
+    }
+  }
+
+  const all = [...(await listFor(store, mediaId, userId, access.role))].sort(compareBlurRegion);
+  const filtered = cursor === null ? all : all.filter((row) => compareBlurRegion(row, cursor) > 0);
+  const hasMore = filtered.length > MAX_BLUR_REGIONS_PAGE;
+  const page = hasMore ? filtered.slice(0, MAX_BLUR_REGIONS_PAGE) : filtered;
+  const last = page[page.length - 1];
+  const nextCursor =
+    hasMore && last !== undefined
+      ? encodeBlurRegionCursor({ mediaId, createdAt: last.createdAt, id: last.id })
+      : null;
+  return { regions: page, nextCursor };
 }
 
 // POST /media/{mediaId}/blur-regions. `created` is false for a repeat of an id the caller already
