@@ -7,7 +7,7 @@ import type {
 import { onlineManager, useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { fullImageQuery } from '@/features/album/full-image';
+import { fullImageQuery, fullImageQueryKey } from '@/features/album/full-image';
 import { blurRegionsQueryKey, removedAfterAll } from '@/features/blur-regions/use-blur-regions';
 import {
   lostAccess,
@@ -276,7 +276,7 @@ export function useFlaggedViewer(eventId: string, openedId: string) {
   }));
   const retryImage = useCallback(
     (mediaId: string) => {
-      void queryClient.invalidateQueries({ queryKey: ['media-images', eventId, 'full', mediaId] });
+      void queryClient.invalidateQueries({ queryKey: fullImageQueryKey(eventId, mediaId) });
     },
     [eventId],
   );

@@ -5,6 +5,11 @@ import { ApiError, getMediaImages } from '@/lib/api';
 
 const FULL_RENEW_AFTER = 45 * 60 * 1000;
 
+// What every version of that photo's key starts with, for a Retry to invalidate.
+export function fullImageQueryKey(eventId: string, mediaId: string) {
+  return ['media-images', eventId, 'display', mediaId] as const;
+}
+
 // One photo's 2048 px display image for this viewer, signed by the serving endpoint (root
 // invariant 3, D-213). The single photo view and Blur an Area share this key, so opening Blur from
 // the viewer reuses the file it already signed. Downloads, shares and moves request `size: 'full'`
@@ -17,7 +22,7 @@ export function fullImageQuery(
   variantVersion: number | undefined,
 ) {
   return {
-    queryKey: ['media-images', eventId, 'display', mediaId, variantVersion ?? 'unknown'] as const,
+    queryKey: [...fullImageQueryKey(eventId, mediaId), variantVersion ?? 'unknown'] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }): Promise<MediaImage | null> => {
       try {
         const response = await getMediaImages(
