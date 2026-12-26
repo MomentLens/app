@@ -1,3 +1,4 @@
+import { MIN_BLUR_FRACTION } from '@momentlens/shared-types';
 import type { BlurRect } from '@momentlens/shared-types';
 
 // A rectangle in points, relative to the photo's top-left corner on screen.
@@ -115,7 +116,7 @@ export function toFractions(rect: PointRect, frame: Size): BlurRect | null {
   const bottom = clamp((rect.y + rect.height) / frame.height, 0, 1);
   const width = Math.min(right - x, 1 - x);
   const height = Math.min(bottom - y, 1 - y);
-  if (!(width > 0) || !(height > 0)) return null;
+  if (!(width >= MIN_BLUR_FRACTION) || !(height >= MIN_BLUR_FRACTION)) return null;
   return { x, y, width, height };
 }
 

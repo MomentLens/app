@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
 import { PresignedImage } from './image';
+import { safeText } from './text';
 
 /** The longest name, in code points (D-109). */
 export const FULL_NAME_MAX = 80;
 
 /**
  * A person's name as signup sends it in the `full_name` metadata and `profile.full_name` stores
- * it: trimmed, then 1 to 80 characters (D-109).
+ * it: trimmed, then 1 to 80 characters with no NUL, lone surrogates, control characters, or
+ * invisible-only content (D-109, D-213).
  *
  * The trigger on `auth.users` enforces the same rule and has to agree with this schema exactly,
  * because a stored name this schema rejects breaks every response that carries it.
@@ -17,13 +19,7 @@ export const FULL_NAME_MAX = 80;
  * - It counts code points, as `char_length` does. That is why the upper bound is a refine and
  *   not `.max()`, which counts UTF-16 units and would reject an emoji name the database accepts.
  */
-export const FullName = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((name) => Array.from(name).length <= FULL_NAME_MAX, {
-    message: `Too big: expected at most ${FULL_NAME_MAX} characters`,
-  });
+export const FullName = safeText(1, FULL_NAME_MAX);
 export type FullName = z.infer<typeof FullName>;
 
 /**

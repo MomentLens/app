@@ -16,6 +16,7 @@ export const ErrorCode = z.enum([
   'not_uploader',
   'not_drawer',
   'blocked',
+  'consent_required',
   // 404
   'not_found',
   // 409
@@ -37,6 +38,9 @@ export const ErrorCode = z.enum([
   'too_many_references',
   'too_many_sub_events',
   'event_too_long',
+  'file_too_large',
+  // 429
+  'rate_limited',
   // 500
   'internal_error',
 ]);

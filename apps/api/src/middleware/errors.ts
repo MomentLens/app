@@ -14,6 +14,7 @@ const STATUS: Record<ErrorCode, number> = {
   not_uploader: 403,
   not_drawer: 403,
   blocked: 403,
+  consent_required: 403,
   not_found: 404,
   duplicate: 409,
   album_closed: 409,
@@ -32,6 +33,8 @@ const STATUS: Record<ErrorCode, number> = {
   too_many_references: 422,
   too_many_sub_events: 422,
   event_too_long: 422,
+  file_too_large: 422,
+  rate_limited: 429,
   internal_error: 500,
 };
 
