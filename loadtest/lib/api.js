@@ -145,9 +145,10 @@ export const uploadApi = {
       JSON.stringify(body),
       authParams(token, 'preflight', phase),
     ),
+  // Both headers are in the URL's signature, so R2 answers 403 to a PUT without either (D-212).
   put: (url, bytes, contentType, phase) =>
     call('PUT', url, bytes, {
-      headers: { 'Content-Type': contentType },
+      headers: { 'Content-Type': contentType, 'If-None-Match': '*' },
       tags: tags('r2_put', phase),
     }),
   complete: (token, mediaId, phase) =>

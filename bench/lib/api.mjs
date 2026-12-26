@@ -8,14 +8,19 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export function createApi({ baseUrl, publishableKey }) {
   const root = baseUrl.replace(/\/+$/, '');
 
-  // One HTTP call, retried on a network failure, a 429 or a 5xx. Returns { status, body }.
+  // One HTTP call, retried on a network failure, a 429 or a 5xx. Returns { status, body }. A PUT to
+  // R2 whose first answer was lost gets a 412 on the retry: the object is stored (D-212).
   async function call(method, path, { token, body, auth = false, raw, contentType } = {}) {
     const url = path.startsWith('http') ? path : `${root}${path}`;
     const headers = {};
     if (auth) headers.apikey = publishableKey;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (raw !== undefined) headers['Content-Type'] = contentType;
+    // Only a presigned PUT to R2 sends raw bytes. Its URL signs both headers (D-212).
+    if (raw !== undefined) {
+      headers['Content-Type'] = contentType;
+      headers['If-None-Match'] = '*';
+    }
     for (let attempt = 0; ; attempt += 1) {
       let res;
       try {
@@ -91,12 +96,12 @@ export function createApi({ baseUrl, publishableKey }) {
     );
     expect(
       await call('PUT', pre.photoUploadUrl, { raw: bytes, contentType: 'image/jpeg' }),
-      [200],
+      [200, 412],
       'Photo PUT to R2',
     );
     expect(
       await call('PUT', pre.thumbnailUploadUrl, { raw: thumbnail, contentType: 'image/webp' }),
-      [200],
+      [200, 412],
       'Thumbnail PUT to R2',
     );
     expect(await call('POST', `/media/${pre.mediaId}/complete`, { token }), [200], 'Completion');
