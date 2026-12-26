@@ -1003,7 +1003,7 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
   const eventId = randomUUID();
   const mediaId = randomUUID();
   const liveToken = newToken();
-  let slowLookups = false;
+  let lookupsWait: Promise<void> | null = null;
   let app: RunningApp;
 
   beforeAll(async () => {
@@ -1039,7 +1039,7 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
       invites: {
         ...testDeps().invites,
         resolve: async (lookup) => {
-          if (slowLookups) await new Promise((done) => setTimeout(done, 300));
+          await lookupsWait;
           return 'token' in lookup && lookup.token === liveToken
             ? {
                 role: 'guest',
@@ -1130,15 +1130,21 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
   });
 
   it('answers no more than 40 lookups at once from one address, however many arrive together', async () => {
-    const guess = () =>
-      fetch(`${app.baseUrl}/invites/resolve`, {
+    let refused = 0;
+    const refusals = Promise.withResolvers<void>();
+    const guess = async () => {
+      const { status } = await fetch(`${app.baseUrl}/invites/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.40' },
         body: JSON.stringify({ token: newToken() }),
-      }).then((res) => res.status);
-    slowLookups = true;
+      });
+      if (status === 429 && (refused += 1) === 40) refusals.resolve();
+      return status;
+    };
+    // Every lookup let through waits until 40 have been refused, so no timing decides the count.
+    lookupsWait = refusals.promise;
     const statuses = await Promise.all(Array.from({ length: 80 }, guess));
-    slowLookups = false;
+    lookupsWait = null;
     expect(statuses.filter((status) => status === 404).length).toBe(40);
     expect(statuses.filter((status) => status === 429).length).toBe(40);
     // The 40 failures count, so the address waits.
