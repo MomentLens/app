@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
-import { FullName } from '@momentlens/shared-types';
+import { FullName, MAX_FILTER_LIST_PAGE } from '@momentlens/shared-types';
 import type {
+  ListPeopleRequest,
   ListPeopleResponse,
   ListPhotoFacesResponse,
+  MembershipRole,
   PhotoFace,
 } from '@momentlens/shared-types';
 
@@ -92,6 +94,38 @@ export function createFaceStore(sql: Sql): FaceStore {
   };
 }
 
+const PeopleCursorPayload = z.strictObject({
+  eventId: z.uuid(),
+  photoCount: z.int().positive(),
+  fullName: z.string(),
+  userId: z.uuid(),
+});
+type PeopleCursorPayload = z.infer<typeof PeopleCursorPayload>;
+
+function encodePeopleCursor(payload: PeopleCursorPayload): string {
+  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+}
+
+function decodePeopleCursor(token: string): PeopleCursorPayload {
+  try {
+    const bytes = Buffer.from(token, 'base64url');
+    if (bytes.toString('base64url') !== token) throw new Error('Noncanonical token');
+    return PeopleCursorPayload.parse(JSON.parse(bytes.toString('utf8')) as unknown);
+  } catch {
+    throw new ApiError('invalid_request', 'Invalid cursor');
+  }
+}
+
+function comparePersonRow(
+  a: { photoCount: number; fullName: string; userId: string },
+  b: { photoCount: number; fullName: string; userId: string },
+): number {
+  if (b.photoCount !== a.photoCount) return b.photoCount - a.photoCount;
+  const nameDiff = a.fullName.localeCompare(b.fullName);
+  if (nameDiff !== 0) return nameDiff;
+  return a.userId.localeCompare(b.userId);
+}
+
 // The album's readers only: a Photographer sees no other member's name, because the name list is
 // the guest list (D-08), and has no album (spec §4.10). Both reads are in D-184's window, so a
 // deleted event's Admin and Guests keep the People chips and the face strip for 14 days (D-185).
@@ -100,10 +134,12 @@ async function requireAlbumReader(
   eventId: string,
   userId: string,
   refusal: string,
-): Promise<void> {
-  if ((await requireReadableMember(events, eventId, userId)) === 'photographer') {
+): Promise<MembershipRole> {
+  const role = await requireReadableMember(events, eventId, userId);
+  if (role === 'photographer') {
     throw new ApiError('wrong_role', refusal);
   }
+  return role;
 }
 
 export async function listPeople(
@@ -112,12 +148,35 @@ export async function listPeople(
   eventId: string,
   userId: string,
   presignGet: PresignGet,
+  request: ListPeopleRequest = {},
 ): Promise<ListPeopleResponse> {
   await requireAlbumReader(events, eventId, userId, 'Photographers cannot list people');
-  const records = await store.people(eventId, userId);
+  let cursor: PeopleCursorPayload | null = null;
+  if (request.cursor !== undefined) {
+    cursor = decodePeopleCursor(request.cursor);
+    if (cursor.eventId !== eventId) {
+      throw new ApiError('invalid_request', 'Cursor event mismatch');
+    }
+  }
+  const records = [...(await store.people(eventId, userId))].sort(comparePersonRow);
+  const filtered =
+    cursor === null ? records : records.filter((row) => comparePersonRow(row, cursor) > 0);
+  const hasMore = filtered.length > MAX_FILTER_LIST_PAGE;
+  const page = hasMore ? filtered.slice(0, MAX_FILTER_LIST_PAGE) : filtered;
+  const last = page[page.length - 1];
+  const nextCursor =
+    hasMore && last !== undefined
+      ? encodePeopleCursor({
+          eventId,
+          photoCount: last.photoCount,
+          fullName: last.fullName,
+          userId: last.userId,
+        })
+      : null;
+
   return {
     people: await Promise.all(
-      records.map(async (r) => ({
+      page.map(async (r) => ({
         userId: r.userId,
         fullName: r.fullName,
         photoCount: r.photoCount,
@@ -128,6 +187,7 @@ export async function listPeople(
         ),
       })),
     ),
+    nextCursor,
   };
 }
 
@@ -138,10 +198,19 @@ export async function listPhotoFaces(
   mediaId: string,
   userId: string,
 ): Promise<ListPhotoFacesResponse> {
-  await requireAlbumReader(events, eventId, userId, 'Photographers cannot see recognized faces');
+  const role = await requireAlbumReader(
+    events,
+    eventId,
+    userId,
+    'Photographers cannot see recognized faces',
+  );
   const faces = await store.photoFaces(eventId, mediaId, userId);
   if (faces === null) {
     throw new ApiError('not_found', 'Photo not found');
   }
-  return { faces };
+  // Unknown clusters are Admin-only (spec-product-02, D-213); SQL filters them and the service
+  // enforces the same rule as defense in depth.
+  return {
+    faces: role === 'admin' ? faces : faces.filter((face) => face.kind !== 'unknown'),
+  };
 }

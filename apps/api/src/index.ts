@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/node';
 import { pino } from 'pino';
 
 import { createApp } from './app';
-import { loadEnv, r2Settings } from './config';
+import { loadEnv, parseHost, r2Settings } from './config';
 import { createDatabase } from './db/sql';
 import { createKeyFetcher, createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
 import { createR2 } from './lib/r2';
@@ -48,7 +48,11 @@ function parsePort(raw: string | undefined): number {
 }
 
 function readConfig() {
-  return { port: parsePort(process.env.PORT), env: loadEnv() };
+  return {
+    host: parseHost(process.env.HOST),
+    port: parsePort(process.env.PORT),
+    env: loadEnv(),
+  };
 }
 
 // A bad setting stops the process here with one log line that names it, which is what
@@ -112,7 +116,9 @@ server.once('error', (error) => {
   logger.fatal(error, 'API failed to start');
   process.exit(1);
 });
-server.listen(config.port, () => logger.info({ port: config.port }, 'API listening'));
+server.listen(config.port, config.host, () =>
+  logger.info({ host: config.host, port: config.port }, 'API listening'),
+);
 
 // systemd sends SIGTERM on every deploy and restart, and a terminal sends SIGINT.
 async function stop(signal: NodeJS.Signals): Promise<void> {

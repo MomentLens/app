@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { PRIVACY_POLICY_VERSION } from '@momentlens/shared-types';
+import { MAX_AUX_UPLOAD_BYTES, PRIVACY_POLICY_VERSION } from '@momentlens/shared-types';
 import type {
   AcceptConsentRequest,
   AcceptConsentResponse,
@@ -184,6 +184,17 @@ export async function updateOwnProfile(
   return updated;
 }
 
+// Server-side consent guard for join, reference upload, and Do Not Publish activation (D-213
+// amending D-161). Pre-flight is explicitly exempt so queued uploads never deadlock.
+export async function requireConsent(consent: ConsentStore, userId: string): Promise<void> {
+  if (!(await consent.accepted(userId, PRIVACY_POLICY_VERSION))) {
+    throw new ApiError(
+      'consent_required',
+      `Accept privacy policy version ${PRIVACY_POLICY_VERSION} first`,
+    );
+  }
+}
+
 // POST /profiles/me/consent (D-161). The contract has already refused any version but the current
 // one. `created` is false for a repeat, which answers as the first call did. Only the app checks
 // consent; no other endpoint reads it (spec §4.18).
@@ -249,6 +260,13 @@ export async function setOwnAvatar(
       await deleteObject(key);
     }
     throw new ApiError('upload_missing', 'No profile photo has been uploaded for this uploadId');
+  }
+  if (size > MAX_AUX_UPLOAD_BYTES) {
+    await deleteObject(key);
+    throw new ApiError(
+      'file_too_large',
+      `Profile photo exceeds ${MAX_AUX_UPLOAD_BYTES} byte limit`,
+    );
   }
   if (!(await setAvatar(userId, key))) {
     // As GET /profiles/me does for an account deleted within the token's hour.

@@ -1,9 +1,15 @@
 import { z } from 'zod';
 
-import { FullName, MAX_ALBUM_PAGE, MembershipRole } from '@momentlens/shared-types';
+import {
+  FullName,
+  MAX_ALBUM_PAGE,
+  MAX_FILTER_LIST_PAGE,
+  MembershipRole,
+} from '@momentlens/shared-types';
 import type {
   ListAlbumRequest,
   ListAlbumResponse,
+  ListUploadersRequest,
   ListUploadersResponse,
   SectionCount,
 } from '@momentlens/shared-types';
@@ -210,6 +216,9 @@ export async function listAlbum(
   if (role === 'photographer') {
     throw new ApiError('wrong_role', 'Photographers cannot access the album');
   }
+  if (request.clusterId !== undefined && role !== 'admin') {
+    throw new ApiError('wrong_role', 'Only the event Admin can filter by Unknown clusters');
+  }
 
   let cursorPayload: CursorPayload | undefined;
   if (request.cursor) {
@@ -278,12 +287,45 @@ export async function listAlbum(
   };
 }
 
+const UploadersCursorPayload = z.strictObject({
+  eventId: z.uuid(),
+  photoCount: z.int().positive(),
+  fullName: z.string(),
+  userId: z.uuid(),
+});
+type UploadersCursorPayload = z.infer<typeof UploadersCursorPayload>;
+
+function encodeUploadersCursor(payload: UploadersCursorPayload): string {
+  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+}
+
+function decodeUploadersCursor(token: string): UploadersCursorPayload {
+  try {
+    const bytes = Buffer.from(token, 'base64url');
+    if (bytes.toString('base64url') !== token) throw new Error('Noncanonical token');
+    return UploadersCursorPayload.parse(JSON.parse(bytes.toString('utf8')) as unknown);
+  } catch {
+    throw new ApiError('invalid_request', 'Invalid cursor');
+  }
+}
+
+function compareFilterRow(
+  a: { photoCount: number; fullName: string; userId: string },
+  b: { photoCount: number; fullName: string; userId: string },
+): number {
+  if (b.photoCount !== a.photoCount) return b.photoCount - a.photoCount;
+  const nameDiff = a.fullName.localeCompare(b.fullName);
+  if (nameDiff !== 0) return nameDiff;
+  return a.userId.localeCompare(b.userId);
+}
+
 export async function listUploaders(
   events: EventStore,
   store: AlbumStore,
   eventId: string,
   userId: string,
   presignGet: PresignGet,
+  request: ListUploadersRequest = {},
 ): Promise<ListUploadersResponse> {
   // A read in D-184's window, as listAlbum (D-185).
   const role = await requireReadableMember(events, eventId, userId);
@@ -291,10 +333,33 @@ export async function listUploaders(
     throw new ApiError('wrong_role', 'Photographers cannot access uploaders');
   }
 
-  const records = await store.uploaders(eventId);
+  let cursor: UploadersCursorPayload | null = null;
+  if (request.cursor !== undefined) {
+    cursor = decodeUploadersCursor(request.cursor);
+    if (cursor.eventId !== eventId) {
+      throw new ApiError('invalid_request', 'Cursor event mismatch');
+    }
+  }
+
+  const records = [...(await store.uploaders(eventId))].sort(compareFilterRow);
+  const filtered =
+    cursor === null ? records : records.filter((row) => compareFilterRow(row, cursor) > 0);
+  const hasMore = filtered.length > MAX_FILTER_LIST_PAGE;
+  const page = hasMore ? filtered.slice(0, MAX_FILTER_LIST_PAGE) : filtered;
+  const last = page[page.length - 1];
+  const nextCursor =
+    hasMore && last !== undefined
+      ? encodeUploadersCursor({
+          eventId,
+          photoCount: last.photoCount,
+          fullName: last.fullName,
+          userId: last.userId,
+        })
+      : null;
+
   return {
     uploaders: await Promise.all(
-      records.map(async (r) => ({
+      page.map(async (r) => ({
         userId: r.userId,
         fullName: r.fullName,
         role: r.role,
@@ -306,5 +371,6 @@ export async function listUploaders(
         ),
       })),
     ),
+    nextCursor,
   };
 }

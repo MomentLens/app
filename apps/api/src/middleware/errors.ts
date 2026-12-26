@@ -47,18 +47,41 @@ const STATUS: Record<ErrorCode, number> = {
 export class ApiError extends Error {
   readonly code: ErrorCode;
   readonly status: number;
+  readonly retryAfterSeconds?: number;
 
-  constructor(code: ErrorCode, message: string) {
+  constructor(code: ErrorCode, message: string, options?: { retryAfterSeconds?: number }) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = STATUS[code];
+    this.retryAfterSeconds = options?.retryAfterSeconds;
   }
 }
 
 function body(code: ErrorCode, message: string): ErrorResponse {
   return ErrorResponse.parse({ error: { code, message } });
 }
+
+// Rejects malformed percent-encoded paths (such as /%ff or /events/%ff) with 400 invalid_request
+// before routing or Sentry ever sees them (backlog #29, D-213).
+export const malformedUriCheck: RequestHandler = (req, _res, next) => {
+  try {
+    decodeURIComponent(req.path);
+    next();
+  } catch {
+    next(new ApiError('invalid_request', 'Malformed request URI'));
+  }
+};
+
+// Converts any URIError raised during Express param decoding into a 400 ApiError before
+// Sentry.setupExpressErrorHandler runs, so bad percent-escapes never report as 500s (D-213).
+export const uriErrorConverter: ErrorRequestHandler = (err: unknown, _req, _res, next) => {
+  if (err instanceof URIError) {
+    next(new ApiError('invalid_request', 'Malformed request URI'));
+    return;
+  }
+  next(err);
+};
 
 // After every route, so a path nothing matched gets the one error body instead of Express's HTML.
 export const notFound: RequestHandler = (req, _res, next) => {
@@ -79,6 +102,9 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       if (err.status === 401) {
         // A 401 must name the scheme it wants (RFC 9110 §15.5.2).
         res.set('WWW-Authenticate', 'Bearer');
+      }
+      if (err.status === 429 && err.retryAfterSeconds !== undefined) {
+        res.set('Retry-After', String(err.retryAfterSeconds));
       }
       res.status(err.status).json(body(err.code, err.message));
       return;
