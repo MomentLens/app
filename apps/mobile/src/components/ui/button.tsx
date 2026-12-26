@@ -49,7 +49,7 @@ const LABEL: Record<Variant, string> = {
 
 const HEIGHT: Record<Size, string> = {
   regular: 'ios:min-h-[50px] android:min-h-14 px-6',
-  small: 'ios:min-h-9 android:min-h-10 px-4',
+  small: 'ios:min-h-9 android:min-h-[48px] px-4',
 };
 
 export function Button({

@@ -93,7 +93,7 @@ export function TextField({
             onBlur?.(event);
           }}
           style={{ paddingVertical: 0, paddingHorizontal: 0 }}
-          className={`flex-1 font-body text-body text-textPrimary ${multiline ? 'min-h-[72px]' : ''}`}
+          className={`flex-1 font-body text-body text-textPrimary ${multiline ? 'min-h-[72px]' : 'android:min-h-[48px]'}`}
           {...input}
         />
         {secure ? (
@@ -105,7 +105,7 @@ export function TextField({
             }
             hitSlop={12}
             onPress={() => setRevealed((shown) => !shown)}
-            className="ml-3">
+            className="items-center justify-center ios:ml-3 android:-mr-3 android:h-[48px] android:w-[48px]">
             <Icon name={revealed ? 'eye-off' : 'eye'} size={22} className="text-textSecondary" />
           </Pressable>
         ) : null}
