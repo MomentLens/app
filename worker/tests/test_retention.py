@@ -4,6 +4,7 @@ recovery (D-184, D-185, D-213, arch §5)."""
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from fakes import FakeStorage, FakeStore
 
 from app.db import DnpSubject
@@ -161,3 +162,27 @@ def test_startup_sweep_enqueues_reprocess_for_unpublished_versioned_photos():
             "event_id": str(event_id),
         }
     ]
+
+
+def test_startup_sweep_queues_a_cover_never_processed_even_when_r2_is_down(monkeypatch):
+    store, storage = FakeStore(), FakeStorage()
+    hidden, shown = uuid4(), uuid4()
+    for event_id, processed in ((hidden, None), (shown, "now")):
+        cover_key = f"events/{event_id}/cover_{uuid4()}.jpg"
+        store.add_event(
+            event_id,
+            cover_key=cover_key,
+            cover_public_key=cover_key if processed else None,
+            cover_version=1,
+            cover_processed_at=processed,
+        )
+
+    def down(prefix):
+        raise RuntimeError("R2 is down")
+
+    monkeypatch.setattr(storage, "list_objects", down)
+    with pytest.raises(RuntimeError):
+        retention.run_startup_sweep(store, storage)
+
+    queued = [m.body for m in store.state.messages.values()]
+    assert queued == [{"job": "cover_process", "event_id": str(hidden), "cover_version": 1}]
