@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from app import images
+from app import images, storage
 from app.ai import faces
 from app.db import Tx
 from app.jobs.base import Job, JobContext, ReferenceMessage
@@ -48,7 +48,8 @@ def run(ctx: JobContext, message: Message) -> None:
 
     # The key comes from the row, which the API wrote (root invariant 12). Read as stored: Stage 1
     # already applied the orientation (D-99, D-172).
-    found = faces.detect(images.decode(ctx.storage.read(row.photo_key)))
+    raw = ctx.storage.read(row.photo_key, max_bytes=storage.MAX_AUX_UPLOAD_BYTES)
+    found = faces.detect(images.decode(raw))
     if len(found) == 1:
         status, reason, embedding = "accepted", None, found[0].embedding
     else:

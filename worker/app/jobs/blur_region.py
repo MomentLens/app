@@ -75,7 +75,7 @@ def run(ctx: JobContext, message: Message) -> None:
     # The upload key comes from the row, which the API wrote (root invariant 12). Verify SHA-256
     # before decoding; a mismatch archives on try 1 and unpublishes the photo (D-108, D-212).
     def load():
-        raw = ctx.storage.read(row.upload_key)
+        raw = ctx.storage.read(row.upload_key, max_bytes=storage.MAX_PHOTO_BYTES)
         try:
             storage.verify_hash(raw, row.content_hash, row.upload_key)
         except HashMismatch as error:
@@ -109,6 +109,7 @@ def run(ctx: JobContext, message: Message) -> None:
                     stored, chosen.face_subjects, chosen.face_shared, strict=True
                 )
             ],
+            files.public_display_key,
         )
 
     ctx.commit(write)
