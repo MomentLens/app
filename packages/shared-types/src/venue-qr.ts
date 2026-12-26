@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { EventName, MAX_SUB_EVENTS } from './event';
+import { MAX_SUB_EVENTS } from './event';
+import { StoredName } from './text';
 
 // The venue's 32 random bytes, encoded without changing case or padding (D-156).
 const VenueQrSecret = z.string().regex(/^[0-9a-f]{64}$/);
@@ -18,7 +19,7 @@ export type VenueQrPayload = z.infer<typeof VenueQrPayload>;
 export const ManagedVenueQr = z
   .object({
     venueId: z.uuid(),
-    venueName: EventName,
+    venueName: StoredName,
     payload: VenueQrPayload,
   })
   .refine((qr) => qr.venueId.toLowerCase() === qr.payload.venueId.toLowerCase(), {

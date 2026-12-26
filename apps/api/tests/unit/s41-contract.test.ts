@@ -36,6 +36,8 @@ import {
   MIN_CAPTURED_AT_ISO,
   PreflightUploadRequest,
   SetEventCoverResponse,
+  StoredDescription,
+  StoredName,
   THUMBNAIL_MAX_EDGE_PX,
 } from '@momentlens/shared-types';
 
@@ -91,6 +93,18 @@ describe('S-41 shared-types contracts (D-213)', () => {
       expect(ListAttendeesRequest.safeParse({ search: 'a\u0000b' }).success).toBe(false);
       expect(ListAttendeesRequest.safeParse({ search: loneHigh }).success).toBe(false);
       expect(ListAttendeesRequest.safeParse({ search: 'a\u0007b' }).success).toBe(false);
+    });
+
+    it('reads back every name and description the tables accept, by the tables own rule', () => {
+      // Rows like these were stored before S-41's rules for new text.
+      for (const old of ['Line\nBreak', 'Control\u001bChar', '\u200B', '\u3164']) {
+        expect(FullName.safeParse(old).success).toBe(false);
+        expect(StoredName.safeParse(old).success).toBe(true);
+        expect(StoredDescription.safeParse(old).success).toBe(true);
+      }
+      for (const impossible of ['', '   ', 'a'.repeat(81)])
+        expect(StoredName.safeParse(impossible).success).toBe(false);
+      expect(StoredDescription.safeParse('a'.repeat(501)).success).toBe(false);
     });
   });
 

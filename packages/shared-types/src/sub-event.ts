@@ -9,6 +9,7 @@ import {
   VERIFICATION_RADIUS_MIN_M,
   VenueInput,
 } from './event';
+import { StoredDescription, StoredName } from './text';
 
 const VerificationRadiusM = z.int().min(VERIFICATION_RADIUS_MIN_M).max(VERIFICATION_RADIUS_MAX_M);
 
@@ -21,7 +22,7 @@ const VerificationRadiusM = z.int().min(VERIFICATION_RADIUS_MIN_M).max(VERIFICAT
  */
 export const SubEventVenue = z.object({
   id: z.uuid(),
-  name: EventName,
+  name: StoredName,
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
 });
@@ -39,8 +40,8 @@ export type SubEventVenue = z.infer<typeof SubEventVenue>;
  */
 export const SubEvent = z.object({
   id: z.uuid(),
-  name: EventName,
-  description: EventDescription.nullable(),
+  name: StoredName,
+  description: StoredDescription.nullable(),
   startsAt: Timestamp,
   endsAt: Timestamp,
   verificationRadiusM: VerificationRadiusM,

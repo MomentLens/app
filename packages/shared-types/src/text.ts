@@ -127,3 +127,29 @@ export function safeText(min: number, max: number, options: SafeTextOptions = {}
       message: `Too big: expected at most ${max} characters`,
     });
 }
+
+/**
+ * Text read back from the database, for responses only: trimmed and within its length, which the
+ * tables' own CHECK constraints guarantee for every stored row.
+ *
+ * `safeText`'s other rules belong to the request that writes the text, and to the sign-up trigger
+ * for a person's name. A response that applied them again would fail whole, such as an event's
+ * album, because of one row stored before those rules existed (D-213).
+ */
+function storedText(min: number, max: number) {
+  return z
+    .string()
+    .trim()
+    .min(min)
+    .refine((text) => Array.from(text).length <= max, {
+      message: `Too big: expected at most ${max} characters`,
+    });
+}
+
+/** The stored name of a person, an event, a venue or a sub-event. */
+export const StoredName = storedText(1, 80);
+export type StoredName = z.infer<typeof StoredName>;
+
+/** The stored description of an event or a sub-event. */
+export const StoredDescription = storedText(0, 500);
+export type StoredDescription = z.infer<typeof StoredDescription>;

@@ -89,12 +89,24 @@ describe('toFractions', () => {
     const third = 300 / 3;
     for (const x of [third, 2 * third, 299.99999]) {
       const rect = toFractions({ x, y: 0, width: 300 - x, height: 400 }, frame);
-      if (rect === null) continue;
       expect(BlurRect.safeParse(rect).success).toBe(true);
     }
   });
-  it('gives null for a rectangle with no area', () => {
-    expect(toFractions({ x: 300, y: 0, width: 0, height: 10 }, frame)).toBeNull();
+  it('grows a side thinner than 1% around its middle, and keeps it on the photo', () => {
+    // A flat 100pt drag passes isTooSmall, so it must not vanish.
+    expect(isTooSmall({ x: 60, y: 200, width: 100, height: 1 })).toBe(false);
+    const flat = toFractions({ x: 60, y: 200, width: 100, height: 1 }, frame)!;
+    expect(flat.height).toBe(0.01);
+    expect(flat.y + flat.height / 2).toBeCloseTo(200.5 / 400);
+    for (const rect of [
+      { x: 0, y: 0, width: 0, height: 400 },
+      { x: 300, y: 0, width: 0, height: 400 },
+      { x: 0, y: 399.9, width: 300, height: 0.1 },
+    ])
+      expect(BlurRect.safeParse(toFractions(rect, frame)).success).toBe(true);
+  });
+  it('gives null while the photo has no size', () => {
+    expect(toFractions({ x: 0, y: 0, width: 50, height: 50 }, { width: 0, height: 0 })).toBeNull();
   });
   it('round-trips through fromFractions', () => {
     const rect = { x: 30, y: 40, width: 90, height: 120 };

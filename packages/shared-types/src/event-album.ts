@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { FullName } from './profile';
+import { StoredName } from './text';
 
 /**
  * GET /events/{eventId}/album, for the event's Admin only (D-161). Manage's status card reads it,
@@ -27,7 +27,7 @@ import { FullName } from './profile';
 export const AlbumStatusResponse = z.object({
   albumOpen: z.boolean(),
   uploadCount: z.int().min(0),
-  photographersWithoutUploads: z.array(FullName),
+  photographersWithoutUploads: z.array(StoredName),
 });
 export type AlbumStatusResponse = z.infer<typeof AlbumStatusResponse>;
 

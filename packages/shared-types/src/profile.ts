@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PresignedImage } from './image';
-import { safeText } from './text';
+import { safeText, StoredName } from './text';
 
 /** The longest name, in code points (D-109). */
 export const FULL_NAME_MAX = 80;
@@ -11,8 +11,8 @@ export const FULL_NAME_MAX = 80;
  * it: trimmed, then 1 to 80 characters with no NUL, lone surrogates, control characters, or
  * invisible-only content (D-109, D-213).
  *
- * The trigger on `auth.users` enforces the same rule and has to agree with this schema exactly,
- * because a stored name this schema rejects breaks every response that carries it.
+ * The trigger on `auth.users` enforces the same rule and has to agree with this schema, because
+ * the app sends a sign-up to Auth and not to the API. Responses read names as `StoredName`.
  * - It trims what `String.prototype.trim` trims, which is more than the spaces Postgres `btrim`
  *   strips by default: U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028,
  *   U+2029, U+202F, U+205F, U+3000 and U+FEFF.
@@ -38,7 +38,7 @@ export type FullName = z.infer<typeof FullName>;
  */
 export const ProfileResponse = z.object({
   userId: z.uuid(),
-  fullName: FullName,
+  fullName: StoredName,
   avatar: PresignedImage.nullable(),
   consentRequired: z.boolean(),
   notifyApproval: z.boolean(),

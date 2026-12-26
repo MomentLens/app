@@ -107,17 +107,23 @@ export function contains(rect: PointRect, px: number, py: number): boolean {
 
 // The rectangle as fractions of the photo, which is what the API stores (D-99). The far edges are
 // computed from the near ones and capped at 1, so rounding cannot make `x + width` come out a hair
-// above 1 and draw a 400 (shared-types blur-region.ts). Null when it has no area left.
+// above 1 and draw a 400 (shared-types blur-region.ts). A side under the API's minimum grows to it,
+// around its middle: a thin rectangle over a face has to blur something, and the caller has no way to
+// say that it was dropped. Null only before the photo has a size.
 export function toFractions(rect: PointRect, frame: Size): BlurRect | null {
   if (frame.width <= 0 || frame.height <= 0) return null;
-  const x = clamp(rect.x / frame.width, 0, 1);
-  const y = clamp(rect.y / frame.height, 0, 1);
-  const right = clamp((rect.x + rect.width) / frame.width, 0, 1);
-  const bottom = clamp((rect.y + rect.height) / frame.height, 0, 1);
-  const width = Math.min(right - x, 1 - x);
-  const height = Math.min(bottom - y, 1 - y);
-  if (!(width >= MIN_BLUR_FRACTION) || !(height >= MIN_BLUR_FRACTION)) return null;
+  const [x, width] = side(rect.x / frame.width, (rect.x + rect.width) / frame.width);
+  const [y, height] = side(rect.y / frame.height, (rect.y + rect.height) / frame.height);
   return { x, y, width, height };
+}
+
+// One side of the rectangle as [start, length], inside 0 to 1 and never under the minimum.
+function side(from: number, to: number): [number, number] {
+  const start = clamp(from, 0, 1);
+  const length = Math.min(clamp(to, 0, 1) - start, 1 - start);
+  if (length >= MIN_BLUR_FRACTION) return [start, length];
+  const middle = start + length / 2;
+  return [clamp(middle - MIN_BLUR_FRACTION / 2, 0, 1 - MIN_BLUR_FRACTION), MIN_BLUR_FRACTION];
 }
 
 // A stored region drawn on the photo as it sits on screen.
