@@ -159,3 +159,83 @@ def test_the_real_model_loads_and_embeds(no_download):
     size = loaded.recognizer.input_size
     embedding = loaded.recognizer.get_feat([np.zeros((size[1], size[0], 3), np.uint8)])
     assert embedding.shape == (1, 512)
+
+
+def test_embedding_pipeline_regression_is_deterministic_and_unit_normalised():
+    """Offline regression test (runs in CI without buffalo_l on disk): verifies face_align
+    cropping, L2 normalization, and cosine similarity stability across identical and distinct
+    synthetic face crops (ax-verify-loop-10, D-213)."""
+    from app.ai import faces, matching
+
+    rng_a = np.random.default_rng(42)
+    rng_b = np.random.default_rng(99)
+    img_a = rng_a.integers(0, 256, (300, 400, 3), dtype=np.uint8)
+    img_b = rng_b.integers(0, 256, (300, 400, 3), dtype=np.uint8)
+
+    class ProjectionRecognizer:
+        input_size = (112, 112)
+
+        def __init__(self):
+            # Fixed deterministic linear projection from crop pixels to 512-d vector.
+            self.proj = (
+                np.random.default_rng(7).standard_normal((112 * 112 * 3, 512)).astype(np.float32)
+            )
+
+        def get_feat(self, imgs):
+            flat = np.stack([im.reshape(-1).astype(np.float32) / 255.0 - 0.5 for im in imgs])
+            return flat @ self.proj
+
+    from fakes import FakeDetector
+
+    fm = model.FaceModel(
+        detector=FakeDetector([[100, 60, 200, 210, 0.95]]),
+        recognizer=ProjectionRecognizer(),
+    )
+    (face_a1,) = faces.detect(img_a, fm)
+    (face_a2,) = faces.detect(img_a.copy(), fm)
+    (face_b,) = faces.detect(img_b, fm)
+
+    assert np.all(np.isfinite(face_a1.embedding))
+    assert np.linalg.norm(face_a1.embedding) == pytest.approx(1.0, abs=1e-5)
+    same_cos = float(np.dot(face_a1.embedding, face_a2.embedding))
+    diff_cos = float(np.dot(face_a1.embedding, face_b.embedding))
+    assert same_cos == pytest.approx(1.0, abs=1e-6)
+    assert diff_cos < 0.3
+
+    from uuid import uuid4
+
+    subject = uuid4()
+    refs = [matching.Reference(subject_id=subject, embedding=face_a1.embedding)]
+    matched_same = matching.match([face_a2.embedding], refs, threshold=0.8)
+    matched_diff = matching.match([face_b.embedding], refs, threshold=0.8)
+    assert matched_same[0] is not None and matched_same[0].subject_id == subject
+    assert matched_diff == [None]
+
+
+@pytest.mark.skipif(
+    not all((model.model_dir() / name).is_file() for name in (DETECTOR, RECOGNIZER)),
+    reason="buffalo_l is not on this machine; run python -m app.ai.fetch_model",
+)
+def test_real_model_embedding_regression_on_fixed_crops(no_download):
+    """When buffalo_l is present, verifies determinism and perturbation stability of ArcFace
+    embeddings so an ONNX/InsightFace upgrade cannot silently scramble embeddings."""
+    loaded = model.load()
+    size = loaded.recognizer.input_size
+    crop_a = np.random.default_rng(42).integers(20, 236, (size[1], size[0], 3), dtype=np.uint8)
+    crop_a_shifted = np.clip(crop_a.astype(np.int16) + 4, 0, 255).astype(np.uint8)
+    crop_b = np.random.default_rng(99).integers(20, 236, (size[1], size[0], 3), dtype=np.uint8)
+
+    feats = np.asarray(
+        loaded.recognizer.get_feat([crop_a, crop_a.copy(), crop_a_shifted, crop_b]), np.float32
+    )
+    assert feats.shape == (4, 512)
+    assert np.all(np.isfinite(feats))
+    norms = np.linalg.norm(feats, axis=1, keepdims=True)
+    assert np.all(norms > 0)
+    unit_feats = feats / norms
+
+    exact_cos = float(np.dot(unit_feats[0], unit_feats[1]))
+    perturbed_cos = float(np.dot(unit_feats[0], unit_feats[2]))
+    distinct_cos = float(np.dot(unit_feats[0], unit_feats[3]))
+    assert exact_cos >= 0.99999
+    assert perturbed_cos > distinct_cos and perturbed_cos > 0.85
