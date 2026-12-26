@@ -15,6 +15,7 @@ test uses a random key, never the worker's, so a running dev server worker is no
 import os
 import secrets
 import time
+from pathlib import Path
 from uuid import uuid4
 
 import numpy as np
@@ -1369,6 +1370,78 @@ def test_media_refuses_publishing_upload_thumb_key(conn, store, media_id):
             (media_id,),
         )
     assert media_row(conn, media_id)[4] == 0
+
+
+CLEAR_CLIENT_THUMBNAILS = (
+    Path(__file__).parents[2] / "supabase/migrations/20261226083000_s40_clear_client_thumbnails.sql"
+)
+
+
+def old_photo(conn, media_id, *, published=True, deleted=False):
+    """The row as a worker from before S-40 left it: the phone's own thumbnail is the public one.
+    The check is dropped for the insert and put back NOT VALID, as S-40's first migration did."""
+    conn.execute("alter table public.media drop constraint media_public_thumb_not_upload_check")
+    conn.execute(
+        "update public.media set public_key = upload_key, public_thumb_key = upload_thumb_key,"
+        " variant_version = 1, processed_at = case when %s then now() end,"
+        " deleted_at = case when %s then now() end where id = %s",
+        (published, deleted, media_id),
+    )
+    conn.execute(
+        "alter table public.media add constraint media_public_thumb_not_upload_check check"
+        " (public_thumb_key is null or public_thumb_key <> upload_thumb_key) not valid"
+    )
+
+
+def blur_jobs(conn, media_id):
+    return conn.execute(
+        "select count(*) from pgmq.q_jobs where message->>'job' = 'blur_region'"
+        " and message->>'media_id' = %s",
+        (str(media_id),),
+    ).fetchone()[0]
+
+
+@pytest.mark.parametrize("column", ["processed_at = null", "deleted_at = now()"])
+def test_an_old_photo_can_be_unpublished_and_deleted_after_the_backfill(conn, media_id, column):
+    old_photo(conn, media_id)
+    change = f"update public.media set {column} where id = %s"
+    # Postgres checks a NOT VALID constraint on every update, so both changes were refused.
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(change, (media_id,))
+
+    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+
+    assert conn.execute(change, (media_id,)).rowcount == 1
+
+
+def test_the_backfill_clears_the_client_thumbnail_and_queues_one_job(conn, media_id):
+    old_photo(conn, media_id)
+    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    _, _, public, thumb, version, published, upload, _ = media_row(conn, media_id)
+    assert (public, thumb, version, published) == (upload, None, 1, True)
+    assert blur_jobs(conn, media_id) == 1
+    assert conn.execute(
+        "select convalidated from pg_constraint"
+        " where conname = 'media_public_thumb_not_upload_check'"
+    ).fetchone()[0]
+
+
+@pytest.mark.parametrize("state", [{"published": False}, {"deleted": True}])
+def test_the_backfill_never_queues_a_photo_outside_the_album(conn, media_id, state):
+    # blur_region sets processed_at when it is null, so a job here would publish the photo again.
+    old_photo(conn, media_id, **state)
+    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    assert media_row(conn, media_id)[3] is None
+    assert blur_jobs(conn, media_id) == 0
+
+
+def test_the_backfill_leaves_a_worker_thumbnail_alone(conn, store, media_id):
+    publish(conn, media_id, version=1)
+    before = media_row(conn, media_id)
+    conn.execute(CLEAR_CLIENT_THUMBNAILS.read_text())
+    assert media_row(conn, media_id) == before
+    assert blur_jobs(conn, media_id) == 0
 
 
 def test_media_for_job_and_event_photos_read_content_hash(conn, store, media_id):
