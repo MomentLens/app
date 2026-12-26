@@ -95,6 +95,9 @@ install -d -m 700 "$STATE_DIR"
 REPO_URL="$(cat /etc/momentlens/repo 2>/dev/null || true)"
 git_root fetch -q --depth 1 "${REPO_URL:-https://github.com/MomentLens/app.git}" "refs/heads/$BRANCH"
 
+# What the checks below read, and the only commit this run may deploy.
+CHECKED="$(git_root rev-parse FETCH_HEAD)"
+
 # A branch that changes this script is deployed by its own copy. The first deploy of
 # feat/s-18-worker ran the old one, which skipped the face model, and the worker crash-looped.
 if [ -z "${MOMENTLENS_DEPLOY_COPY:-}" ]; then
@@ -113,7 +116,8 @@ have_node="$(/usr/local/bin/node --version 2>/dev/null || true)"
 
 if [ "$SKIP_WORKER" -eq 0 ]; then
   want_python="$(git_root show FETCH_HEAD:worker/.python-version | tr -d '[:space:]')"
-  have_python="$("$APP_DIR/worker/.venv/bin/python" --version 2>/dev/null || true)"
+  # As the build user, who owns that file. Root runs nothing under /srv/momentlens.
+  have_python="$(as_app "$APP_DIR/worker/.venv/bin/python" --version 2>/dev/null || true)"
   case "$have_python" in
     "Python $want_python" | "Python $want_python."*) ;;
     *) die "$BRANCH pins Python $want_python and the worker has ${have_python:-none}. Run scripts/provision.sh. Nothing was changed." ;;
@@ -231,8 +235,11 @@ GOOD="$(cat "$GOOD_FILE" 2>/dev/null || true)"
 GOOD="${GOOD:-$BEFORE}"
 git_app fetch --prune origin
 git_app checkout "$BRANCH"
-git_app merge --ff-only "origin/$BRANCH"
+# The commit the checks read, and not origin/$BRANCH, which can have moved on since then.
+git_app merge --ff-only "$CHECKED"
 AFTER="$(git_app rev-parse HEAD)"
+[ "$AFTER" = "$CHECKED" ] ||
+  die "Not possible to fast-forward: the server's $BRANCH is at $AFTER, and GitHub's is at $CHECKED. Nothing was restarted."
 if [ "$BEFORE" = "$AFTER" ]; then
   note "Already at $AFTER. Rebuilding anyway, in case an earlier run stopped half way."
 else
@@ -250,7 +257,9 @@ if [ "$RESULT" -ne 0 ]; then
     die "Going back to $GOOD failed too, so the server may be down. The lines above say why."
   die "$AFTER did not work, so the server went back to $GOOD and runs that. The lines above say what failed."
 fi
-printf '%s\n' "$AFTER" >"$GOOD_FILE"
+# Not after --skip-worker: that run says nothing about whether this commit's worker starts, and a
+# later rollback would trust it.
+[ "$SKIP_WORKER" -eq 1 ] || printf '%s\n' "$AFTER" >"$GOOD_FILE"
 
 # Auth writes a row here for every sign-in and refresh and never deletes one (D-213). Nothing reads
 # them, so a failure is not the deploy's.

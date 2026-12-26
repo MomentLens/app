@@ -53,6 +53,7 @@ grant execute on function
   public.trim_whitespace(text),
   public.enqueue_reprocess(uuid, uuid),
   public.enqueue_unpublished_reprocesses(),
+  public.enqueue_unprocessed_covers(),
   public.expired_deleted_events(),
   public.delete_expired_event(uuid)
 to momentlens_worker;
