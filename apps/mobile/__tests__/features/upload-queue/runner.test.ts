@@ -25,6 +25,8 @@ const EVENT = '0b6f1c2a-3d4e-4f5a-8b9c-0d1e2f3a4b5c';
 const OTHER_EVENT = '5d6e7f80-91a2-4b3c-8d4e-5f6a7b8c9d0e';
 const SUB = '7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f';
 const photo = { uri: 'file:///picker/photo.heic', capturedAt: null };
+// A date a real phone has, because the runner compares a capture time with the clock.
+const START = Date.parse('2026-10-05T12:00:00.000Z');
 
 // An error shaped like lib/api's ApiError: the status and code the transitions read.
 class AnswerError extends Error {
@@ -239,7 +241,7 @@ beforeEach(() => {
   store = createStore();
   server = new Server();
   user = 'A';
-  clock = 1_000_000;
+  clock = START;
   gate = 'open';
   puts = [];
   putScript = [];
@@ -323,6 +325,21 @@ describe('one photo through the loop', () => {
     expect(sent.every((body) => body.subEventId === SUB)).toBe(true);
   });
 
+  it.each(['1980-01-01T00:00:00.000Z', '2026-10-07T12:00:00.000Z'])(
+    'sends when the photo was added in place of a capture time the API refuses, %s (D-213)',
+    async (impossible) => {
+      const added = await store.enqueue('A', EVENT, SUB, {
+        uri: photo.uri,
+        capturedAt: impossible,
+      });
+      await createRunner().run();
+      const sent = server.calls.flatMap((c) => (c.call === 'preflight' ? [c.body] : []));
+      expect(sent.map((body) => body.capturedAt)).toEqual([
+        new Date(added.createdAt).toISOString(),
+      ]);
+    },
+  );
+
   it('moves the oldest photo first across events', async () => {
     await store.enqueue('A', OTHER_EVENT, SUB, photo);
     await store.enqueue('A', EVENT, SUB, photo);
@@ -385,12 +402,12 @@ describe('every arch §4 answer moves the photo to its state', () => {
     [
       'no answer',
       noAnswer(),
-      { state: 'queued', step: 'preflight', retryCount: 1, nextRetryAt: 1_005_000 },
+      { state: 'queued', step: 'preflight', retryCount: 1, nextRetryAt: START + 5_000 },
     ],
     [
       '500 internal_error',
       new AnswerError(500, 'internal_error'),
-      { state: 'queued', step: 'preflight', retryCount: 1, nextRetryAt: 1_005_000 },
+      { state: 'queued', step: 'preflight', retryCount: 1, nextRetryAt: START + 5_000 },
     ],
     [
       'a 200 that is not JSON',
@@ -514,7 +531,7 @@ describe('every arch §4 answer moves the photo to its state', () => {
     [
       'no answer',
       noAnswer(),
-      { state: 'uploading', step: 'complete', retryCount: 1, nextRetryAt: 1_005_000 },
+      { state: 'uploading', step: 'complete', retryCount: 1, nextRetryAt: START + 5_000 },
     ],
     ['503', new AnswerError(503), { state: 'uploading', step: 'complete', retryCount: 1 }],
     [
@@ -1987,8 +2004,9 @@ describe('S-41 #298: prepare timeout, SQLite read-error retry, and idle foregrou
     });
 
     // A late resolution after timeout must never persist a hash or move the row to preflight.
-    hung.resolve({ photoPath: 'A/item-1/upload.jpg', contentHash: '0'.repeat(64) });
-    await Promise.resolve();
+    disk.set('A/item-1/upload-late.jpg', new Uint8Array([1]));
+    hung.resolve({ photoPath: 'A/item-1/upload-late.jpg', contentHash: '0'.repeat(64) });
+    await until(() => !disk.has('A/item-1/upload-late.jpg'));
     expect((await only()).step).toBe('prepare');
     expect((await only()).contentHash).toBeNull();
   });
