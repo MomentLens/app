@@ -119,7 +119,7 @@ function InviteCard({ invite, disabled, inactive, onSend, onReplace }: InviteCar
             accessibilityState={{ disabled }}
             disabled={disabled}
             onPress={openMenu}
-            className={`h-12 w-12 items-center justify-center rounded-full ios:bg-surfaceMuted ${disabled ? 'opacity-40' : ''}`}>
+            className={`ios:h-12 ios:w-12 android:h-[48px] android:w-[48px] items-center justify-center rounded-full ios:bg-surfaceMuted ${disabled ? 'opacity-40' : ''}`}>
             <Glyph name={MORE} size={24} />
           </Pressable>
         </View>

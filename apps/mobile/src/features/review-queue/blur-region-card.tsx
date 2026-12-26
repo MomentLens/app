@@ -261,7 +261,7 @@ function RegionPreview({
               accessibilityRole="button"
               accessibilityLabel="Close"
               onPress={onClose}
-              className="h-12 w-12 items-center justify-center rounded-full active:bg-onPhoto/10">
+              className="h-[48px] w-[48px] items-center justify-center rounded-full active:bg-onPhoto/10">
               <Glyph name={GLYPH.close} tone="onPhoto" />
             </Pressable>
           )}

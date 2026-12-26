@@ -46,7 +46,7 @@ function PhotoPill({
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
       onPress={onPress}
-      className={`min-h-11 justify-center active:opacity-80 android:min-h-12 ${disabled ? 'opacity-60' : ''}`}>
+      className={`ios:min-h-11 justify-center active:opacity-80 android:min-h-[48px] ${disabled ? 'opacity-60' : ''}`}>
       <View className="min-h-9 justify-center rounded-full bg-scrim/45 px-3.5">
         <Text className="font-fieldLabel text-bodySecondary text-onPhoto">{label}</Text>
       </View>

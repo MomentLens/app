@@ -110,6 +110,7 @@ afterEach(() => {
   unwatch = undefined;
   queryClient.clear();
   onlineManager.setOnline(true);
+  jest.useRealTimers();
   jest.resetAllMocks();
 });
 
@@ -290,10 +291,13 @@ describe('attendee actions', () => {
   ])(
     'refreshes after a stale or uncertain result and blocks writes when refresh fails',
     async (error) => {
+      jest.useFakeTimers();
       await seed();
       remove.mockRejectedValue(error);
       get.mockRejectedValue(new ApiError('still offline'));
-      const result = await saveAttendeeAction(EVENT, filters, TARGET, { kind: 'remove' });
+      const pending = saveAttendeeAction(EVENT, filters, TARGET, { kind: 'remove' });
+      await jest.runAllTimersAsync();
+      const result = await pending;
       expect(result).toMatchObject({ ok: false });
       expect(get).toHaveBeenCalled();
       expect(remove).toHaveBeenCalledTimes(1);
@@ -534,10 +538,13 @@ describe('S-17 conditional manual check-in', () => {
   ])(
     'never retries a stale or uncertain manual write and requires a successful refresh',
     async (error) => {
+      jest.useFakeTimers();
       await seed();
       jest.mocked(forceVerifyAttendee).mockRejectedValue(error);
       get.mockRejectedValue(new ApiError('refresh failed'));
-      expect(await saveAttendeeAction(EVENT, filters, TARGET, { kind: 'verify' })).toMatchObject({
+      const pending = saveAttendeeAction(EVENT, filters, TARGET, { kind: 'verify' });
+      await jest.runAllTimersAsync();
+      expect(await pending).toMatchObject({
         ok: false,
       });
       expect(forceVerifyAttendee).toHaveBeenCalledTimes(1);
