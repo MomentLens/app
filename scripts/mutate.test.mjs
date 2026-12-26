@@ -19,6 +19,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  affectedBugs,
+  changedLines,
   check,
   failed,
   judge,
@@ -96,6 +98,45 @@ test('the list is refused with a stale text, a repeated id or no invariant', () 
   );
   assert.equal(twice.filter((p) => /two bugs/.test(p)).length, 1);
   assert.equal(twice.filter((p) => /no invariant/.test(p)).length, 2);
+});
+
+test('a change meets the bugs on its lines, in its migrations and in the list itself', () => {
+  const diff = [
+    ...['--- a/worker/a.py', '+++ b/worker/a.py', '@@ -3 +3,2 @@', '-x', '+y', '+z'],
+    ...['@@ -9,2 +9,0 @@ def f():', '-gone', '-gone'],
+    ...['--- /dev/null', '+++ b/supabase/migrations/2_b.sql', '@@ -0,0 +1,5 @@'],
+    ...['--- a/worker/dead.py', '+++ /dev/null', '@@ -1,4 +0,0 @@'],
+  ].join('\n');
+  const changed = changedLines(diff);
+  assert.deepEqual(
+    [...changed],
+    [
+      ['worker/a.py', [[3, 4], [9, 10]]], // prettier-ignore
+      ['supabase/migrations/2_b.sql', [[1, 5]]],
+    ],
+  );
+  const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1};`).join('\n');
+  const read = (file) => (file === 'worker/a.py' ? lines : MIGRATIONS[1]);
+  const at = (id, find) => ({ id, file: 'worker/a.py', find, put: '' });
+  const bugs = [
+    at('above', 'line 2;'),
+    at('on', 'line 4;'),
+    at('spans', 'line 1;\nline 2;\nline 3;'),
+    at('ends-before', 'line 1;\nline 2;\n'),
+    at('beside-the-cut', 'line 10;'),
+    at('below', 'line 11;'),
+    { id: 'edited', file: 'worker/b.py', find: 'x', put: 'now' },
+    { id: 'other-file', file: 'worker/b.py', find: 'x', put: 'y' },
+    { id: 'made-again', fn: 'f' },
+    { id: 'not-made-again', fn: 'f_other' },
+    { id: 'policy', policy: 'p' },
+  ];
+  const old = bugs.map((b) => (b.id === 'edited' ? { ...b, put: 'then' } : b));
+  const ids = (list) => affectedBugs(bugs, { changed, read, old: list }).map((b) => b.id);
+  assert.deepEqual(ids(old), [
+    ...['on', 'spans', 'beside-the-cut', 'edited', 'made-again', 'policy'],
+  ]);
+  assert.ok(ids(old.filter((b) => b.id !== 'other-file')).includes('other-file'), 'a new bug');
 });
 
 test('only the throwaway database is accepted, never the tunnel to the dev server', () => {

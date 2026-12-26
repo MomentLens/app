@@ -91,3 +91,71 @@ appId: ${APP_ID}
           visible:
             id: "album\\.photo-.*"
           timeout: 60000
+
+# The Admin's side, on the same phone: sign in as the e2e Admin, open the fresh event, and remove
+# the Guest who just joined. e2e/setup.mjs deletes the event afterwards either way (D-213).
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'login.email'
+    timeout: 30000
+- tapOn:
+    id: 'login.email'
+- inputText: 'e2e-admin@momentlens.me'
+- tapOn:
+    id: 'login.password'
+- inputText: ${PASSWORD}
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - tapOn:
+          text: 'Not now|No thanks|Never'
+          optional: true
+- tapOn:
+    id: 'login.log-in'
+- tapOn:
+    text: 'Not Now|Not now|No thanks|Never'
+    optional: true
+# The Admin's account has never been through the app, so its first sign-in meets this screen.
+- tapOn:
+    id: 'consent.agree-and-continue'
+    optional: true
+- extendedWaitUntil:
+    visible: '${EVENT_NAME}.*'
+    timeout: 20000
+- tapOn: '${EVENT_NAME}.*'
+- extendedWaitUntil:
+    visible: 'Manage'
+    timeout: 20000
+- tapOn: 'Manage'
+- extendedWaitUntil:
+    visible:
+      id: 'manage-hub.attendees'
+    timeout: 15000
+- tapOn:
+    id: 'manage-hub.attendees'
+- extendedWaitUntil:
+    visible: 'E2E Guest.*'
+    timeout: 15000
+- tapOn: 'E2E Guest.*'
+# iOS and Android name the button differently.
+- extendedWaitUntil:
+    visible:
+      id: 'attendee-sheet\.remove(-from-event)?'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'attendee-sheet\.remove(-from-event)?'
+- tapOn:
+    id: 'attendee-sheet\.remove(-from-event)?'
+- extendedWaitUntil:
+    visible: 'Remove E2E Guest.*'
+    timeout: 10000
+# The alert's own button, whose whole text is this. Android can draw it in capitals.
+- tapOn: '(?i)^remove$'
+- extendedWaitUntil:
+    notVisible: 'E2E Guest.*'
+    timeout: 15000
