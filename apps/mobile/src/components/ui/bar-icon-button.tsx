@@ -27,7 +27,7 @@ export function BarIconButton({
       disabled={disabled}
       onPress={onPress}
       android_ripple={{ color: ripple, borderless: true, radius: 24 }}
-      className={`h-12 w-12 items-center justify-center ${disabled ? 'opacity-40' : ''}`}>
+      className={`h-[48px] w-[48px] items-center justify-center ${disabled ? 'opacity-40' : ''}`}>
       <Glyph name={glyph} size={24} tone="textPrimary" />
     </Pressable>
   );
