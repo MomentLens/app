@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getRandomValues } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
-import { createMMKV } from 'react-native-mmkv';
+import { createMMKV, deleteMMKV } from 'react-native-mmkv';
 
 // The app's Supabase client, for Auth and nothing else until Realtime on `media` and `event` joins
 // it (root invariant 14). Every table read and write goes through the API.
@@ -58,33 +58,71 @@ function randomEncryptionKey(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function getOrCreateEncryptionKey(): string {
-  let existing: string | null = null;
-  try {
-    existing = SecureStore.getItem(ENCRYPTION_KEY_NAME, SECURE_STORE_OPTIONS);
-  } catch {
-    existing = null;
-  }
-  if (existing && existing.length === 32) {
-    return existing;
-  }
+interface AuthStore {
+  getString(key: string): string | undefined;
+  set(key: string, value: string): void;
+  remove(key: string): unknown;
+}
+
+function openEncrypted(encryptionKey: string): AuthStore {
+  return createMMKV({ id: ENCRYPTED_STORE_ID, encryptionKey, encryptionType: 'AES-256' });
+}
+
+function createEncryptionKey(): string {
   const fresh = randomEncryptionKey();
   SecureStore.setItem(ENCRYPTION_KEY_NAME, fresh, SECURE_STORE_OPTIONS);
   return fresh;
 }
 
-const mmkv = createMMKV({
-  id: ENCRYPTED_STORE_ID,
-  encryptionKey: getOrCreateEncryptionKey(),
-  encryptionType: 'AES-256',
-});
+// The encrypted store, or null when the phone's keystore refuses to answer. That can pass, so a
+// refusal never replaces the key: a new one would make the session already stored unreadable.
+function openStored(): AuthStore | null {
+  try {
+    const existing = SecureStore.getItem(ENCRYPTION_KEY_NAME, SECURE_STORE_OPTIONS);
+    return openEncrypted(existing?.length === 32 ? existing : createEncryptionKey());
+  } catch {
+    return null;
+  }
+}
 
-// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`).
+// Holds the session for this launch only, while the keystore refuses. A sign-in here replaces
+// whatever was stored, so it deletes that and tries once more to keep the new session, with a new
+// key. If the keystore still refuses, the app works until it closes and the next launch shows Login.
+function memoryStore(): AuthStore {
+  const values = new Map<string, string>();
+  let stored: AuthStore | null = null;
+  return {
+    getString: (key) => (stored ? stored.getString(key) : values.get(key)),
+    set: (key, value) => {
+      if (stored === null && key === STORAGE_KEY && !values.has(key)) {
+        deleteMMKV(ENCRYPTED_STORE_ID);
+        try {
+          stored = openEncrypted(createEncryptionKey());
+          for (const [k, v] of values) stored.set(k, v);
+        } catch {
+          stored = null;
+        }
+      }
+      if (stored) stored.set(key, value);
+      else values.set(key, value);
+    },
+    remove: (key) => {
+      values.delete(key);
+      stored?.remove(key);
+    },
+  };
+}
+
 const legacyMmkv = createMMKV({ id: LEGACY_STORE_ID });
 const legacySession = legacyMmkv.getString(STORAGE_KEY);
-if (legacySession !== undefined) {
-  if (mmkv.getString(STORAGE_KEY) === undefined) {
-    mmkv.set(STORAGE_KEY, legacySession);
+const encrypted = openStored();
+// With no key, a session from before S-41 stays where it is for one more launch.
+const mmkv: AuthStore = encrypted ?? (legacySession === undefined ? memoryStore() : legacyMmkv);
+
+// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`).
+if (encrypted !== null && legacySession !== undefined) {
+  if (encrypted.getString(STORAGE_KEY) === undefined) {
+    encrypted.set(STORAGE_KEY, legacySession);
   }
   legacyMmkv.remove(STORAGE_KEY);
   legacyMmkv.clearAll();
