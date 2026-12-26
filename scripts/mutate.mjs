@@ -3,6 +3,7 @@
 //   node scripts/mutate.mjs --suite worker             the worker's planted bugs
 //   node scripts/mutate.mjs --inv 1,6 --surface queue  by root invariant, or by human-read surface
 //   node scripts/mutate.mjs --id worker-first-send     one bug, by id
+//   node scripts/mutate.mjs --base origin/main         the bugs on lines that differ from a commit
 //   node scripts/mutate.mjs --list                     the bugs, without running anything
 //   node scripts/mutate.mjs --check                    every bug still matches the code; no tests run
 //
@@ -12,8 +13,10 @@
 //
 // Exits 1 when a bug is missed, when a planted edit no longer matches the code or does not run, and
 // when a bug marked harmless is caught. CI runs --check through mutate.test.mjs, so a pull request
-// that changes a line with a planted bug updates the list too. CI does not run the bugs: all of
-// them take several minutes.
+// that changes a line with a planted bug updates the list too. CI then plants the bugs that pull
+// request can have affected and holds it until the tests catch them (--base, D-213): a bug whose
+// text is on a changed line, one in a function or policy that a changed migration makes, and one the
+// pull request adds to the list or edits. All of them would take several minutes.
 //
 // The checkout is never edited. Each lane works in its own copy under the system's temporary folder,
 // with the checkout's node_modules linked in, and the copies are deleted at the end. A copy holds
@@ -28,6 +31,7 @@
 // so "missed" always means the whole suite passed. --jobs <n> sets how many bugs run side by side.
 import { spawn, spawnSync } from 'node:child_process';
 import {
+  appendFileSync,
   constants,
   cpSync,
   existsSync,
@@ -123,6 +127,57 @@ export const sqlBug = (bug, migrations) => {
   if (bug.fn) return { on: planted, off: source.create, body: source.body };
   const drop = `drop policy ${bug.policy} on ${source.table};`;
   return { on: `${drop}\n${planted}`, off: `${drop}\n${source.create}` };
+};
+
+// The lines of each file's new side that `git diff -U0` says changed. Lines taken out leave none
+// behind, so the two that now meet there stand for them.
+export const changedLines = (diff) => {
+  const files = new Map();
+  let ranges = null;
+  for (const line of diff.split('\n')) {
+    const file = line.match(/^\+\+\+ (?:b\/(.+?)|\/dev\/null)\t?$/);
+    if (file) files.set(file[1], (ranges = []));
+    const hunk = line.match(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/);
+    if (!hunk || !ranges) continue;
+    const [from, count] = [Number(hunk[1]), Number(hunk[2] ?? 1)];
+    ranges.push(count ? [from, from + count - 1] : [from, from + 1]);
+  }
+  files.delete(undefined);
+  return files;
+};
+
+// The bugs a change can have affected. `read` gives a file's text now, and `old` is the list before.
+export const affectedBugs = (bugs, { changed, read, old }) => {
+  const before = new Map(old.map((b) => [b.id, JSON.stringify(b)]));
+  const migrations = [...changed.keys()].filter((f) => /^supabase\/migrations\/.+\.sql$/.test(f));
+  const made = migrations.map(read);
+  return bugs.filter((bug) => {
+    if (before.get(bug.id) !== JSON.stringify(bug)) return true;
+    if (!bug.file) {
+      if (bug.fn) return latestFunction(made, bug.fn) !== null;
+      if (bug.policy) return latestPolicy(made, bug.policy) !== null;
+      return made.length > 0;
+    }
+    const ranges = changed.get(bug.file);
+    if (!ranges) return false;
+    const text = read(bug.file);
+    const first = text.slice(0, text.indexOf(bug.find)).split('\n').length;
+    const last = first + bug.find.replace(/\n$/, '').split('\n').length - 1;
+    return ranges.some(([from, to]) => from <= last && to >= first);
+  });
+};
+
+const since = async (root, base) => {
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64e6 });
+    if (r.status !== 0) throw new Error(`git ${args[0]} ${base} failed: ${r.stderr.trim()}`);
+    return r.stdout;
+  };
+  const changed = changedLines(git('diff', '-U0', '--no-ext-diff', '--no-color', base, '--'));
+  // The list imports nothing, so its old text loads by itself.
+  const text = git('show', `${base}:scripts/mutations.mjs`);
+  const { BUGS: old } = await import(`data:text/javascript,${encodeURIComponent(text)}`);
+  return { changed, old, read: (file) => readFileSync(join(root, file), 'utf8') };
 };
 
 // What is wrong with the list, one line for each problem.
@@ -496,7 +551,7 @@ export const plantAll = async (
   }
 };
 
-const USAGE = `usage: node scripts/mutate.mjs [--suite <${SUITES.join('|')},...>] [--inv <1-14,...>] [--surface <${SURFACES.join('|')},...>] [--id <id,...>] [--jobs <n>] [--list | --check]`;
+const USAGE = `usage: node scripts/mutate.mjs [--suite <${SUITES.join('|')},...>] [--inv <1-14,...>] [--surface <${SURFACES.join('|')},...>] [--id <id,...>] [--base <commit>] [--jobs <n>] [--list | --check]`;
 
 export const pick = (bugs, { suite, inv, surface, id }) => {
   const list = (v) => (v ?? '').split(',').filter(Boolean);
@@ -527,6 +582,7 @@ if (import.meta.main) {
         inv: { type: 'string' },
         surface: { type: 'string' },
         id: { type: 'string' },
+        base: { type: 'string' },
         jobs: { type: 'string' },
         list: { type: 'boolean' },
         check: { type: 'boolean' },
@@ -534,7 +590,7 @@ if (import.meta.main) {
     });
     const jobs = Number(values.jobs ?? Math.min(2, availableParallelism()));
     if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs takes a whole number');
-    const bugs = pick(BUGS, values);
+    let bugs = pick(BUGS, values);
     if (!bugs.length) throw new Error('no planted bug matches');
     const problems = check(ROOT, BUGS);
     if (problems.length) {
@@ -543,7 +599,12 @@ if (import.meta.main) {
       );
       process.exit(1);
     }
+    if (values.base) bugs = affectedBugs(bugs, await since(ROOT, values.base));
+    // CI installs a package's tools only when there is a bug to plant in it.
+    if (values.list && process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `bugs=${bugs.length}\n`);
     if (values.check) console.log(`${BUGS.length} planted bugs match the code`);
+    else if (!bugs.length) console.log(`No planted bug is on a line changed since ${values.base}`);
     else if (values.list)
       for (const b of bugs)
         console.log(

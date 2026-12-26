@@ -55,7 +55,16 @@ const SOURCE_DIRS = [
   '.claude',
 ];
 const SOURCE_EXT = /\.(ts|tsx|js|mjs|cjs|py|sh|sql|md|ya?ml)$/;
-const SKIP = new Set(['node_modules', 'dist', 'build', '.venv', '.expo', 'coverage', 'docs']);
+const SKIP = new Set([
+  'node_modules',
+  'dist',
+  'build',
+  '.venv',
+  '.expo',
+  'coverage',
+  'docs',
+  'worktrees',
+]);
 
 const walk = (rel, out = []) => {
   let entries;
@@ -108,6 +117,32 @@ const sources = (wide) =>
         ...SOURCE_DIRS.flatMap((d) => walk(d)).filter((f) => !SELF.test(f) && !GATED.has(f)),
       ]
     : [...GATED];
+
+// A decision id that code or a comment cites and the log does not have. A reader follows it to
+// nothing. The tests are left out, because their fixtures make ids up, and so are the four scripts
+// those fixtures copy.
+export const unknownDecisions = (known) => {
+  const out = [];
+  for (const file of SOURCE_DIRS.flatMap((d) => walk(d))) {
+    if (
+      GATED.has(file) ||
+      SELF.test(file) ||
+      /^scripts\/(stackdocs|docedit)\.mjs$/.test(file) ||
+      /\.test\.\w+$|\/(tests|__tests__)\//.test(file)
+    )
+      continue;
+    const text = readFileSync(join(root, ...file.split('/')), 'utf8');
+    for (const m of text.matchAll(/\bD-\d+\b/g))
+      if (!known.has(m[0]))
+        out.push({
+          code: 'unknown-decision',
+          file,
+          line: text.slice(0, m.index).split('\n').length,
+          msg: `${m[0]} is not in docs/DecisionLog.md`,
+        });
+  }
+  return out;
+};
 
 const FENCE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*$/;

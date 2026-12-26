@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 # Sets up a fresh Ubuntu 24.04 server for MomentLens end to end: system packages, the
-# Node, pnpm and Python versions the repo pins, the momentlens service user, the repo
-# checkout and API build, Docker and the self-hosted Supabase stack (infra/supabase/setup.sh),
-# both systemd units, nginx, the firewall and TLS.
+# Node, pnpm and Python versions the repo pins, the three users, the repo checkout and API build,
+# Docker and the self-hosted Supabase stack (infra/supabase/setup.sh), both systemd units, nginx,
+# the firewall and TLS.
 # Handbook §13 explains each step. Every step checks before it acts, so running the
 # script again is safe, and running it again is also how the server picks up a new pin.
 #
 # It does not deploy later code changes (Handbook §13, "Deploying an update"), and it
-# never writes secrets. Fill in /srv/momentlens/.env yourself.
+# never writes secrets. Fill in /etc/momentlens/api.env and worker.env yourself.
+#
+# Three users, so that a hole in one service stays in it (D-213). momentlens owns the checkout and
+# builds it, and runs no service. momentlens-api and momentlens-worker each run one service, can
+# edit no code, and are given only their own env file, which only root can read.
 #
 # From your own machine:
 #   scp scripts/provision.sh root@SERVER_IP:/root/
 #   ssh -t root@SERVER_IP 'bash /root/provision.sh --domain api.example.com --email you@example.com --mail-from noreply@example.com'
+# Again on the dev server, for a new pin or a change to this file:
+#   scp scripts/provision.sh momentlens:
+#   ssh -t momentlens 'sudo bash provision.sh --domain api.momentlens.me'
 # Or, logged in as a sudo user on the server:
 #   sudo bash provision.sh --domain api.example.com --email you@example.com
 #
@@ -19,7 +26,8 @@
 #   --email    Let's Encrypt account email. Passing it accepts Let's Encrypt's terms.
 #              Leave it out to skip TLS until DNS points at this server.
 #   --mail-from  sender address for Auth's emails. Passing it runs infra/supabase/setup.sh,
-#              which asks for the Resend API key when run over ssh -t.
+#              which asks for the Resend API key when run over ssh -t. A server that has
+#              the stack already keeps its address, so there it can be left out.
 #   --branch   branch to check out (default: main)
 #   --repo     git URL to clone (default: the public MomentLens repo)
 
@@ -35,7 +43,13 @@ MAIL_FROM=""
 APP_USER="momentlens"
 APP_HOME="/var/lib/momentlens" # kept outside the checkout so caches never land in the git tree
 APP_DIR="/srv/momentlens"
-ENV_FILE="$APP_DIR/.env"
+CONF_DIR="/etc/momentlens"
+API_ENV="$CONF_DIR/api.env"
+WORKER_ENV="$CONF_DIR/worker.env"
+# The one file both services read before D-213. Its values are carried over once.
+OLD_ENV="$APP_DIR/.env"
+API_KEYS="PORT SUPABASE_URL SUPABASE_PUBLISHABLE_KEY API_DATABASE_URL R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET SENTRY_DSN SENTRY_ENVIRONMENT"
+WORKER_KEYS="DATABASE_URL R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET WORKER_SENTRY_DSN SENTRY_ENVIRONMENT"
 
 log() { printf '\n==> %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -92,6 +106,12 @@ case "$(uname -m)" in
   *) die "Unsupported CPU architecture: $(uname -m)" ;;
 esac
 
+# The sender address an earlier run gave Auth, so running this again also re-applies setup.sh.
+STACK_ENV="/opt/supabase/docker/.env"
+if [ -z "$MAIL_FROM" ] && [ -f "$STACK_ENV" ]; then
+  MAIL_FROM="$(sed -n 's/^SMTP_ADMIN_EMAIL=//p' "$STACK_ENV" | tail -n 1)"
+fi
+
 # Oracle Cloud's Ubuntu images ship iptables rules that reject everything except SSH, and
 # ufw conflicts with them, so on those images the firewall step edits iptables instead.
 # Delete this detection and the Oracle branch of the firewall step once nothing runs on Oracle.
@@ -137,13 +157,38 @@ if [ -n "$MAIL_FROM" ]; then
   note "$(docker compose version)"
 fi
 
-# --- Service user and checkout -------------------------------------------------------
+# Ubuntu installs its security updates soon after every boot. This server boots for an hour or two
+# of work at a time, so they competed with it. Ninety minutes after boot, once for each boot, they
+# still run on a long session, and on demo day they are done a day before (the server starts 30
+# hours ahead, hb §13.3.2).
+log "Putting unattended upgrades 90 minutes after boot"
+for timer in apt-daily:80min apt-daily-upgrade:90min; do
+  install -d -m 755 "/etc/systemd/system/${timer%%:*}.timer.d"
+  cat >"/etc/systemd/system/${timer%%:*}.timer.d/momentlens.conf" <<EOF
+[Timer]
+OnCalendar=
+OnBootSec=${timer##*:}
+RandomizedDelaySec=0
+Persistent=false
+EOF
+done
+systemctl daemon-reload
+systemctl restart apt-daily.timer apt-daily-upgrade.timer
 
-log "Creating the $APP_USER service user"
+# --- Users and checkout --------------------------------------------------------------
+
+for user in momentlens-api momentlens-worker; do
+  log "Creating the $user service user"
+  id -u "$user" >/dev/null 2>&1 ||
+    adduser --system --group --no-create-home --home /nonexistent --shell /usr/sbin/nologin "$user"
+done
+
+log "Creating the $APP_USER build user"
 if ! id -u "$APP_USER" >/dev/null 2>&1; then
   adduser --system --group --home "$APP_HOME" --shell /usr/sbin/nologin "$APP_USER"
 fi
-install -d -o "$APP_USER" -g "$APP_USER" -m 750 "$APP_HOME"
+# 751: the worker reads its face model from .insightface in here, and nobody can list the rest.
+install -d -o "$APP_USER" -g "$APP_USER" -m 751 "$APP_HOME"
 install -d -o "$APP_USER" -g "$APP_USER" -m 755 "$APP_DIR"
 
 log "Checking out $BRANCH from $REPO_URL"
@@ -222,15 +267,35 @@ note "python $("$PYTHON_BIN" --version)"
 
 # --- App -----------------------------------------------------------------------------
 
-log "Preparing $ENV_FILE"
+log "Preparing $API_ENV and $WORKER_ENV"
 ENV_CREATED=0
-if [ ! -f "$ENV_FILE" ]; then
-  install -o "$APP_USER" -g "$APP_USER" -m 600 "$APP_DIR/.env.example" "$ENV_FILE"
+install -d -o root -g root -m 755 "$CONF_DIR"
+# Which repository momentlens-deploy fetches as root.
+printf '%s\n' "$REPO_URL" >"$CONF_DIR/repo"
+# Writes FILE with the given keys, each with its value from the old .env, or empty. systemd reads
+# the file as root before it changes user, so the service itself never needs to open it.
+split_env() {
+  local file="$1" key
+  shift
+  [ ! -f "$file" ] || return 0
   ENV_CREATED=1
+  (
+    umask 077
+    for key in "$@"; do
+      printf '%s=%s\n' "$key" "$( (sed -n "s/^$key=//p" "$OLD_ENV" 2>/dev/null || true) | tail -n 1)"
+    done >"$file"
+  )
+}
+# shellcheck disable=SC2086 # one word for each key
+split_env "$API_ENV" $API_KEYS
+# shellcheck disable=SC2086
+split_env "$WORKER_ENV" $WORKER_KEYS
+if [ -f "$OLD_ENV" ] && [ "$ENV_CREATED" -eq 1 ]; then
+  note "Copied the values from $OLD_ENV."
 fi
-chown "$APP_USER:$APP_USER" "$ENV_FILE"
-chmod 600 "$ENV_FILE"
-API_PORT="$(sed -n 's/^PORT=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$ENV_FILE" | tail -n 1)"
+chown root:root "$API_ENV" "$WORKER_ENV"
+chmod 600 "$API_ENV" "$WORKER_ENV"
+API_PORT="$(sed -n 's/^PORT=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$API_ENV" | tail -n 1)"
 API_PORT="${API_PORT:-3000}" # apps/api falls back to 3000 when PORT is empty
 
 log "Preparing the worker's Python environment"
@@ -253,6 +318,7 @@ if [ -f "$APP_DIR/worker/requirements.txt" ]; then
     log "Fetching the InsightFace model"
     as_app env -C "$APP_DIR/worker" .venv/bin/python -m app.ai.fetch_model ||
       die "buffalo_l could not be fetched or failed its hash check. The lines above say why. Run this script again once that is fixed."
+    chmod -R a+rX "$APP_HOME/.insightface" # an earlier umask may have hidden it from the worker
   fi
 else
   note "worker/requirements.txt does not exist yet, so no worker dependencies were installed."
@@ -275,6 +341,24 @@ fi
 # --- systemd -------------------------------------------------------------------------
 
 log "Writing systemd units"
+# Both services see the whole disk read-only, cannot gain rights and cannot reach the hardware.
+# There is no MemoryDenyWriteExecute, because Node and ONNX Runtime compile code as they run.
+hardening="NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet="
+
+# CPUWeight: the default is 100, which Docker's containers have. When everything wants the 2 cores,
+# the API comes first and the worker last. MemoryMax: a service over it is killed and restarted
+# alone, where a full machine lets the kernel pick Postgres. The worker reached 1.5 GB on a photo
+# with 225 faces.
 cat >/etc/systemd/system/momentlens-api.service <<EOF
 [Unit]
 Description=MomentLens Express API
@@ -285,13 +369,16 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=$APP_USER
+User=momentlens-api
 WorkingDirectory=$APP_DIR/apps/api
-EnvironmentFile=$ENV_FILE
+EnvironmentFile=$API_ENV
 Environment=NODE_ENV=production
 ExecStart=/usr/local/bin/node --import ./dist/instrument.js dist/index.js
 Restart=always
 RestartSec=5
+CPUWeight=200
+MemoryMax=1G
+$hardening
 
 [Install]
 WantedBy=multi-user.target
@@ -305,12 +392,17 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=$APP_USER
+User=momentlens-worker
 WorkingDirectory=$APP_DIR/worker
-EnvironmentFile=$ENV_FILE
+EnvironmentFile=$WORKER_ENV
+# The face model is in the build user's home, where fetch_model puts it.
+Environment=HOME=$APP_HOME
 ExecStart=$APP_DIR/worker/.venv/bin/python -m app.main
 Restart=always
 RestartSec=10
+CPUWeight=50
+MemoryMax=3G
+$hardening
 
 [Install]
 WantedBy=multi-user.target
@@ -325,22 +417,81 @@ if [ "$WORKER_READY" -eq 1 ]; then
 else
   note "The worker unit is written but not started, because worker/app/main.py or worker/requirements.txt does not exist yet."
 fi
+# Nothing reads the old file now. Moved and not deleted, in case a value in it was missed.
+if [ -f "$OLD_ENV" ]; then
+  install -o root -g root -m 600 "$OLD_ENV" "$CONF_DIR/before-split.env"
+  rm -f "$OLD_ENV"
+  note "Moved $OLD_ENV to $CONF_DIR/before-split.env. Delete it once both services work."
+fi
+
+log "Installing momentlens-deploy"
+install -o root -g root -m 755 "$APP_DIR/scripts/deploy.sh" /usr/local/sbin/momentlens-deploy
 
 # --- nginx ---------------------------------------------------------------------------
 
 log "Configuring nginx for $DOMAIN"
 site="/etc/nginx/sites-available/momentlens"
-if [ ! -f "$site" ]; then
+if [ -f "$site" ] && ! grep -qF "server_name $DOMAIN;" "$site"; then
+  die "$site already exists for a different hostname. Remove it, or pass the hostname it already has."
+fi
+
+# Written whole on every run, its TLS lines included, so a change here reaches a server that is
+# already up. certbot edited this file once, and only renews the certificate now (D-213).
+write_site() {
+  local live="/etc/letsencrypt/live/$DOMAIN" listen="    listen 80;" redirect=""
+  if [ -f "$live/fullchain.pem" ]; then
+    listen="    listen 443 ssl http2;
+    ssl_certificate $live/fullchain.pem;
+    ssl_certificate_key $live/privkey.pem;"
+    [ ! -f /etc/letsencrypt/options-ssl-nginx.conf ] ||
+      listen="$listen
+    include /etc/letsencrypt/options-ssl-nginx.conf;"
+    [ ! -f /etc/letsencrypt/ssl-dhparams.pem ] ||
+      listen="$listen
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;"
+    # In a location, so certbot's own location for a renewal's check still wins.
+    redirect="server {
+    listen 80;
+    server_name $DOMAIN;
+    location / {
+        return 301 https://\$host\$request_uri;
+    }
+}
+"
+  fi
   cat >"$site" <<EOF
-server {
+# Written by scripts/provision.sh. Change it there: an edit made here is lost on its next run.
+
+# Who a request to Auth counts against. A token refresh counts against nobody: the app signs a guest
+# out when a refresh is refused, 150 guests can share a venue's one address, and a refresh token is
+# too long to guess. Matched on the exact address the app sends, so nothing else can pass as one.
+map \$request_uri \$auth_caller {
+    default \$remote_addr;
+    "/auth/v1/token?grant_type=refresh_token" "";
+}
+limit_req_zone \$auth_caller zone=momentlens_auth:10m rate=60r/m;
+
+${redirect}server {
+$listen
     server_name $DOMAIN;
     client_max_body_size 1m;   # media goes to R2, not here. Keep this small
                                # on purpose: it's a guardrail against anyone
                                # accidentally adding a route that proxies files.
+
+    # nginx compresses HTML alone unless told otherwise. An album page goes from 15.2 to 2.6 KB.
+    gzip on;
+    gzip_types application/json;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_vary on;
+
+    # The address is always the one nginx sees, never one the caller sent: the API counts failed
+    # invite codes by it, and Auth counts sign-ins.
     location / {
         proxy_pass http://127.0.0.1:$API_PORT;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
     }
 
@@ -348,11 +499,21 @@ server {
     # Realtime (infra/supabase). The app talks to those two only. There is no PostgREST: the API
     # reads Postgres directly (D-164).
     location /auth/v1/ {
+        limit_req zone=momentlens_auth burst=30 nodelay;
+        limit_req_status 429;
+        error_page 429 @too_many;
         proxy_pass http://127.0.0.1:54321;
         proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        # nginx does not send an empty header, and Auth counts nothing without this one
+        # (GOTRUE_RATE_LIMIT_HEADER in infra/supabase/docker-compose.override.yml).
+        proxy_set_header X-Real-IP \$auth_caller;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+    # In the form Auth uses, so the app says "Too many attempts. Wait a minute and try again."
+    location @too_many {
+        default_type application/json;
+        return 429 '{"code":429,"error_code":"over_request_rate_limit","msg":"Request rate limit reached"}';
     }
     # Without the Upgrade and Connection headers the WebSocket never opens, and the album's live
     # status stops updating with no error anywhere (S-31). The long timeout keeps idle sockets open.
@@ -363,24 +524,31 @@ server {
         proxy_set_header Connection "upgrade";
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
     }
 }
 EOF
-elif grep -qF "server_name $DOMAIN;" "$site"; then
-  note "$site already exists, and certbot may have edited it, so it was left alone."
-else
-  die "$site already exists for a different hostname. Remove it, or pass the hostname it already has."
-fi
+}
+# Tests the whole configuration and loads it. On a failure the old site goes back, because nginx
+# would not start with the new one after a reboot either.
+load_site() {
+  if ! nginx -t; then
+    [ ! -f "$site.before" ] || cp "$site.before" "$site"
+    die "nginx refuses the new configuration. The old site is back in place."
+  fi
+  systemctl enable nginx
+  systemctl reload-or-restart nginx
+}
+[ ! -f "$site" ] || cp "$site" "$site.before"
+write_site
 ln -sfn "$site" /etc/nginx/sites-enabled/momentlens
 
 # Takes the place of Supabase's Envoy gateway on loopback 54321, which setup.sh stopped above
-# (D-164). The public site and the API both send Auth and Realtime traffic here. Rewritten on every
-# run, unlike the public site, because certbot never edits it. A public site written before D-164
-# still has a /rest/v1/ block; it now gets this server's 404.
+# (D-164). The public site and the API both send Auth and Realtime traffic here. X-Real-IP passes
+# through as the public site sent it, because Auth counts by it.
 loopback="/etc/nginx/sites-available/momentlens-supabase"
 cat >"$loopback" <<'EOF'
 server {
@@ -414,9 +582,7 @@ server {
 EOF
 ln -sfn "$loopback" /etc/nginx/sites-enabled/momentlens-supabase
 rm -f /etc/nginx/sites-enabled/default
-nginx -t
-systemctl enable nginx
-systemctl reload-or-restart nginx
+load_site
 
 # --- Firewall ------------------------------------------------------------------------
 
@@ -441,17 +607,23 @@ fi
 # --- TLS -----------------------------------------------------------------------------
 
 log "TLS for $DOMAIN"
-if certbot certificates -d "$DOMAIN" 2>/dev/null | grep -q 'Certificate Name'; then
-  note "A certificate already exists, and certbot's timer renews it."
+# nginx reads a certificate only when it loads, so every renewal reloads it.
+install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
+printf '#!/bin/sh\nsystemctl reload nginx\n' >/etc/letsencrypt/renewal-hooks/deploy/momentlens-nginx
+chmod 755 /etc/letsencrypt/renewal-hooks/deploy/momentlens-nginx
+if certbot certificates -d "$DOMAIN" 2>/dev/null | grep 'Certificate Name' >/dev/null; then
+  note "A certificate already exists. server.mjs up and certbot's timer renew it."
 elif [ -n "$EMAIL" ]; then
-  if certbot --nginx --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN" --redirect; then
+  if certbot certonly --nginx --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN"; then
+    write_site
+    load_site
     note "Certificate installed."
   else
     note "certbot failed, most likely because $DOMAIN does not point at this server yet."
-    note "Once DNS resolves here, run: certbot --nginx -d $DOMAIN"
+    note "Once DNS resolves here, run this script again with --email."
   fi
 else
-  note "Skipped because no --email was given. Once DNS resolves here, run: certbot --nginx -d $DOMAIN"
+  note "Skipped because no --email was given. Once DNS resolves here, run this script again with --email."
 fi
 
 # --- Check ---------------------------------------------------------------------------
@@ -471,7 +643,7 @@ fi
 
 log "Done"
 if [ "$ENV_CREATED" -eq 1 ]; then
-  note "Fill in $ENV_FILE, which was copied from .env.example, then run: systemctl restart momentlens-api"
+  note "Fill in any empty value in $API_ENV and $WORKER_ENV, then run: systemctl restart momentlens-api momentlens-worker"
 fi
 if [ -f /var/run/reboot-required ]; then
   note "The package upgrade needs a reboot. Run: reboot"

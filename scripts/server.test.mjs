@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -26,6 +27,7 @@ import {
   nativeBuilds,
   pickVm,
   quote,
+  readings,
   redact,
   remoteUrl,
   since,
@@ -86,7 +88,10 @@ test('the migration list says what is there, what would go up and what this chec
 
 const posix = { skip: process.platform === 'win32' && 'the stand-ins are shell scripts' };
 
-const world = async (t, { up = false, builds = '' } = {}) => {
+const world = async (
+  t,
+  { up = false, builds = '', state = 'VM deallocated', left = 88, ticks = 100, ssh = '' } = {},
+) => {
   const dir = mkdtempSync(join(tmpdir(), 'server-test-'));
   const flag = join(dir, 'up');
   const log = join(dir, 'log');
@@ -104,21 +109,25 @@ const world = async (t, { up = false, builds = '' } = {}) => {
     fileURLToPath(new URL('server.mjs', import.meta.url)),
     join(dir, 'scripts/server.mjs'),
   );
+  writeFileSync(join(dir, 'scripts/backup.sh'), 'THE BACKUP SCRIPT\n');
   const bin = (name, body) => {
     writeFileSync(join(dir, 'bin', name), `#!/bin/sh\necho "${name} $*" >> '${log}'\n${body}\n`);
     chmodSync(join(dir, 'bin', name), 0o755);
   };
   bin(
     'az',
-    `case "$*" in *"vm start"*) touch '${flag}' ;; *instance-view*) echo '["VM deallocated"]' ;; esac`,
+    `case "$*" in *"vm start"*) touch '${flag}' ;; *instance-view*) echo '["${state}"]' ;; *metrics*) echo '[90, ${left}, null]' ;; esac`,
   );
   // With -N it is the tunnel: it holds the port it was asked to forward until it is killed.
   bin(
     'ssh',
     `case "$*" in
+      ${ssh}
       -N*) exec node -e 'require("net").createServer(s=>s.end()).listen(process.argv[1].split(":")[0],"127.0.0.1")' "$3" ;;
-      *"deploy.sh --branch feat/moved"*) echo "fatal: Not possible to fast-forward, aborting."; exit 1 ;;
-      *is-active*) printf 'active\\nactive\\n' ;;
+      *"momentlens-deploy --branch feat/moved"*) echo "fatal: Not possible to fast-forward, aborting."; exit 1 ;;
+      *is-active*) printf 'active\\nactive\\n${ticks}\\n' ;;
+      *"bash -s"*) cat ;;
+      *"not/provisioned"*) echo "sudo: /usr/local/sbin/momentlens-deploy: command not found"; exit 1 ;;
       *"log -1"*) printf 'abc1234 feat: x\\nmain\\n' ;;
       *psql*) cat ;;
     esac`,
@@ -157,9 +166,93 @@ test('up starts the VM once and waits for the API, and down deallocates it', pos
   // Already up, so a second one starts nothing.
   await w.server('up');
   assert.equal(w.calls().match(/az vm start/g).length, 1);
+  assert.match(w.calls(), /certbot renew --quiet --no-random-sleep-on-renew/);
   assert.equal((await w.server('down')).code, 0);
   assert.match(w.calls(), /az vm deallocate --no-wait --ids \/vm\/dev/);
 });
+
+test(
+  'down backs up before it deallocates, and a failed backup leaves the VM up',
+  posix,
+  async (t) => {
+    const w = await world(t, { up: true });
+    const { code, text } = await w.server('down');
+    assert.equal(code, 0, text);
+    assert.match(text, /THE BACKUP SCRIPT[\s\S]*Deallocating/);
+    assert.match(w.calls(), /sudo bash -s[\s\S]*az vm deallocate/);
+
+    for (const [ssh, why] of [
+      ['*"bash -s"*) echo "ERROR: R2 did not take it"; exit 1 ;;', /R2 did not take it/],
+      ['*) exit 255 ;;', /could not connect/],
+    ]) {
+      const bad = await world(t, { up: true, ssh });
+      const failed = await bad.server('down');
+      assert.equal(failed.code, 1);
+      assert.match(failed.text, why);
+      assert.match(failed.text, /still runs, and bills[\s\S]*--no-backup/);
+      assert.doesNotMatch(bad.calls(), /deallocate/);
+      // The way out when the server cannot be reached at all.
+      assert.equal((await bad.server('down', '--no-backup')).code, 0);
+      assert.match(bad.calls(), /az vm deallocate/);
+    }
+  },
+);
+
+test(
+  'down on a VM that is off does nothing, and one that is only shut down still bills',
+  posix,
+  async (t) => {
+    const off = await world(t);
+    assert.match((await off.server('down')).text, /already deallocated/);
+    assert.doesNotMatch(off.calls(), /az vm deallocate|ssh/);
+    const shut = await world(t, { state: 'VM stopped', ssh: '*) exit 255 ;;' });
+    assert.equal((await shut.server('down', '--no-backup')).code, 0);
+    assert.match(shut.calls(), /az vm deallocate/);
+    assert.equal((await shut.server('down', '--backup')).code, 1);
+  },
+);
+
+test('status warns of a VM held to a third of its speed, and of few credits', posix, async (t) => {
+  assert.deepEqual(readings('active\nfailed\n31'), {
+    ...{ api: 'active', worker: 'failed', share: 31, throttled: true },
+  });
+  assert.equal(readings('active\nactive').throttled, false);
+  const [well, slow, low] = await Promise.all(
+    [{}, { ticks: 31 }, { left: 12 }].map(async (o) =>
+      (await world(t, { up: true, ...o })).server('status'),
+    ),
+  );
+  assert.match(well.text, /CPU credits: 88/);
+  assert.doesNotMatch(well.text, /WARNING/);
+  assert.match(slow.text, /out of CPU credits and runs at 31% speed/);
+  assert.match(low.text, /under 60 credits/);
+});
+
+test('up says when the certificate did not renew, and carries on', posix, async (t) => {
+  const w = await world(t, { ssh: '*certbot*) echo "Challenge failed"; exit 1 ;;' });
+  const { code, text } = await w.server('up');
+  assert.equal(code, 0, text);
+  assert.match(text, /WARNING: the HTTPS certificate did not renew:\nChallenge failed/);
+});
+
+test(
+  'backup-key keeps one key, sends the certificate alone and never the key',
+  posix,
+  async (t) => {
+    const w = await world(t, { up: true, ssh: `*backup-cert*) cat ;;` });
+    process.env.MOMENTLENS_KEY_DIR = join(w.dir, 'keys');
+    t.after(() => delete process.env.MOMENTLENS_KEY_DIR);
+    const { code, text } = await w.server('backup-key');
+    assert.equal(code, 0, text);
+    assert.match(text, /BEGIN CERTIFICATE/);
+    assert.doesNotMatch(text + w.calls(), /PRIVATE KEY-/);
+    const key = join(w.dir, 'keys/backup-key.pem');
+    assert.equal(statSync(key).mode & 0o777, 0o600);
+    const made = readFileSync(key, 'utf8');
+    assert.equal((await w.server('backup-key')).code, 0);
+    assert.equal(readFileSync(key, 'utf8'), made);
+  },
+);
 
 test('up refuses while a native build runs', posix, async (t) => {
   const w = await world(t, { builds: 'xcodebuild -workspace a build' });
@@ -175,6 +268,7 @@ test('no other command starts a server that is down', posix, async (t) => {
     ['deploy'],
     ['logs', 'api'],
     ['worker', 'stop'],
+    ['backup-key'],
     ['sql', 'select 1'],
     ['tunnel', '--', 'true'],
   ];
@@ -192,11 +286,15 @@ test('deploy takes one branch, and explains a branch that was force-pushed', pos
     (await w.server('deploy', 'feat/s-12', '--skip-worker')).text,
     /deploy main when you are done/,
   );
-  assert.match(w.calls(), /deploy\.sh --branch feat\/s-12 --skip-worker/);
+  assert.match(
+    w.calls(),
+    /sudo \/usr\/local\/sbin\/momentlens-deploy --branch feat\/s-12 --skip-worker/,
+  );
   assert.match(
     (await w.server('deploy', 'feat/moved')).text,
     /was force-pushed since its last deploy/,
   );
+  assert.match((await w.server('deploy', 'not/provisioned')).text, /set up before S-41/);
   assert.match((await w.server('deploy', 'main; reboot')).text, /is not one branch name/);
   assert.doesNotMatch(w.calls(), /reboot/);
 });

@@ -178,7 +178,14 @@ const touches = (prefixes) => {
 };
 // The files that start the database the two suites run against, or run them. A change to one runs
 // both suites.
-const SUITE_TOOLING = ['scripts/verify.mjs', 'scripts/localdb.mjs', '.github/workflows/ci.yml'];
+const SUITE_TOOLING = [
+  'scripts/verify.mjs',
+  'scripts/localdb.mjs',
+  // CI plants the database's bugs in the same job (scripts/mutate.mjs --base).
+  'scripts/mutate.mjs',
+  'scripts/mutations.mjs',
+  '.github/workflows/ci.yml',
+];
 // A check that needs a database, gated on its paths. Returns a reason to skip, or null.
 const gate = (prefixes) => {
   if (force) return null;
@@ -334,10 +341,15 @@ add(
   'worker-sql',
   'worker sql',
   () => py(),
-  ['-m', 'pytest', 'tests/test_dev_sql.py', '--dev-sql'],
+  [
+    ...['-m', 'pytest', 'tests/test_dev_sql.py', '--dev-sql'],
+    // The worker's own queries run with the rights its login has on the server (D-213).
+    ...(localDb ? ['../infra/supabase/test_worker_role.py', '-p', 'worker_role_plugin'] : []),
+  ],
   {
     cwd: 'worker',
-    gate: () => gate(['worker/', 'supabase/', ...SUITE_TOOLING]),
+    env: localDb ? { PYTHONPATH: join(root, 'infra', 'supabase') } : {},
+    gate: () => gate(['worker/', 'supabase/', 'infra/supabase/', ...SUITE_TOOLING]),
     need: () => pyNeed() ?? (missingKeys(['DATABASE_URL']).length ? 'DATABASE_URL' : null),
   },
 );

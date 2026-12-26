@@ -149,6 +149,19 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 | pluggy | ==1.7.0 | https://pluggy.readthedocs.io/ | - | - |
 | pygments | ==2.21.0 | https://pygments.org/docs | - | - |
 
+## Tools and images
+
+No package file names these, so `docs:check` does not read this table. Change a row in the pull request that changes the version where it is set.
+
+| Tool | Version | Set in | Docs |
+|---|---|---|---|
+| JDK | 25 | `scripts/doctor.mjs`, and `patches/@react-native__gradle-plugin@0.88.1.patch` | https://docs.oracle.com/en/java/javase/25/ |
+| Xcode | 27 | `scripts/doctor.mjs` | https://developer.apple.com/documentation/xcode-release-notes |
+| uv | 0.13.9 on the server | `scripts/provision.sh` | https://docs.astral.sh/uv/ |
+| supabase/postgres | 17.6.1.136 | the commit in `infra/supabase/setup.sh`, and `scripts/localdb.mjs` | https://github.com/supabase/postgres |
+| supabase/gotrue (Auth) | v2.197.0 | the commit in `infra/supabase/setup.sh` | https://github.com/supabase/auth/tree/v2.197.0 |
+| supabase/realtime | v2.143.3 | the commit in `infra/supabase/setup.sh` | https://github.com/supabase/realtime/tree/v2.143.3 |
+
 ## Held back
 
 Newer versions that were checked and not taken, with the reason, so the next upgrade starts from it.

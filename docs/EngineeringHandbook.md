@@ -513,14 +513,21 @@ The force push drops the PR's approval, so wait for its checks and get it approv
 
 **Shape and schedule.** Azure's `Standard_B4als_v2` (4 vCPUs on 2 AMD EPYC 7763 cores with 2 threads each, 8 GB RAM) in `uae-north` (Dubai), running Ubuntu 24.04 LTS on a 32 GiB Standard SSD. D-165 chose the Intel `Standard_B4ls_v2`, and Azure provisioned the AMD size instead, as D-165's measurement on 2026-11-18 records. D-78 explains the location, and D-165 the size: Azure for Students gives UAE North no quota for the sizes D-78 named. The VM is burstable. Once its CPU credits are spent it runs at 30%, 1.2 vCPUs, until it idles and banks more, so start it at least 30 hours before the demo and leave it running (D-165, D-213). Never run `sudo shutdown` inside the VM (that stops the OS while Azure keeps billing; always use `node scripts/server.mjs down` to deallocate), and never pick an ARM64 size (`Standard_B4pls_v2` was 3.5x slower on face inference, D-165). To fit comfortably within Azure for Students credits ($100 per member), the server runs ~2 hours/day during active development with a static public IP and standard storage, deallocated when idle. As credits deplete, the subscription rotates to the next team member's account.
 
-**Set it up with `scripts/provision.sh`.** The script is this section in runnable form: system packages, the Node, pnpm and Python versions the repo pins, the `momentlens` user, Docker installation, the `infra/supabase/setup.sh` execution, the repo checkout and API build, both systemd units, nginx, the firewall and TLS. Every step checks before it acts, so running it again is safe. Copy it to the new server and run it as root:
+**Set it up with `scripts/provision.sh`.** The script is this section in runnable form: system packages, the Node, pnpm and Python versions the repo pins, the three users (§13.3.3), Docker installation, the `infra/supabase/setup.sh` execution, the repo checkout and API build, both systemd units, nginx, the firewall and TLS. Every step checks before it acts, so running it again is safe. Copy it to the new server and run it as root:
 
 ```bash
 scp scripts/provision.sh root@SERVER_IP:/root/
 ssh root@SERVER_IP 'bash /root/provision.sh --domain api.yourdomain.com --email you@example.com'
 ```
 
-Leave out `--email` to skip TLS until DNS points at the server; the script prints the `certbot` command to run then. Passing `--email` accepts Let's Encrypt's terms. With `--mail-from`, `infra/supabase/setup.sh` writes the Supabase variables into `/srv/momentlens/.env`: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (the anon JWT), `API_DATABASE_URL` and `DATABASE_URL`. Fill in the R2 and Sentry variables yourself afterwards. The API refuses to start until every variable it needs holds a real value, and `journalctl -u momentlens-api` names the one that is wrong. `API_DATABASE_URL` logs in as `momentlens_api`, which can do nothing until `supabase/migrations/20261103140000_api_database_role.sql` has reached the database, so push the migrations (§13.4) before the API's first start (D-164).
+On the dev server, run it again for a new pin or a change to the script. It keeps the mail address it was first given:
+
+```bash
+scp scripts/provision.sh momentlens:
+ssh -t momentlens 'sudo bash provision.sh --domain api.momentlens.me'
+```
+
+Leave out `--email` to skip TLS until DNS points at the server, then run the script again with it. Passing `--email` accepts Let's Encrypt's terms. With `--mail-from`, `infra/supabase/setup.sh` writes `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (the anon JWT) and `API_DATABASE_URL` into `/etc/momentlens/api.env`, and `DATABASE_URL` into `/etc/momentlens/worker.env`. Fill in the R2 and Sentry variables yourself afterwards. The API refuses to start until every variable it needs holds a real value, and `journalctl -u momentlens-api` names the one that is wrong. `API_DATABASE_URL` logs in as `momentlens_api`, which can do nothing until `supabase/migrations/20261103140000_api_database_role.sql` has reached the database, so push the migrations (§13.4) before the API's first start (D-164). The worker's login, `momentlens_worker`, gets its rights from `infra/supabase/worker-role.sql` on the first deploy after them (D-213).
 
 **Three choices in the script worth knowing.**
 - **The install is filtered to `api...`**, the API and the workspace packages it depends on, so the server never installs Expo or React Native. `apps/mobile` is built by EAS, not here. Add a workspace package the API depends on and the filter picks it up on its own.
@@ -529,7 +536,7 @@ Leave out `--email` to skip TLS until DNS points at the server; the script print
 
 #### 13.3.3 The two systemd units
 
-**Two systemd units**, `momentlens-api.service` and `momentlens-worker.service`, both run as the `momentlens` user from `/srv/momentlens` with `EnvironmentFile=/srv/momentlens/.env`. `scripts/provision.sh` writes them to `/etc/systemd/system/` and is the only copy of their text, so change them there.
+**Two systemd units**, `momentlens-api.service` and `momentlens-worker.service`, run from `/srv/momentlens` as two users, `momentlens-api` and `momentlens-worker`, each with its own `EnvironmentFile`: `/etc/momentlens/api.env` and `worker.env`, which only root can read. A third user, `momentlens`, owns the checkout, builds it and runs no service, so neither service can edit code (D-213). Both units see the disk read-only and have a memory limit, and the API gets the CPU before the worker. `scripts/provision.sh` writes them to `/etc/systemd/system/` and is the only copy of their text, so change them there.
 
 **Two lines in the API unit do more than start it.** `--import ./dist/instrument.js` starts Sentry before `dist/index.js` imports express, because an ESM module's imports run before its own code (`apps/api/src/instrument.ts`). `Environment=NODE_ENV=production` keeps stack traces out of responses. Without it, Express answers an unhandled error with a 500 page that holds the full stack trace and file paths. `deploy.sh` never rewrites units, so a server whose unit predates either line keeps running without it and says nothing. Run `provision.sh` once there. It pulls and builds before it writes the unit, so `dist/instrument.js` exists by the time systemd restarts the API.
 
@@ -539,17 +546,19 @@ The worker answers `/health` on `127.0.0.1:8000`, and nginx does not proxy it. F
 
 #### 13.3.4 nginx and TLS
 
-**nginx as reverse proxy**, in `/etc/nginx/sites-available/momentlens`, written by `provision.sh`. It proxies to the API on `127.0.0.1` at the `PORT` in `.env`, 3000 by default, with `client_max_body_size 1m`. Media goes to R2, so the small limit is on purpose: it is a guardrail against anyone adding a route that proxies files (root invariant 5). The same site forwards `/auth/v1/` and `/realtime/v1/` to a second server, `/etc/nginx/sites-available/momentlens-supabase`, which listens on `127.0.0.1:54321` and routes to Auth and to Realtime's WebSocket, and answers 404 to anything else. `provision.sh` rewrites that one on every run; certbot never edits it (D-164).
+**nginx as reverse proxy**, in `/etc/nginx/sites-available/momentlens`, written whole by `provision.sh` on every run, so change it there. It proxies to the API on `127.0.0.1` at the `PORT` in `api.env`, 3000 by default, with `client_max_body_size 1m`. Media goes to R2, so the small limit is on purpose: it is a guardrail against anyone adding a route that proxies files (root invariant 5). The same site forwards `/auth/v1/` and `/realtime/v1/` to a second server, `/etc/nginx/sites-available/momentlens-supabase`, which listens on `127.0.0.1:54321` and routes to Auth and to Realtime's WebSocket, and answers 404 to anything else. `provision.sh` rewrites that one on every run too (D-164).
 
-**TLS**: `sudo certbot --nginx -d api.yourdomain.com`. Certbot installs its own renewal timer; verify it with `systemctl list-timers | grep certbot`. The domain is `api.momentlens.me` (`docs/ARCHITECTURE.md` §7). HTTPS is not optional, because iOS App Transport Security refuses plaintext.
+The site compresses JSON, speaks HTTP/2, and sends the API and Auth the caller's real address, which their limits count by. Sign-ins and sign-ups are held to 60 a minute from one address, with 30 at once. Token refreshes are never limited, because the app signs a guest out when one is refused and a venue's guests share one address (D-213).
+
+**TLS**: `provision.sh --email` gets the certificate. `node scripts/server.mjs up` renews it, because certbot's own timer waits up to 12 hours and the server is rarely up that long. It warns when a renewal fails. The domain is `api.momentlens.me` (`docs/ARCHITECTURE.md` §7). HTTPS is not optional, because iOS App Transport Security refuses plaintext.
 
 #### 13.3.5 Deploying an update
 
-**Deploying an update** is `node scripts/server.mjs deploy`, through the alias §13.4 sets up. It runs `scripts/deploy.sh` on the server. The script pulls, installs the API's dependencies, builds and restarts the API. It reinstalls and restarts the worker whenever the worker files and service unit exist. This also repairs a retry after an earlier deploy advanced Git but failed before restarting the worker. `--skip-worker` leaves the worker alone for that invocation. It never rewrites the units, so a unit change needs `provision.sh`.
+**Deploying an update** is `node scripts/server.mjs deploy`, through the alias §13.4 sets up. It runs `/usr/local/sbin/momentlens-deploy`, root's own copy of `scripts/deploy.sh`, which fetches the branch's version from GitHub and runs that. It stops before changing anything when the branch holds a migration the database lacks, or pins a Node or Python the server does not have. The script then pulls, installs the API's dependencies, builds and restarts the API. It reinstalls and restarts the worker whenever the worker files and service unit exist. This also repairs a retry after an earlier deploy advanced Git but failed before restarting the worker. `--skip-worker` leaves the worker alone for that invocation. It never rewrites the units, so a unit change needs `provision.sh`. When a build fails or `/health` does not answer, it goes back to the last commit that worked and exits 1 (D-213).
 
 **Logs**: `journalctl -u momentlens-worker -f`. Learn this command in week one. It is where every mysterious failure will be explained.
 
-**Secrets**: EAS environment variables, which replaced EAS Secrets, one set per build profile. Only `EXPO_PUBLIC_` values reach the app and anyone holding the APK can read them, so no secret belongs in a mobile build at all. A `.env` on the server, owned by the `momentlens` user with `chmod 600`, referenced by both systemd units via `EnvironmentFile`. Never commit either.
+**Secrets**: EAS environment variables, which replaced EAS Secrets, one set per build profile. Only `EXPO_PUBLIC_` values reach the app and anyone holding the APK can read them, so no secret belongs in a mobile build at all. On the server, `api.env` and `worker.env` in `/etc/momentlens`, owned by root with `chmod 600` (§13.3.3). Never commit any of them.
 
 **Supabase environment**: one database, self-hosted on the server (§13.3.1), and the demo runs on it (D-201). It is fine to break until the 16 May 2027 freeze, and after it only S-84's fixes touch it. S-85 puts the demo dataset in its own event. The stack never pauses, so nothing keeps it awake (D-163).
 
@@ -570,11 +579,13 @@ The dev Supabase project and the dev server are shared, so every command here ch
 
 1. Run each native build to the end, one at a time, and check that it installed: `node scripts/phone.mjs list` names the builds on each phone and simulator.
 2. Only then ask to start the VM. On a yes, `node scripts/server.mjs up` starts it, calls `/health` every 15 seconds for up to 3 minutes, and says what the server runs. It refuses while a native build runs. If the API never answers, say so and stop; never start the VM again.
-3. Deallocate it, `node scripts/server.mjs down`, in the reply that reports the last result that needed it, and whenever the next step that needs it is more than 10 minutes away. Deallocating needs no ask.
+3. Back it up and deallocate it, `node scripts/server.mjs down`, in the reply that reports the last result that needed it, and whenever the next step that needs it is more than 10 minutes away. Deallocating needs no ask.
 
 A command an agent expects to take longer than 10 minutes on the developer's machine, such as a native Release build or a Maestro bench round, is the developer's to run. The agent writes `HANDOFF.md`, gives each command in its own block and ends the session. A command of 2 to 10 minutes runs in the background, and the agent waits for its one completion notice without polling.
 
-**`scripts/server.mjs` runs all of it** (D-205): `status`, `up`, `down`, `deploy`, `logs`, `worker`, `migrate`, `sql` and `tunnel`. Run it with no command for the list. It finds the VM through the Azure CLI, so `up` and `down` need an `az login` that can see it. No command but `up` starts the server; the others stop and say it is down.
+**`scripts/server.mjs` runs all of it** (D-205): `status`, `up`, `down`, `backup-key`, `deploy`, `logs`, `worker`, `migrate`, `sql` and `tunnel`. Run it with no command for the list. It finds the VM through the Azure CLI, so `up` and `down` need an `az login` that can see it. No command but `up` starts the server; the others stop and say it is down.
+
+**Backups** (D-213). `down` first writes the database, the job queue and the env files to R2 as one encrypted file, `backups/day-<dd>.cms`, so there are 31 at most. If the backup fails, `down` stops and the VM keeps billing; `down --no-backup` deallocates it anyway. Ukasha runs `node scripts/server.mjs backup-key` once. It makes the private key in `~/.momentlens/` on that machine, and no backup opens without it, so keep a copy in a password manager. `scripts/backup.sh` says how to restore.
 
 **Once per machine.**
 
@@ -611,7 +622,7 @@ Both open the SSH tunnel themselves and take the address from `DATABASE_URL` in 
 node scripts/server.mjs deploy
 ```
 
-It runs `scripts/deploy.sh` on the server, which pulls `main`, builds and restarts the API, and reinstalls and restarts the worker unless `--skip-worker` is passed (§13.3.5).
+It runs the deploy script on the server, which pulls `main`, builds and restarts the API, and reinstalls and restarts the worker unless `--skip-worker` is passed (§13.3.5).
 
 **Trying an unmerged API change on a phone.** Every phone talks to `api.momentlens.me`, the dev server, through `EXPO_PUBLIC_API_URL`. To test a slice's API before its stack merges, push its migration first if it has one, then deploy its branch, and put `main` back when you are done. Tell the team both times, because the server runs one branch at a time for all three phones.
 

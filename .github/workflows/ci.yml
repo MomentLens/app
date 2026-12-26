@@ -5,6 +5,9 @@
 # The checks are split over jobs that run at the same time, and a PR skips the ones no changed file
 # can affect (D-204). Every push to main runs all of them. The two jobs the "main: CI" ruleset
 # requires report on every PR, whatever was skipped.
+#
+# Every action is pinned to a commit, because whoever controls an action's repository can move its
+# tag, and the next run here would run their code (D-213). scripts/ci.test.mjs refuses a tag.
 name: CI
 
 on:
@@ -43,7 +46,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - &checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -51,16 +54,16 @@ jobs:
       # The same Node as devEngines.runtime in package.json, which setup-node does not read.
       # scripts/doc.mjs check fails when the two differ (D-199).
       - &node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
 
       # Installs the pnpm version pinned in package.json's packageManager field.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # Keyed on the lockfile alone, with no fallback to an older store. The action's own cache falls
       # back, adds the new packages and saves the sum, which had doubled the download to 750 MB.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pnpm-store
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -86,9 +89,9 @@ jobs:
         run: node scripts/verify.mjs --plan $SCOPE mobile:test
 
       - if: steps.plan.outputs.any == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: steps.plan.outputs.any == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pnpm-store
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -98,7 +101,7 @@ jobs:
       # Jest's transformed files. It keys each on the file's bytes and the config, so an old entry is
       # unused rather than wrong. Only main saves them: a PR's copy would serve that PR alone.
       - if: steps.plan.outputs.any == 'true'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .slices/jest-cache
           key: jest-${{ strategy.job-index }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
@@ -108,7 +111,7 @@ jobs:
         run: node scripts/verify.mjs --strict $SCOPE mobile:test --shard ${{ matrix.shard }}
 
       - if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .slices/jest-cache
           key: jest-${{ strategy.job-index }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
@@ -126,9 +129,9 @@ jobs:
       - id: plan
         run: node scripts/verify.mjs --plan $SCOPE mobile:bundle
       - if: steps.plan.outputs.any == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: steps.plan.outputs.any == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pnpm-store
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -149,9 +152,9 @@ jobs:
       - id: plan
         run: node scripts/verify.mjs --plan $SCOPE bench
       - if: steps.plan.outputs.any == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: steps.plan.outputs.any == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pnpm-store
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -172,7 +175,7 @@ jobs:
       - id: plan
         run: node scripts/verify.mjs --plan $SCOPE worker
       # uv installs the worker's packages as root AGENTS.md says to on a developer's machine, and
-      # keeps them in its own cache. This action has no moving major tag, so it is pinned by commit.
+      # keeps them in its own cache.
       - &uv
         if: steps.plan.outputs.worker == 'true' || steps.plan.outputs.worker_sql == 'true'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -185,13 +188,49 @@ jobs:
       - if: steps.plan.outputs.worker == 'true'
         run: node scripts/verify.mjs --strict $SCOPE worker
 
+  planted-bugs:
+    # Plants a bug on each line this PR changes that has one in scripts/mutations.mjs, and fails when
+    # the tests miss it (D-213). The bugs in the database are planted in the dev-project job, which
+    # has one. A push to main plants none: its PR did.
+    name: Planted bugs, ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [worker, api, mobile]
+    steps:
+      - *checkout
+      - *node
+      - id: plan
+        if: github.event_name == 'pull_request'
+        run: node scripts/mutate.mjs --suite ${{ matrix.suite }} --base HEAD^1 --list
+      - if: steps.plan.outputs.bugs > 0 && matrix.suite == 'worker'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          cache-dependency-glob: worker/requirements*.txt
+      - if: steps.plan.outputs.bugs > 0 && matrix.suite == 'worker'
+        run: uv venv && uv pip install --no-deps -r requirements-dev.txt
+        working-directory: worker
+      - if: steps.plan.outputs.bugs > 0 && matrix.suite != 'worker'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.plan.outputs.bugs > 0 && matrix.suite != 'worker'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: steps.plan.outputs.bugs > 0 && matrix.suite != 'worker'
+        run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
+      - if: steps.plan.outputs.bugs > 0
+        run: node scripts/mutate.mjs --suite ${{ matrix.suite }} --base HEAD^1
+
   typescript:
     # The "main: CI" ruleset requires a check with exactly this name (D-117). Rename it there too.
     # It passes only when every job above passed, so a job added here is required with no change to
     # the ruleset. `always()` matters: without it a failed job would leave this one skipped, and
     # GitHub counts a skipped required check as passed.
     name: Lint, typecheck, test, build
-    needs: [checks, mobile-tests, bundle, bench, worker]
+    needs: [checks, mobile-tests, bundle, bench, worker, planted-bugs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -199,7 +238,7 @@ jobs:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "checks, app tests, bundle, bench, worker: $RESULTS"
+          echo "checks, app tests, bundle, bench, worker, planted bugs: $RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   dev-project:
@@ -220,9 +259,9 @@ jobs:
         run: node scripts/verify.mjs --plan $SCOPE rls worker-sql
 
       - if: steps.plan.outputs.any == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: steps.plan.outputs.any == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.pnpm-store
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -241,6 +280,10 @@ jobs:
 
       - if: steps.plan.outputs.any == 'true'
         run: node scripts/verify.mjs --strict $SCOPE rls worker-sql
+
+      # A bug in a function or a policy that this PR changes, planted in the same database.
+      - if: github.event_name == 'pull_request' && steps.plan.outputs.any == 'true'
+        run: node scripts/mutate.mjs --suite sql --base HEAD^1
 
       - if: failure()
         name: The stand-in Auth's log

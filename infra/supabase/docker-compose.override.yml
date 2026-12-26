@@ -1,4 +1,4 @@
-# Layered over Supabase's own docker/docker-compose.yml, pinned in setup.sh. setup.sh links this
+# Layered over Supabase's own docker/docker-compose.yml, pinned in setup.sh. setup.sh copies this
 # file into that folder, where docker compose loads it automatically.
 #
 # We run three of its services: db, auth and realtime. setup.sh starts only those, so PostgREST,
@@ -8,8 +8,31 @@
 #
 # Needs Docker Compose 2.24.4 or later for !reset and !override.
 
+# Docker keeps a container's whole output unless told otherwise. Auth's stood at 112 MB in December,
+# with every address that signed in (D-213). Applied when setup.sh next recreates the containers,
+# which also deletes the old log.
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
 services:
   db:
+    logging: *logs
+    # Upstream's command with two settings added. The image gives Postgres 128 MB for each, on a
+    # machine with 8 GB that the worker, the API and the other containers share. The first is memory
+    # it takes; the second only tells the planner how much the system is likely to cache.
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=fatal
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=2GB
     # Upstream reaches Postgres only through Supavisor. We publish it on loopback instead, for the
     # API and the worker (whose queue lock needs a session connection, D-123) and for migrations
     # over an SSH tunnel. Never 0.0.0.0.
@@ -17,6 +40,7 @@ services:
       - 127.0.0.1:5432:5432
 
   auth:
+    logging: *logs
     # Loopback only. nginx forwards /auth/v1/ here with the prefix stripped, as Envoy did.
     ports:
       - 127.0.0.1:9999:9999
@@ -28,13 +52,28 @@ services:
       GOTRUE_PASSWORD_MIN_LENGTH: '8'
       GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: 'true'
       GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: '10'
-      GOTRUE_RATE_LIMIT_EMAIL_SENT: '2'
-      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: '150'
+      # Auth counts nobody until it is told which header names the caller (D-213). It takes the
+      # first address in the header, and nginx adds to an X-Forwarded-For the caller sent, so a
+      # caller could name a new address each time. X-Real-IP is nginx's alone. nginx sends none on a
+      # token refresh, which Auth then does not count: the app signs a guest out when a refresh is
+      # refused, and 150 guests behind one venue address would pass any useful limit.
+      GOTRUE_RATE_LIMIT_HEADER: X-Real-IP
+      # For everybody together, in an hour. At 2, the third person to forget a password got no link.
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: '30'
+      # Sign-ins, then sign-ups and password changes, by one address in 5 minutes. A venue's guests
+      # share one address. Auth allows 30 at once on top of the steady rate, and has no setting for it.
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: '300'
+      GOTRUE_RATE_LIMIT_OTP: '300'
+      # A session ends 30 days after its sign-in, or after 14 days without a refresh. Go reads these,
+      # and its durations have no unit for days.
+      GOTRUE_SESSIONS_TIMEBOX: 720h
+      GOTRUE_SESSIONS_INACTIVITY_TIMEOUT: 336h
       GOTRUE_SMTP_MAX_FREQUENCY: 1s
       GOTRUE_MAILER_OTP_EXP: '3600'
       GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: 'true'
 
   realtime:
+    logging: *logs
     # Loopback only. nginx forwards the app's WebSocket here and names the tenant in Host.
     ports:
       - 127.0.0.1:4000:4000
