@@ -44,7 +44,8 @@ jest.mock('react-native-mmkv', () => ({
       clearAll: () => store.clear(),
     };
   },
-  deleteMMKV: (id: string) => mockStores.get(id)?.clear(),
+  deleteMMKV: (id: string) => mockStores.delete(id),
+  existsMMKV: (id: string) => mockStores.has(id),
 }));
 
 const mockSecureStore = new Map<string, string>();
@@ -191,12 +192,19 @@ describe('the client', () => {
     expect(lib.userIdAtLaunch).toBe('migrated-user');
     expect(lib.storedSessionUserId()).toBe('migrated-user');
     expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeDefined();
-    expect(mockStoreFor(LEGACY_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
+    // The file, and not only its key: an emptied MMKV file still holds the tokens' bytes.
+    expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
 
     lib.removeStoredSession();
     expect(lib.storedSessionUserId()).toBeNull();
     expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
-    expect(mockStoreFor(LEGACY_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
+    expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
+  });
+
+  it('deletes an emptied plaintext file an earlier build left behind', () => {
+    mockStoreFor(LEGACY_STORE_ID);
+    load();
+    expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
   });
 
   describe('when the phone keystore throws', () => {

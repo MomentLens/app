@@ -10,10 +10,15 @@ const mockStatusRead = jest.fn(async () => ({ statuses: [] }));
 const mockListeners = new Map<string, (payload?: unknown) => void>();
 const mockInvalidate = jest.fn();
 const mockRecheck = jest.fn();
-const mockRemove = jest.fn();
+const mockRemove = jest.fn((_channel: unknown): Promise<string> => Promise.resolve('ok'));
+const mockTopics: string[] = [];
 const mockChannel = {
-  on: (_kind: string, filter: { table: string }, callback: (payload?: unknown) => void) => {
-    mockListeners.set(filter.table, callback);
+  on: (
+    _kind: string,
+    filter: { table?: string; event: string },
+    callback: (payload?: unknown) => void,
+  ) => {
+    mockListeners.set(filter.table ?? filter.event, callback);
     return mockChannel;
   },
   subscribe: (callback: (status: string) => void) => {
@@ -40,7 +45,10 @@ jest.mock('@/lib/query-client', () => ({
 }));
 jest.mock('@/lib/supabase', () => ({
   supabase: {
-    channel: () => mockChannel,
+    channel: (topic: string) => {
+      mockTopics.push(topic);
+      return mockChannel;
+    },
     removeChannel: (channel: unknown) => mockRemove(channel),
   },
 }));
@@ -56,6 +64,7 @@ beforeEach(async () => {
   jest.useFakeTimers();
   mockUser = 'A';
   mockListeners.clear();
+  mockTopics.length = 0;
   jest.clearAllMocks();
   await renderer.act(async () => {
     tree = renderer.create(createElement(Probe));
@@ -67,7 +76,7 @@ afterEach(async () => {
 });
 
 it('uses one channel for media and event, and an event change only refetches', () => {
-  expect([...mockListeners.keys()]).toEqual(['media', 'event']);
+  expect([...mockListeners.keys()]).toEqual(['media', 'photo_unpublished', 'event']);
   mockListeners.get('event')?.({ new: { album_open: true } });
   expect(mockRecheck).toHaveBeenCalledWith('event');
   expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['album-status', 'event'], exact: true });
@@ -195,4 +204,39 @@ it('asks for the album on a timer while the channel is down, and stops on unmoun
   await renderer.act(async () => void jest.advanceTimersByTime(600_000));
   expect(albumRefetches()).toBe(1);
   jest.mocked(Math.random).mockRestore();
+});
+
+it('refetches the album when the database says a photo was taken down, and gathers a burst', async () => {
+  // The name the trigger in 20261227013000_s41_unpublish_signal.sql sends to.
+  expect(mockTopics).toEqual(['media:event:event']);
+  mockListeners.get('photo_unpublished')?.({ payload: {} });
+  expect(albumRefetches()).toBe(1);
+  for (let i = 0; i < 5; i += 1) mockListeners.get('photo_unpublished')?.({ payload: {} });
+  expect(albumRefetches()).toBe(1);
+  await renderer.act(async () => void jest.advanceTimersByTime(1000));
+  expect(albumRefetches()).toBe(2);
+});
+
+it('waits for the last channel on the topic to leave before it opens the next one', async () => {
+  let leave: (status: string) => void = () => undefined;
+  mockRemove.mockReturnValueOnce(new Promise((resolve) => (leave = resolve)));
+  await renderer.act(async () => tree.unmount());
+  await renderer.act(async () => {
+    tree = renderer.create(createElement(Probe));
+  });
+  expect(mockTopics).toHaveLength(1);
+  await renderer.act(async () => leave('ok'));
+  expect(mockTopics).toHaveLength(2);
+});
+
+it('opens no channel for a screen that closed while it waited', async () => {
+  let leave: (status: string) => void = () => undefined;
+  mockRemove.mockReturnValueOnce(new Promise((resolve) => (leave = resolve)));
+  await renderer.act(async () => tree.unmount());
+  await renderer.act(async () => {
+    tree = renderer.create(createElement(Probe));
+  });
+  await renderer.act(async () => tree.unmount());
+  await renderer.act(async () => leave('ok'));
+  expect(mockTopics).toHaveLength(1);
 });
