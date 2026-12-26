@@ -31,7 +31,7 @@ One framing before anything else. Everything here assumes v11's scope. If buildi
 | Object storage client | `@aws-sdk/client-s3` against R2 | Presigned upload URLs. |
 | Auth / DB / Realtime / Queue | Self-hosted Supabase Lite (Postgres with pgvector & pgmq, Auth, Realtime, REST) | Bundled via Docker Compose (`infra/supabase`) on VM loopback, with zero external service costs. See §13. |
 | Object storage | Cloudflare R2 | Zero egress fees, 10 GB permanently free. |
-| AI worker | Python 3.14, FastAPI (thin), `pgmq` consumer | Face detection, embedding, and generation of the public and per-subject blur variants. There is no display-variant job; nobody resizes (D-58). |
+| AI worker | Python 3.14, `pgmq` consumer | Face detection, embedding, and generation of the public and per-subject blur variants. There is no display-variant job; nobody resizes (D-58). |
 | Face detection & embeddings | InsightFace via ONNX Runtime, not PyTorch | ONNX runs meaningfully faster on CPU-only hosting and has a much smaller dependency footprint. |
 | Compute hosting | One Azure VM in UAE North (Dubai) (`Standard_B4als_v2`, 4 burstable vCPUs, 8 GB RAM) for development and the demo | Lowest measured latency to the team, running ~2 hrs/day on rotated student credits. See §13, D-78 and D-165. |
 | Process management | `systemd` (API and worker) + `docker compose` (Supabase Lite) + `nginx` + `certbot` | Docker runs the Supabase vendor stack; app processes run under systemd. See §13. |
@@ -65,7 +65,7 @@ Three runtimes, one shared source of truth.
            │                                 │ pgmq job
            │ read/write                      ▼
            │                     ┌──────────────────────┐
-           └─────────────────────│  FastAPI AI Worker     │
+           └─────────────────────│  Python AI Worker      │
                                   │  (Python): detect,     │
                                   │  face embed, blur      │
                                   └──────────────────────┘
@@ -75,7 +75,7 @@ Four decisions embedded in that diagram, none of them obvious the first time you
 
 - **The app never talks to R2 or the worker directly for anything that needs a permission check.** It talks to Express, which is the only thing issuing presigned URLs. Express is the single source of truth for "is this request allowed."
 - **Media bytes bypass Express on upload.** The app uploads directly to R2 with a presigned URL. §7 explains why this is deliberate.
-- **The worker never serves live user requests.** It consumes `pgmq` jobs only. FastAPI's HTTP surface is a `/health` endpoint and nothing else. This is what keeps Python's GIL out of your user-facing latency.
+- **The worker never serves live user requests.** It consumes `pgmq` jobs only. Its HTTP surface is a `/health` endpoint, from Python's standard library (D-213), and nothing else. This is what keeps Python's GIL out of your user-facing latency.
 - **Every image request is authorized before it becomes a URL, and there is no exception to that.** The client never constructs a bucket URL. It asks Express for a photo's image; Express checks whether the requester is a Do Not Publish subject in that photo and mints a short-lived presigned R2 URL for the correct pre-generated file (spec §4.11, spec §4.13). Viewing and downloading use the same endpoint. **Media bytes still never pass through Express**, because the variants already exist in R2 and Express only signs a URL (D-57).
 
 ---
@@ -251,9 +251,9 @@ Every endpoint follows these, so the app has one way to read an answer. They exi
 
 ---
 
-## 6. AI worker architecture (FastAPI)
+## 6. AI worker architecture
 
-This is a **queue consumer**, not a web server written in FastAPI. The distinction shapes how you build it. The main loop polls `pgmq`, dispatches to a job handler, writes results to Postgres and R2, and moves on. The HTTP surface is `/health` so nginx and you can ping it.
+This is a **queue consumer**, not a web server. The distinction shapes how you build it. The main loop polls `pgmq`, dispatches to a job handler, writes results to Postgres and R2, and moves on. The HTTP surface is `/health` so nginx and you can ping it.
 
 **Why this shape protects you.** Python's GIL means one process cannot truly run two CPU-bound tasks in parallel on threads; you need multiple processes. If the worker served live HTTP, a face-detection job would stall every other request that process was handling. As a queue consumer it is off the user-facing path entirely: the upload succeeds and returns the moment the file lands in R2, processing happens after, and the user finds out via Supabase Realtime. Run **one** worker process (`docs/ARCHITECTURE.md` §5) and leave headroom for Express, Postgres connections and nginx. A second worker anywhere, a laptop pointed at the dev project included, waits on a Postgres advisory lock until the first one stops (D-123). ONNX Runtime already spreads one inference across threads, and D-78 measured that scaling; set the thread count from a measurement on the server, not from this paragraph.
 
@@ -520,7 +520,7 @@ scp scripts/provision.sh root@SERVER_IP:/root/
 ssh root@SERVER_IP 'bash /root/provision.sh --domain api.yourdomain.com --email you@example.com'
 ```
 
-On the dev server, run it again for a new pin or a change to the script. It keeps the mail address it was first given:
+On the dev server, run it again for a new pin or a change to the script. It keeps the mail address it was first given and the branch the server is on, unless `--branch` names another. It stops before it changes the checkout when the database lacks one of that branch's migrations (D-213):
 
 ```bash
 scp scripts/provision.sh momentlens:
@@ -730,7 +730,7 @@ Phases 0 through 6 closed by 2026-12-04, and D-188 schedules Phases 7 to 15 agai
 
 **On building fast with AI and hardening afterwards.** The buffer is real only because D-188 dates it: the freeze is 16 May 2027. Two corrections worth internalising before you rely on it.
 
-Generation speed helps most with the parts that were never the bottleneck: Express routes, Postgres schemas, RN screens, FastAPI handlers. It helps very little with the parts that actually consume months here, which are the viewfinder, background upload with `beginBackgroundTask` and an Android foreground service, the SQLite queue's retry and cancel semantics, deep links, push certificates, and RLS. Those fail at device and configuration boundaries rather than in code, and the debug loop is manual, on real hardware, one device at a time.
+Generation speed helps most with the parts that were never the bottleneck: Express routes, Postgres schemas, RN screens, worker job handlers. It helps very little with the parts that actually consume months here, which are the viewfinder, background upload with `beginBackgroundTask` and an Android foreground service, the SQLite queue's retry and cancel semantics, deep links, push certificates, and RLS. Those fail at device and configuration boundaries rather than in code, and the debug loop is manual, on real hardware, one device at a time.
 
 And "harden later" is false for anything with a shape. `variant_version` (D-60), the subject-versus-account split (D-63), the blur-region table (D-83), and the `processed_at` predicate (D-55) are not hardening; they are schema. Get them wrong and the fix is a migration against live rows.
 
