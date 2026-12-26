@@ -1,8 +1,9 @@
 """MomentLens AI worker.
 
 A pgmq consumer, not a web server (Handbook §6). The queue loop runs on the main thread
-(app/loop.py). The only HTTP surface is /health, on a side thread, so a human on the box can
-tell whether the loop is running (hb §13.3.3).
+(app/loop.py). The only HTTP surface is /health, served by stdlib `app/health.py` on a side
+thread, so a human or deploy check on the box can tell whether the loop is running (hb §13.3.3,
+D-213).
 
 When the loop dies the process exits, and systemd's Restart=always brings it back. SIGTERM, which
 `systemctl stop` and a deploy send, lets the job in progress finish first (D-123).
@@ -14,12 +15,9 @@ import logging
 import signal
 import sys
 import threading
-import time
 from types import FrameType
 
 import sentry_sdk
-import uvicorn
-from fastapi import FastAPI, Response
 
 # First of the app imports: app.images sets OpenCV's pixel cap before cv2 loads, and app.ai loads
 # cv2 through insightface. OpenCV reads the cap only on that first load.
@@ -27,7 +25,8 @@ import app.images  # noqa: F401
 from app import config
 from app.ai import model
 from app.db import Store
-from app.jobs import REGISTRY, run_setup_hooks
+from app.health import HealthServerError, start_health_server
+from app.jobs import REGISTRY, retention, run_setup_hooks
 from app.loop import Worker
 from app.storage import Storage
 
@@ -36,43 +35,6 @@ HOST = "127.0.0.1"
 PORT = 8000
 
 log = logging.getLogger("momentlens.worker")
-
-
-class HealthServerError(Exception):
-    """/health could not start, most often because its port is taken."""
-
-
-def create_app(loop_running: threading.Event) -> FastAPI:
-    app = FastAPI(title="MomentLens worker", docs_url=None, redoc_url=None, openapi_url=None)
-
-    @app.get("/health")
-    def health(response: Response) -> dict[str, str]:
-        """200 while the queue loop runs, waiting for the lock included. 503 before it starts,
-        while the model loads and the jobs' setup hooks run, and once it stopped."""
-        if loop_running.is_set():
-            return {"status": "ok"}
-        response.status_code = 503
-        return {"status": "stopped"}
-
-    return app
-
-
-def start_health_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
-    """Serves `app` on a daemon thread and returns once it listens."""
-    server = uvicorn.Server(
-        uvicorn.Config(
-            app, host=host, port=port, lifespan="off", access_log=False, log_level="warning"
-        )
-    )
-    # Off the main thread, uvicorn installs no signal handlers, so SIGTERM stays the loop's.
-    thread = threading.Thread(target=server.run, name="health", daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 5
-    while not server.started:
-        if not thread.is_alive() or time.monotonic() > deadline:
-            raise HealthServerError(f"/health could not listen on {host}:{port}")
-        time.sleep(0.02)
-    return server
 
 
 def init_sentry(settings: config.Settings) -> None:
@@ -115,7 +77,7 @@ def main() -> int:
 
     loop_running = threading.Event()
     try:
-        start_health_server(create_app(loop_running), HOST, PORT)
+        health_server = start_health_server(loop_running, HOST, PORT)
     except HealthServerError as error:
         log.error("cannot start: %s", error)
         return 1
@@ -123,29 +85,41 @@ def main() -> int:
     # A SIGTERM that came while /health started skips the load, which takes seconds on the VM.
     if stop.is_set():
         log.info("worker stopped before its loop started")
+        health_server.stop()
         return 0
     # /health answers 503 through the load, so deploy.sh's 200 means the model is warm (D-169).
     try:
         model.load()
     except model.ModelMissingError as error:
         log.error("cannot start: %s", error)
+        health_server.stop()
         return 1
     except Exception:
         log.exception("cannot start: the InsightFace model did not load")
+        health_server.stop()
         return 1
 
     try:
         run_setup_hooks()
     except Exception:
         log.exception("cannot start: a job's setup hook failed")
+        health_server.stop()
         return 1
     # The signal handler can only set `stop` while the load holds the main thread, so a SIGTERM
     # sent during it is honoured here, before the loop reads anything.
     if stop.is_set():
         log.info("worker stopped before its loop started")
+        health_server.stop()
         return 0
     store = Store(settings.database_url)
-    worker = Worker(store, Storage.from_settings(settings), REGISTRY, stop)
+    storage = Storage.from_settings(settings)
+    worker = Worker(
+        store,
+        storage,
+        REGISTRY,
+        stop,
+        startup_sweep=lambda: retention.run_startup_sweep(store, storage),
+    )
 
     code = 0
     loop_running.set()
@@ -157,6 +131,8 @@ def main() -> int:
         code = 1
     finally:
         loop_running.clear()
+        health_server.stop()
+        app.images.close_decoder()
         store.close()
         sentry_sdk.flush(timeout=5)
     log.info("worker stopped")

@@ -32,8 +32,10 @@ from app.images import cv2
 CELLS = 4
 JPEG_QUALITY = 90
 WEBP_QUALITY = 80
-# The thumbnail's long edge, as the client thumbnail's.
-THUMB_EDGE = 300
+# The thumbnail's long edge (600 px WebP) and viewer display file's long edge (2048 px JPEG,
+# D-213, matching packages/shared-types/src/media.ts).
+THUMB_EDGE = 600
+DISPLAY_EDGE = 2048
 # How much a face's box grows in each dimension, about its centre, before the ellipse (arch §5).
 FACE_GROWTH = 0.4
 
@@ -131,18 +133,14 @@ def encode_full(image: np.ndarray) -> bytes:
     return _encode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
 
 
-def thumbnail(image: np.ndarray) -> bytes:
-    """The public thumbnail: WebP at quality 80, 300 pixels on the long edge, never enlarged.
-
-    Pass the blurred image. A thumbnail is cut from the blurred output and never blurred
-    separately at its own size (arch §5).
-    """
+def _resize_long_edge(image: np.ndarray, max_edge: int) -> np.ndarray:
+    """Shrinks `image` so its longest edge is `max_edge`, never enlarging."""
     height, width = image.shape[:2]
-    scale = THUMB_EDGE / max(width, height)
+    scale = max_edge / max(width, height)
     if scale < 1:
         # Halve while at least twice the target is left, then resize the rest of the way. An exact
         # half is a fast path in OpenCV: a 12 MP photo took 7 ms instead of 62.
-        while max(image.shape[:2]) >= THUMB_EDGE * 4:
+        while max(image.shape[:2]) >= max_edge * 4:
             half = (max(1, image.shape[1] // 2), max(1, image.shape[0] // 2))
             image = cv2.resize(image, half, interpolation=cv2.INTER_AREA)
         image = cv2.resize(
@@ -150,7 +148,31 @@ def thumbnail(image: np.ndarray) -> bytes:
             (max(1, round(width * scale)), max(1, round(height * scale))),
             interpolation=cv2.INTER_AREA,
         )
-    return _encode(".webp", image, [cv2.IMWRITE_WEBP_QUALITY, WEBP_QUALITY])
+    return image
+
+
+def display(image: np.ndarray) -> bytes:
+    """The 2048 px viewer display file: JPEG at quality 90, 2048 pixels on the long edge, never
+    enlarged (D-213). Pass the blurred image."""
+    return _encode(
+        ".jpg",
+        _resize_long_edge(image, DISPLAY_EDGE),
+        [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
+    )
+
+
+def thumbnail(image: np.ndarray) -> bytes:
+    """The public thumbnail: WebP at quality 80, 600 pixels on the long edge, never enlarged
+    (D-213).
+
+    Pass the blurred image. A thumbnail is cut from the blurred output and never blurred
+    separately at its own size (arch §5).
+    """
+    return _encode(
+        ".webp",
+        _resize_long_edge(image, THUMB_EDGE),
+        [cv2.IMWRITE_WEBP_QUALITY, WEBP_QUALITY],
+    )
 
 
 def _encode(ext: str, image: np.ndarray, params: list[int]) -> bytes:

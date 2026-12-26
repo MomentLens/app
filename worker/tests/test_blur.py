@@ -94,12 +94,24 @@ def test_the_full_file_is_a_jpeg_of_the_same_size():
 
 @pytest.mark.parametrize(
     ("size", "expected"),
-    [((1200, 800), (300, 200)), ((800, 1200), (200, 300)), ((240, 100), (240, 100))],
+    [((1200, 800), (600, 400)), ((800, 1200), (400, 600)), ((240, 100), (240, 100))],
 )
-def test_the_thumbnail_is_a_webp_300_on_its_long_edge_and_never_enlarged(size, expected):
+def test_the_thumbnail_is_a_webp_600_on_its_long_edge_and_never_enlarged(size, expected):
     width, height = size
     data = blur.thumbnail(noise(width, height))
     assert data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    assert decoded.shape[1::-1] == expected
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [((3072, 2048), (2048, 1365)), ((2048, 3072), (1365, 2048)), ((1200, 800), (1200, 800))],
+)
+def test_the_display_file_is_a_jpeg_2048_on_its_long_edge_and_never_enlarged(size, expected):
+    width, height = size
+    data = blur.display(noise(width, height))
+    assert data[:3] == b"\xff\xd8\xff"
     decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     assert decoded.shape[1::-1] == expected
 
@@ -176,4 +188,4 @@ def test_a_strip_a_pixel_or_two_high_still_gets_a_thumbnail(height):
     strip = np.full((height, 4096, 3), 128, np.uint8)
     for image in (strip, strip.transpose(1, 0, 2).copy()):
         thumb = cv2.imdecode(np.frombuffer(blur.thumbnail(image), np.uint8), cv2.IMREAD_COLOR)
-        assert sorted(thumb.shape[:2]) == [1, 300]
+        assert sorted(thumb.shape[:2]) == [1, 600]

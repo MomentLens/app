@@ -21,6 +21,7 @@ turns a plan into files, so every regeneration applies the same faces and every 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -37,8 +38,10 @@ from app.db import BlurRegion, DnpSubject, MediaRow
 log = logging.getLogger("momentlens.worker.jobs")
 
 # How many of one photo's files go to R2 at the same time. A request costs up to a second or more
-# from the server, whatever its size, and a photo with one subject writes four files.
+# from the server, whatever its size, and a photo with one subject writes up to six files.
 UPLOADS_AT_ONCE = 4
+
+_VERSION_RE = re.compile(r"_v([1-9][0-9]*)(?:_[0-9a-f]{12})?\.(?:jpg|webp)$")
 
 
 class Face(Protocol):
@@ -55,6 +58,8 @@ class Writer(Protocol):
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
 
     def delete(self, key: str) -> None: ...
+
+    def list(self, prefix: str) -> list[str]: ...
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,7 @@ class Files:
     public_key: str
     public_thumb_key: str
     subjects: list[DnpSubject]
+    public_display_key: str | None = None
     # Every object key written during this attempt, so a lost version check deletes only these
     # and never an upload key or another attempt's files (D-212).
     written: tuple[str, ...] = ()
@@ -144,11 +150,33 @@ def write(
     """
     image = load()
     attempt = storage.new_attempt()
+    needs_display = max(image.shape[:2]) > blur.DISPLAY_EDGE
     public_thumb_key = storage.public_thumb_key(media_id, version, attempt)
+    public_display_key = (
+        storage.public_display_key(media_id, version, attempt) if needs_display else None
+    )
 
     if not chosen.public and not regions:
-        writer.put(public_thumb_key, blur.thumbnail(image), "image/webp")
-        return Files(upload_key, public_thumb_key, [], written=(public_thumb_key,))
+        sends: list[Future[None]] = []
+        written_clear: list[str] = [public_thumb_key]
+        with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-put") as pool:
+            sends.append(
+                pool.submit(writer.put, public_thumb_key, blur.thumbnail(image), "image/webp")
+            )
+            if public_display_key is not None:
+                written_clear.append(public_display_key)
+                sends.append(
+                    pool.submit(writer.put, public_display_key, blur.display(image), "image/jpeg")
+                )
+        for send in sends:
+            send.result()
+        return Files(
+            upload_key,
+            public_thumb_key,
+            [],
+            public_display_key=public_display_key,
+            written=tuple(written_clear),
+        )
 
     public_key = storage.public_key(media_id, version, attempt)
     subjects = [
@@ -156,32 +184,55 @@ def write(
             subject_id=subject_id,
             variant_key=storage.subject_key(media_id, subject_id, version, attempt),
             variant_thumb_key=storage.subject_thumb_key(media_id, subject_id, version, attempt),
+            variant_display_key=(
+                storage.subject_display_key(media_id, subject_id, version, attempt)
+                if needs_display
+                else None
+            ),
         )
         for subject_id in chosen.subjects
     ]
-    written = (
-        public_key,
-        public_thumb_key,
-        *(k for s in subjects for k in (s.variant_key, s.variant_thumb_key)),
-    )
+    written_list = [public_key, public_thumb_key]
+    if public_display_key is not None:
+        written_list.append(public_display_key)
+    for s in subjects:
+        written_list.extend([s.variant_key, s.variant_thumb_key])
+        if s.variant_display_key is not None:
+            written_list.append(s.variant_display_key)
+    written = tuple(written_list)
 
     # Each file is blurred and encoded here and sent from the pool. Leaving the pool waits for
     # every send, a failed one included, so nothing is still writing when this returns or raises.
-    sends: list[Future[None]] = []
+    sends = []
     with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-put") as pool:
 
-        def put(key: str, thumb_key: str, blurred: tuple[int, ...]) -> None:
+        def put(
+            key: str, thumb_key: str, display_key: str | None, blurred: tuple[int, ...]
+        ) -> None:
             out = blur.apply(image, [faces[i] for i in blurred], regions)
             sends.append(pool.submit(writer.put, key, blur.encode_full(out), "image/jpeg"))
             sends.append(pool.submit(writer.put, thumb_key, blur.thumbnail(out), "image/webp"))
+            if display_key is not None:
+                sends.append(pool.submit(writer.put, display_key, blur.display(out), "image/jpeg"))
 
-        put(public_key, public_thumb_key, chosen.public)
+        put(public_key, public_thumb_key, public_display_key, chosen.public)
         for subject in subjects:
-            put(subject.variant_key, subject.variant_thumb_key, chosen.subjects[subject.subject_id])
+            put(
+                subject.variant_key,
+                subject.variant_thumb_key,
+                subject.variant_display_key,
+                chosen.subjects[subject.subject_id],
+            )
     # Raises the first failure, so the job commits only when every file is in R2 (root invariant 1).
     for send in sends:
         send.result()
-    return Files(public_key, public_thumb_key, subjects, written=written)
+    return Files(
+        public_key,
+        public_thumb_key,
+        subjects,
+        public_display_key=public_display_key,
+        written=written,
+    )
 
 
 def delete_attempt(writer: Writer, where: str, keys: Sequence[str]) -> None:
@@ -201,17 +252,61 @@ def delete_attempt(writer: Writer, where: str, keys: Sequence[str]) -> None:
             )
 
 
+def _key_version(key: str) -> int | None:
+    match = _VERSION_RE.search(key)
+    return int(match.group(1)) if match else None
+
+
 def delete_replaced(
     writer: Writer, where: str, row: MediaRow, old_subjects: Sequence[DnpSubject], files: Files
 ) -> None:
-    """After a regeneration commits, deletes the files the rows stopped pointing at: the row's
-    old public keys and every old subject's keys. Never an upload key, and never a key the new
-    rows point at (D-103). A failed delete is logged; the object stays until media_delete."""
+    """After a regeneration commits, deletes the files the rows stopped pointing at and any
+    orphaned derived keys under `{media_id}/` from earlier versions or abandoned attempts
+    (D-103, D-213, p5-render-03).
+
+    Never deletes upload keys, current live keys, or keys written by a concurrent higher version.
+    A failed list or delete is logged; the object stays until the next regeneration or sweep."""
     keep = {row.upload_key, row.upload_thumb_key, files.public_key, files.public_thumb_key}
-    keep.update(k for s in files.subjects for k in (s.variant_key, s.variant_thumb_key))
-    replaced = [row.public_key, row.public_thumb_key]
-    replaced += [k for s in old_subjects for k in (s.variant_key, s.variant_thumb_key)]
-    gone = [old for old in replaced if old is not None and old not in keep]
+    if files.public_display_key is not None:
+        keep.add(files.public_display_key)
+    for s in files.subjects:
+        keep.add(s.variant_key)
+        keep.add(s.variant_thumb_key)
+        if s.variant_display_key is not None:
+            keep.add(s.variant_display_key)
+
+    replaced: list[str | None] = [row.public_key, row.public_thumb_key, row.public_display_key]
+    for s in old_subjects:
+        replaced.extend([s.variant_key, s.variant_thumb_key, s.variant_display_key])
+
+    current_version = _key_version(files.public_thumb_key)
+    listed: list[str] = []
+    if hasattr(writer, "list"):
+        try:
+            listed = writer.list(storage.media_prefix(row.id))
+        except Exception:
+            log.warning(
+                "%s could not list %s for orphan cleanup",
+                where,
+                storage.media_prefix(row.id),
+                exc_info=True,
+            )
+
+    seen: set[str] = set()
+    gone: list[str] = []
+    for old in replaced:
+        if old is not None and old not in keep and old not in seen:
+            seen.add(old)
+            gone.append(old)
+    for key in listed:
+        if key in keep or key in seen:
+            continue
+        ver = _key_version(key)
+        if current_version is not None and ver is not None and ver > current_version:
+            continue
+        seen.add(key)
+        gone.append(key)
+
     if not gone:
         return
     with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-delete") as pool:
