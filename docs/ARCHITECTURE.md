@@ -424,7 +424,7 @@ S-18a's warm-up job, `thumbnail_dims`, set `processed_at` without blurring anyth
 - **Startup sweeps (D-213).** The VM runs only a few hours a day, so the worker does its housekeeping when it starts, in this order, in `worker/app/jobs/retention.py`:
   1. sends `cover_process` for each live event whose cover has no public file yet, covers from before S-41 included
   2. deletes every event deleted more than 14 days ago (D-184), its R2 objects first and then its rows
-  3. deletes every R2 object that is over an hour old, has a key of the app's own shape and is named by no row. It leaves `backups/` alone
+  3. deletes every R2 object that is over an hour old, has a key of the app's own shape and is named by no row. It leaves `backups/` alone, and deletes nothing when the database names under half of the bucket's files, because that is a laptop's own database or a standby's before its restore
   4. sends `reprocess` for each live event with a versioned photo that is not published. `reprocess` sets `processed_at` only when it rebuilt the photo's files
 - **Decoding.** A photo is decoded in a separate process and stopped after 15 seconds, so one hostile file cannot hold the queue (D-213).
 
