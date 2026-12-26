@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -8,6 +11,7 @@ import {
   isSmokeEventName,
   parseAdbDevices,
   parseBootedIosSimulators,
+  pauseAutofill,
   smokeEventPayload,
   smokePrefixFor,
 } from './setup.mjs';
@@ -97,4 +101,59 @@ test('smokeEventPayload creates one live 24h sub-event with auto approval', () =
   assert.equal(payload.subEvents.length, 1);
   assert.equal(payload.subEvents[0].startsAt, '2026-12-07T11:00:00.000Z');
   assert.equal(payload.subEvents[0].endsAt, '2026-12-08T12:00:00.000Z');
+});
+
+const GOOGLE = 'com.google.android.gms/.autofill.service.AutofillService';
+
+// A phone whose one setting is the autofill service.
+function phone(service) {
+  const state = { service, failPut: null };
+  state.shell = async (_device, _settings, verb, _secure, _name, value) => {
+    if (verb === 'get') return state.service;
+    if (state.failPut === value) throw new Error('adb: device offline');
+    state.service = value;
+    return '';
+  };
+  return state;
+}
+const stateFile = () => join(mkdtempSync(join(tmpdir(), 'autofill-')), 'autofill.json');
+
+test('pauseAutofill turns autofill off and puts the same service back', async () => {
+  const p = phone(GOOGLE);
+  const file = stateFile();
+  const restore = await pauseAutofill('serial', file, p.shell);
+  assert.equal(p.service, 'null');
+  assert.equal(existsSync(file), true);
+  await restore();
+  assert.equal(p.service, GOOGLE);
+  assert.equal(existsSync(file), false);
+});
+
+test('pauseAutofill restores the service a killed run left off', async () => {
+  const p = phone('null');
+  const file = stateFile();
+  writeFileSync(file, JSON.stringify({ service: GOOGLE }));
+  await (
+    await pauseAutofill('serial', file, p.shell)
+  )();
+  assert.equal(p.service, GOOGLE);
+});
+
+test('pauseAutofill keeps the saved service when the restore fails', async () => {
+  const p = phone(GOOGLE);
+  const file = stateFile();
+  const restore = await pauseAutofill('serial', file, p.shell);
+  p.failPut = GOOGLE;
+  await assert.rejects(restore(), /offline/);
+  assert.equal(existsSync(file), true);
+});
+
+test('pauseAutofill changes nothing on a phone with no autofill service', async () => {
+  const p = phone('null');
+  const file = stateFile();
+  await (
+    await pauseAutofill('serial', file, p.shell)
+  )();
+  assert.equal(p.service, 'null');
+  assert.equal(existsSync(file), false);
 });

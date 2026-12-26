@@ -8,7 +8,7 @@
 //   SUPABASE_PUBLISHABLE_KEY=... node e2e/setup.mjs --platform ios
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
@@ -205,6 +205,38 @@ async function deleteEventSafe(api, token, eventId, name) {
   }
 }
 
+async function adbShell(device, ...command) {
+  const { stdout } = await execFileAsync('adb', ['-s', device, 'shell', ...command]);
+  return stdout.trim();
+}
+
+// Turns Android's autofill service off and returns what puts it back. With it on, Google's saved
+// password for the app can replace the one Maestro typed, and the sign-in fails. The phone's own
+// service is written to `file` first, so when a run is killed the next one still restores it.
+export async function pauseAutofill(device, file, shell = adbShell) {
+  let service;
+  try {
+    ({ service } = JSON.parse(await readFile(file, 'utf8')));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    service = await shell(device, 'settings', 'get', 'secure', 'autofill_service');
+    // Android prints `null` for a phone with no autofill service, which needs no change.
+    if (service === '' || service === 'null') return async () => {};
+    await saveStateAtomic(file, { service });
+  }
+  const restore = async () => {
+    await shell(device, 'settings', 'put', 'secure', 'autofill_service', service);
+    await rm(file, { force: true });
+  };
+  try {
+    await shell(device, 'settings', 'put', 'secure', 'autofill_service', 'null');
+  } catch (error) {
+    await restore().catch(() => {});
+    throw error;
+  }
+  return restore;
+}
+
 function runMaestro({ device, env }) {
   return new Promise((resolve, reject) => {
     const args = [];
@@ -291,7 +323,17 @@ async function main() {
 
   let stopPolling = false;
   let checkedIn = false;
-  const cleanup = () => deleteEventSafe(api, admin.token, eventId, eventName);
+  let restoreAutofill = async () => {};
+  const cleanup = async () => {
+    try {
+      await restoreAutofill();
+    } catch (error) {
+      console.error(
+        `Warning: autofill is still off on ${device}; the next run turns it on: ${error.message}`,
+      );
+    }
+    await deleteEventSafe(api, admin.token, eventId, eventName);
+  };
   const onSignal = (sig) => {
     stopPolling = true;
     void cleanup().finally(() => {
@@ -350,6 +392,12 @@ async function main() {
     })();
 
     try {
+      if (args.platform === 'android') {
+        restoreAutofill = await pauseAutofill(
+          device,
+          join(HERE, '.state', `autofill-${device.replace(/[^\w.-]/g, '_')}.json`),
+        );
+      }
       await runMaestro({
         device,
         env: {
