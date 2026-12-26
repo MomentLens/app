@@ -1,11 +1,6 @@
 import { z } from 'zod';
 
-import {
-  EventName,
-  FullName,
-  MAX_REVIEW_QUEUE_PAGE,
-  MembershipRole,
-} from '@momentlens/shared-types';
+import { StoredName, MAX_REVIEW_QUEUE_PAGE, MembershipRole } from '@momentlens/shared-types';
 import type {
   KeepBlurRegionResponse,
   KeepPhotoFlagsResponse,
@@ -146,12 +141,12 @@ const FlaggedQueryResult = z.object({
       sub_event_id: z.uuid(),
       captured_at: PgTimestamp,
       uploader_user_id: z.uuid(),
-      uploader_name: FullName.nullable(),
+      uploader_name: StoredName.nullable(),
       uploader_role: MembershipRole,
       width: z.number().nullable(),
       height: z.number().nullable(),
       variant_version: z.number(),
-      sub_event_name: EventName,
+      sub_event_name: StoredName,
       flag_count: z.number(),
       latest_flagged_at: PgTimestamp,
     }),
@@ -168,7 +163,7 @@ const BlurRegionsQueryResult = z.object({
       width: z.number(),
       height: z.number(),
       drawn_by_user_id: z.uuid(),
-      drawer_name: FullName.nullable(),
+      drawer_name: StoredName.nullable(),
       created_at: PgTimestamp,
       media_id: z.uuid(),
       media_width: z.number().nullable(),

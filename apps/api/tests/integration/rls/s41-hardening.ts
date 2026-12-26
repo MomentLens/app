@@ -52,7 +52,12 @@ export function registerS41HardeningRlsTests(ctx: RlsEventHarness): void {
               has_table_privilege('anon', 'public.s41_default_priv_probe', 'insert') as anon_ins,
               has_table_privilege('authenticated', 'public.s41_default_priv_probe', 'select') as auth_sel,
               has_table_privilege('authenticated', 'public.s41_default_priv_probe', 'insert') as auth_ins`;
-          freshPrivs = row;
+          await tx`create function public.s41_default_priv_probe_fn() returns int language sql as 'select 1'`;
+          const [fn] = await tx`
+            select
+              has_function_privilege('anon', 'public.s41_default_priv_probe_fn()', 'execute') as anon_exec,
+              has_function_privilege('authenticated', 'public.s41_default_priv_probe_fn()', 'execute') as auth_exec`;
+          freshPrivs = { ...row, ...fn };
           throw new Rollback();
         })
         .catch((error: unknown) => {
@@ -63,6 +68,8 @@ export function registerS41HardeningRlsTests(ctx: RlsEventHarness): void {
         anon_ins: false,
         auth_sel: false,
         auth_ins: false,
+        anon_exec: false,
+        auth_exec: false,
       });
     });
 
