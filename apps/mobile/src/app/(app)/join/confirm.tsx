@@ -1,4 +1,8 @@
-import type { PresignedImage, ResolveInviteResponse } from '@momentlens/shared-types';
+import type {
+  GetEventResponse,
+  PresignedImage,
+  ResolveInviteResponse,
+} from '@momentlens/shared-types';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { Redirect, useNavigation, useRouter } from 'expo-router';
@@ -14,9 +18,14 @@ import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { Row, Section } from '@/components/ui/grouped';
 import { Icon } from '@/components/ui/icon';
 import { eventHref } from '@/features/event-shell/tabs';
+import { eventQueryKey } from '@/features/event-shell/use-event';
 import { ROLE_LABEL } from '@/features/events/event-card';
 import { formatEventDates } from '@/features/events/format';
-import { EVENTS_QUERY_KEY, rememberJoinRequest } from '@/features/events/use-events';
+import {
+  EVENTS_QUERY_KEY,
+  rememberCreatedEvent,
+  rememberJoinRequest,
+} from '@/features/events/use-events';
 import { useFollowInvite } from '@/features/join/follow-invite';
 import { inviteQuery, isDeadInvite } from '@/features/join/invite-query';
 import {
@@ -98,7 +107,7 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
 
   const join = useMutation({
     mutationFn: () => joinEvent(invite.lookup),
-    onSuccess: ({ membership }) => {
+    onSuccess: ({ membership, event: joinedEvent }) => {
       const answer = preview.data;
       clearPendingInvite();
       if (!answer) {
@@ -106,7 +115,16 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
       }
       const { event, role } = answer;
       if (membership.status === 'active') {
-        void queryClient.invalidateQueries({ queryKey: EVENTS_QUERY_KEY });
+        // Seed Event Home and the Events list from the join response so Home renders without an
+        // extra round trip (D-213).
+        if (joinedEvent) {
+          queryClient.setQueryData<GetEventResponse>(eventQueryKey(joinedEvent.id), {
+            event: joinedEvent,
+          });
+          rememberCreatedEvent(joinedEvent);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: EVENTS_QUERY_KEY });
+        }
         router.replace(eventHref(event.id, membership.role));
         return;
       }
@@ -132,6 +150,14 @@ function JoinConfirmation({ invite }: { invite: PendingInvite }) {
       }
       if (error instanceof ApiError && error.code === 'event_full') {
         setNotice('This event is full. Contact the event organizer.');
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'consent_required') {
+        setNotice('Accept the privacy notice before joining this event.');
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'rate_limited') {
+        setNotice('Too many attempts. Wait a moment and try again.');
         return;
       }
       setNotice('You could not join just now. Check your connection and try again.');

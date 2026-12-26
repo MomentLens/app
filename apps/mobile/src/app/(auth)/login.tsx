@@ -1,12 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Text, View, type TextInputInstance } from 'react-native';
+import { Pressable, Text, View, type TextInputInstance } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/form-message';
 import { FieldGroup } from '@/components/ui/field-group';
 import { TextField } from '@/components/ui/text-field';
-import { TextLink } from '@/components/ui/text-link';
 import { AuthScreen, Inset } from '@/features/auth/auth-screen';
 import { authErrorMessage } from '@/features/auth/messages';
 import { JoinBanner } from '@/features/join/join-banner';
@@ -73,15 +72,22 @@ export default function LoginScreen() {
             disabled={busy}
             onPress={() => router.push('/join-code')}
           />
-          <Text className="pt-1 text-center font-bodySecondary text-bodySecondary text-textSecondary">
-            New here?{' '}
-            <TextLink
-              testID="login.create-account"
-              label={byPlatform('Create Account', 'Create account')}
-              disabled={busy}
-              onPress={() => router.push('/signup')}
-            />
-          </Text>
+          <Pressable
+            testID="login.create-account"
+            accessibilityRole="link"
+            accessibilityLabel={byPlatform('Create Account', 'Create account')}
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => router.push('/signup')}
+            className="items-center justify-center pt-1 android:min-h-[48px]">
+            <Text className="text-center font-bodySecondary text-bodySecondary text-textSecondary">
+              New here?{' '}
+              <Text
+                className={`font-fieldLabel text-bodySecondary text-accentText ${busy ? 'opacity-60' : ''}`}>
+                {byPlatform('Create Account', 'Create account')}
+              </Text>
+            </Text>
+          </Pressable>
         </>
       }>
       <JoinBanner />
@@ -120,12 +126,19 @@ export default function LoginScreen() {
           />
         </FieldGroup>
         <View className="items-end ios:px-9 android:px-6">
-          <TextLink
+          <Pressable
             testID="login.forgot-password"
-            label="Forgot password?"
+            accessibilityRole="link"
+            accessibilityLabel="Forgot password?"
+            accessibilityState={{ disabled: busy }}
             disabled={busy}
             onPress={() => router.push('/forgot-password')}
-          />
+            className="justify-center android:min-h-[48px]">
+            <Text
+              className={`font-fieldLabel text-bodySecondary text-accentText ${busy ? 'opacity-60' : ''}`}>
+              Forgot password?
+            </Text>
+          </Pressable>
         </View>
       </View>
 

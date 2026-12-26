@@ -171,7 +171,7 @@ function RequestRow({
               accessibilityState={{ disabled }}
               disabled={disabled}
               onPress={() => onAct('reject')}
-              className={`ios:h-11 ios:w-11 android:h-12 android:w-12 items-center justify-center rounded-full ${IOS ? 'bg-surfaceMuted' : 'border border-borderStrong'} ${disabled ? 'opacity-40' : ''}`}>
+              className={`ios:h-11 ios:w-11 android:h-[48px] android:w-[48px] items-center justify-center rounded-full ${IOS ? 'bg-surfaceMuted' : 'border border-borderStrong'} ${disabled ? 'opacity-40' : ''}`}>
               <Icon name="x" size={IOS ? 20 : 24} className="text-textSecondary" />
             </Pressable>
             <Pressable
@@ -181,7 +181,7 @@ function RequestRow({
               accessibilityState={{ disabled }}
               disabled={disabled}
               onPress={() => onAct('approve')}
-              className={`ios:h-11 ios:w-11 android:h-12 android:w-12 items-center justify-center rounded-full ios:bg-accent android:bg-accentTint ${disabled ? 'opacity-40' : ''}`}>
+              className={`ios:h-11 ios:w-11 android:h-[48px] android:w-[48px] items-center justify-center rounded-full ios:bg-accent android:bg-accentTint ${disabled ? 'opacity-40' : ''}`}>
               <Icon
                 name="check"
                 size={IOS ? 20 : 24}
@@ -441,12 +441,14 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                 />
               </View>
             ) : people.length > 0 ? (
-              <Text
+              <Pressable
+                testID="approvals.select"
                 accessibilityRole="button"
+                accessibilityLabel="Select"
                 onPress={() => setSelecting(true)}
-                className="min-h-12 p-3 font-buttonLabel text-buttonLabel text-accentText">
-                Select
-              </Text>
+                className="min-h-[48px] min-w-[48px] items-center justify-center px-3">
+                <Text className="font-buttonLabel text-buttonLabel text-accentText">Select</Text>
+              </Pressable>
             ) : null}
           </View>
         </View>
@@ -504,7 +506,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                   accessibilityLabel={`Select ${allLoaded} loaded requests`}
                   disabled={!ready}
                   onPress={selectAll}
-                  className={`ios:min-h-11 android:min-h-12 justify-center ${!ready ? 'opacity-40' : ''}`}>
+                  className={`ios:min-h-11 android:min-h-[48px] justify-center ${!ready ? 'opacity-40' : ''}`}>
                   <Text className="font-body text-body text-accentText">
                     {query.hasNextPage || people.length > MAX_JOIN_REQUEST_BATCH
                       ? `Select ${allLoaded}`
@@ -583,7 +585,7 @@ export function ApprovalsScreen({ eventId }: { eventId: string }) {
                         params: { id: eventId },
                       })
                     }
-                    className="ios:min-h-11 android:min-h-12 justify-center">
+                    className="ios:min-h-11 android:min-h-[48px] justify-center">
                     <Text className="text-center font-body text-body text-accentText">
                       {byPlatform('Approval Mode Settings', 'Approval mode settings')}
                     </Text>

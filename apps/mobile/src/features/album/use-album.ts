@@ -73,13 +73,24 @@ export function useSectionCounts(eventId: string, filters: IdentityFilters, enab
   });
 }
 
+const MAX_FILTER_PAGES = 20;
+
 // GET /events/{eventId}/media/uploaders for the filter sheet.
 export function useUploaders(eventId: string, enabled = true) {
   return useQuery({
     queryKey: uploadersQueryKey(eventId),
     queryFn: async ({ signal }) => {
       try {
-        return await listUploaders(eventId, signal);
+        const first = await listUploaders(eventId, signal);
+        if (!first.nextCursor) return first;
+        const uploaders = [...first.uploaders];
+        let cursor: string | null | undefined = first.nextCursor;
+        for (let page = 1; cursor && page < MAX_FILTER_PAGES; page++) {
+          const next = await listUploaders(eventId, signal, cursor);
+          uploaders.push(...next.uploaders);
+          cursor = next.nextCursor;
+        }
+        return { uploaders, nextCursor: cursor ?? null };
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
           recheckEvent(eventId);
@@ -101,7 +112,16 @@ export function usePeople(eventId: string, enabled = true) {
     queryKey: peopleQueryKey(eventId),
     queryFn: async ({ signal }) => {
       try {
-        return await listPeople(eventId, signal);
+        const first = await listPeople(eventId, signal);
+        if (!first.nextCursor) return first;
+        const people = [...first.people];
+        let cursor: string | null | undefined = first.nextCursor;
+        for (let page = 1; cursor && page < MAX_FILTER_PAGES; page++) {
+          const next = await listPeople(eventId, signal, cursor);
+          people.push(...next.people);
+          cursor = next.nextCursor;
+        }
+        return { people, nextCursor: cursor ?? null };
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
           recheckEvent(eventId);

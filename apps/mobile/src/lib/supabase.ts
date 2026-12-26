@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { getRandomValues } from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 
@@ -37,16 +38,64 @@ if (runtime.crypto === undefined) {
   runtime.crypto.getRandomValues = getRandomValues;
 }
 
-// The session lives in MMKV (D-109). The key is ours, not auth-js's default, so this file can read
-// the stored session itself below.
+// The session lives in an AES-256 encrypted MMKV store whose 32-byte key lives in
+// expo-secure-store (D-105, D-109, D-213). Storing the 32-byte key in SecureStore instead of the
+// raw Supabase session JSON avoids the 2048-byte iOS/Android Keychain limit while keeping launch
+// reads synchronous (`userIdAtLaunch`). Existing plaintext sessions in `supabase-auth` migrate
+// once on load and are wiped from the plaintext store.
 const STORAGE_KEY = 'momentlens-auth';
-const mmkv = createMMKV({ id: 'supabase-auth' });
+const LEGACY_STORE_ID = 'supabase-auth';
+const ENCRYPTED_STORE_ID = 'supabase-auth-v2';
+const ENCRYPTION_KEY_NAME = 'momentlens-auth-mmkv-key';
+
+const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
+
+function randomEncryptionKey(): string {
+  const bytes = new Uint8Array(16);
+  getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function getOrCreateEncryptionKey(): string {
+  let existing: string | null = null;
+  try {
+    existing = SecureStore.getItem(ENCRYPTION_KEY_NAME, SECURE_STORE_OPTIONS);
+  } catch {
+    existing = null;
+  }
+  if (existing && existing.length === 32) {
+    return existing;
+  }
+  const fresh = randomEncryptionKey();
+  SecureStore.setItem(ENCRYPTION_KEY_NAME, fresh, SECURE_STORE_OPTIONS);
+  return fresh;
+}
+
+const mmkv = createMMKV({
+  id: ENCRYPTED_STORE_ID,
+  encryptionKey: getOrCreateEncryptionKey(),
+  encryptionType: 'AES-256',
+});
+
+// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`).
+const legacyMmkv = createMMKV({ id: LEGACY_STORE_ID });
+const legacySession = legacyMmkv.getString(STORAGE_KEY);
+if (legacySession !== undefined) {
+  if (mmkv.getString(STORAGE_KEY) === undefined) {
+    mmkv.set(STORAGE_KEY, legacySession);
+  }
+  legacyMmkv.remove(STORAGE_KEY);
+  legacyMmkv.clearAll();
+}
 
 const authStorage = {
   getItem: (key: string) => mmkv.getString(key) ?? null,
   setItem: (key: string, value: string) => mmkv.set(key, value),
   removeItem: (key: string) => {
     mmkv.remove(key);
+    legacyMmkv.remove(key);
   },
 };
 
@@ -83,6 +132,7 @@ export function storedSessionUserId(): string | null {
 // auth-js's own signOut leaves the session behind (features/auth/logout.ts).
 export function removeStoredSession(): void {
   mmkv.remove(STORAGE_KEY);
+  legacyMmkv.remove(STORAGE_KEY);
 }
 
 // Who was signed in when this JavaScript loaded, read before the client below exists. auth-js

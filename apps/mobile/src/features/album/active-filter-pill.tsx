@@ -18,7 +18,7 @@ interface ActiveFilterPillProps {
 export function ActiveFilterPill({ label, avatarName, avatar, onClear }: ActiveFilterPillProps) {
   return (
     <View
-      className={`min-h-11 flex-row items-center android:min-h-12 ${avatarName ? 'pl-1.5' : 'pl-3'}`}>
+      className={`min-h-11 flex-row items-center android:min-h-[48px] ${avatarName ? 'pl-1.5' : 'pl-3'}`}>
       <View className="absolute inset-x-0 inset-y-1 rounded-full border border-border bg-surfaceElevated" />
       {avatarName ? (
         <View className="mr-2">
@@ -33,7 +33,7 @@ export function ActiveFilterPill({ label, avatarName, avatar, onClear }: ActiveF
         accessibilityRole="button"
         accessibilityLabel={`Clear filter: ${label}`}
         onPress={onClear}
-        className="w-11 items-center justify-center self-stretch android:w-12">
+        className="w-11 items-center justify-center self-stretch android:w-[48px]">
         <View className="h-4 w-4 items-center justify-center rounded-full bg-textSecondary/20">
           <Text className="text-[10px] font-bold text-textPrimary">✕</Text>
         </View>

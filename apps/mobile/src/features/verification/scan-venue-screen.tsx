@@ -184,7 +184,7 @@ function Scanner({ owner, eventId }: { owner: string | null; eventId: string }) 
             accessibilityRole="button"
             accessibilityLabel="Close scanner"
             onPress={close}
-            className="h-12 w-12 items-center justify-center rounded-full ios:absolute ios:left-4 ios:border ios:border-onPhoto/20 ios:bg-scrim/30">
+            className="h-[48px] w-[48px] items-center justify-center rounded-full ios:absolute ios:left-4 ios:border ios:border-onPhoto/20 ios:bg-scrim/30">
             <Glyph name={GLYPH.close} tone="onPhoto" />
           </Pressable>
           <View className="ios:rounded-full ios:border ios:border-onPhoto/20 ios:bg-scrim/30 ios:px-4 ios:py-2">

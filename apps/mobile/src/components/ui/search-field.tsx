@@ -28,7 +28,7 @@ export function SearchField({ placeholder, value, onChangeText, ...input }: Sear
         value={value}
         onChangeText={onChangeText}
         style={{ paddingVertical: 0 }}
-        className="flex-1 font-body text-body text-textPrimary"
+        className="flex-1 font-body text-body text-textPrimary android:min-h-[48px]"
         {...input}
       />
       {value !== '' ? (
@@ -36,9 +36,10 @@ export function SearchField({ placeholder, value, onChangeText, ...input }: Sear
           testID={`${input.testID}.clear`}
           accessibilityRole="button"
           accessibilityLabel="Clear"
-          // 16 and 16 on each side make the 48dp Material asks for, and iOS's 44pt.
+          // 16 and 16 on each side make iOS's 44pt; Android sizes the box directly to 48dp (#297).
           hitSlop={16}
-          onPress={() => onChangeText('')}>
+          onPress={() => onChangeText('')}
+          className="items-center justify-center android:-mr-3 android:h-[48px] android:w-[48px]">
           <Glyph name={GLYPH.close} size={16} tone="textSecondary" />
         </Pressable>
       ) : null}

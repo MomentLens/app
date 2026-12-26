@@ -530,9 +530,13 @@ export async function createEvent(body: CreateEventRequest): Promise<CreateEvent
   return parseBody('POST /events', response, CreateEventResponse);
 }
 
-// Every event where the caller's membership is active (D-110), in no promised order.
-export async function listEvents(signal?: AbortSignal): Promise<ListEventsResponse> {
-  const response = await authenticatedRequest('/events', { signal });
+// Every event where the caller's membership is active (D-110), paginated at 50 per page (D-213).
+export async function listEvents(
+  signal?: AbortSignal,
+  cursor?: string,
+): Promise<ListEventsResponse> {
+  const path = cursor ? `/events?cursor=${encodeURIComponent(cursor)}` : '/events';
+  const response = await authenticatedRequest(path, { signal });
   if (response.status !== 200) {
     throw await errorFrom('GET /events', response);
   }
@@ -1093,8 +1097,10 @@ export async function getMediaImages(
 export async function listUploaders(
   eventId: string,
   signal?: AbortSignal,
+  cursor?: string,
 ): Promise<ListUploadersResponse> {
-  const path = `/events/${encodeURIComponent(eventId)}/media/uploaders`;
+  const base = `/events/${encodeURIComponent(eventId)}/media/uploaders`;
+  const path = cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base;
   const response = await authenticatedRequest(path, { signal });
   if (response.status !== 200) {
     throw await errorFrom('GET /events/{eventId}/media/uploaders', response);
@@ -1147,8 +1153,10 @@ export async function deleteMedia(mediaId: string, owner?: string): Promise<Dele
 export async function listPeople(
   eventId: string,
   signal?: AbortSignal,
+  cursor?: string,
 ): Promise<ListPeopleResponse> {
-  const path = `/events/${encodeURIComponent(eventId)}/media/people`;
+  const base = `/events/${encodeURIComponent(eventId)}/media/people`;
+  const path = cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base;
   const response = await authenticatedRequest(path, { signal });
   if (response.status !== 200) {
     throw await errorFrom('GET /events/{eventId}/media/people', response);
@@ -1191,8 +1199,10 @@ export async function addBlurRegion(
 export async function listBlurRegions(
   mediaId: string,
   signal?: AbortSignal,
+  cursor?: string,
 ): Promise<ListBlurRegionsResponse> {
-  const path = `/media/${encodeURIComponent(mediaId)}/blur-regions`;
+  const base = `/media/${encodeURIComponent(mediaId)}/blur-regions`;
+  const path = cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base;
   const response = await authenticatedRequest(path, { signal });
   if (response.status !== 200) {
     throw await errorFrom('GET /media/{mediaId}/blur-regions', response);

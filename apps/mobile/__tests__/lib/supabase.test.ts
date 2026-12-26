@@ -20,16 +20,47 @@ type ClientOptions = {
 };
 
 // MMKV's own Jest mock starts empty on every load, and these tests need a session to be in
-// storage before lib/supabase reads it, so storage is one Map that outlives each load.
-const mockStorage = new Map<string, string>();
+// storage before lib/supabase reads it, so each store id keeps a Map that outlives each load.
+const mockStores = new Map<string, Map<string, string>>();
+const mockMmkvConfigs: { id: string; encryptionKey?: string; encryptionType?: string }[] = [];
+function mockStoreFor(id: string): Map<string, string> {
+  let store = mockStores.get(id);
+  if (!store) {
+    store = new Map<string, string>();
+    mockStores.set(id, store);
+  }
+  return store;
+}
 jest.mock('react-native-mmkv', () => ({
-  createMMKV: () => ({
-    getString: (key: string) => mockStorage.get(key),
-    set: (key: string, value: string) => {
-      mockStorage.set(key, value);
-    },
-    remove: (key: string) => mockStorage.delete(key),
-  }),
+  createMMKV: (config: { id: string; encryptionKey?: string; encryptionType?: string }) => {
+    mockMmkvConfigs.push(config);
+    const store = mockStoreFor(config.id);
+    return {
+      getString: (key: string) => store.get(key),
+      set: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      remove: (key: string) => store.delete(key),
+      clearAll: () => store.clear(),
+    };
+  },
+}));
+
+const mockSecureStore = new Map<string, string>();
+const mockSecureStoreSet = jest.fn(
+  (key: string, value: string, _options?: { keychainAccessible?: number }) => {
+    mockSecureStore.set(key, value);
+  },
+);
+const mockSecureStoreGet = jest.fn(
+  (key: string, _options?: { keychainAccessible?: number }) => mockSecureStore.get(key) ?? null,
+);
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 2,
+  getItem: (key: string, options?: { keychainAccessible?: number }) =>
+    mockSecureStoreGet(key, options),
+  setItem: (key: string, value: string, options?: { keychainAccessible?: number }) =>
+    mockSecureStoreSet(key, value, options),
 }));
 
 // The real client would start auth-js's refresh timer and keep Jest alive.
@@ -38,10 +69,18 @@ const mockCreateClient = jest.fn((_url: string, _key: string, _options: ClientOp
 }));
 jest.mock('@supabase/supabase-js', () => ({ createClient: mockCreateClient }));
 
-const mockGetRandomValues = jest.fn(<T>(array: T) => array);
+const mockGetRandomValues = jest.fn(<T>(array: T) => {
+  if (array instanceof Uint8Array) {
+    for (let i = 0; i < array.length; i++) array[i] = (i + 1) & 0xff;
+  }
+  return array;
+});
 jest.mock('expo-crypto', () => ({ getRandomValues: mockGetRandomValues }));
 
 const STORAGE_KEY = 'momentlens-auth';
+const LEGACY_STORE_ID = 'supabase-auth';
+const ENCRYPTED_STORE_ID = 'supabase-auth-v2';
+const KEY_NAME = 'momentlens-auth-mmkv-key';
 const originalFetch = globalThis.fetch;
 const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
 
@@ -82,7 +121,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  mockStorage.clear();
+  mockStores.clear();
+  mockMmkvConfigs.length = 0;
+  mockSecureStore.clear();
   jest.clearAllMocks();
   jest.useRealTimers();
   globalThis.fetch = originalFetch;
@@ -110,10 +151,48 @@ describe('the client', () => {
     });
 
     auth.storage.setItem('some-key', 'value');
-    expect(mockStorage.get('some-key')).toBe('value');
+    expect(mockStoreFor(ENCRYPTED_STORE_ID).get('some-key')).toBe('value');
     expect(auth.storage.getItem('some-key')).toBe('value');
     auth.storage.removeItem('some-key');
     expect(auth.storage.getItem('some-key')).toBeNull();
+  });
+
+  it('encrypts auth MMKV with a 32-byte key stored in expo-secure-store and reuses it across launches', () => {
+    load();
+
+    expect(mockSecureStoreSet).toHaveBeenCalledWith(KEY_NAME, expect.any(String), {
+      keychainAccessible: 2,
+    });
+    const key = mockSecureStore.get(KEY_NAME);
+    expect(key).toHaveLength(32);
+    expect(mockMmkvConfigs).toContainEqual({
+      id: ENCRYPTED_STORE_ID,
+      encryptionKey: key,
+      encryptionType: 'AES-256',
+    });
+
+    mockSecureStoreSet.mockClear();
+    load();
+    expect(mockSecureStoreSet).not.toHaveBeenCalled();
+  });
+
+  it('migrates a plaintext legacy session into encrypted storage and wipes the plaintext copy', () => {
+    mockStoreFor(LEGACY_STORE_ID).set(
+      STORAGE_KEY,
+      storedSession({ user: { id: 'migrated-user' } }),
+    );
+
+    const lib = load();
+
+    expect(lib.userIdAtLaunch).toBe('migrated-user');
+    expect(lib.storedSessionUserId()).toBe('migrated-user');
+    expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeDefined();
+    expect(mockStoreFor(LEGACY_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
+
+    lib.removeStoredSession();
+    expect(lib.storedSessionUserId()).toBeNull();
+    expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
+    expect(mockStoreFor(LEGACY_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
   });
 
   it('refuses to load without the Supabase URL', () => {
@@ -177,7 +256,7 @@ describe('the client', () => {
 
 describe('the stored session', () => {
   it('knows who was signed in at launch, before auth-js can remove the session', () => {
-    mockStorage.set(STORAGE_KEY, storedSession());
+    mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, storedSession());
 
     expect(load().userIdAtLaunch).toBe('user-a');
   });
@@ -186,7 +265,7 @@ describe('the stored session', () => {
     const lib = load();
     expect(lib.storedSessionUserId()).toBeNull();
 
-    mockStorage.set(STORAGE_KEY, storedSession({ user: { id: 'user-b' } }));
+    mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, storedSession({ user: { id: 'user-b' } }));
     expect(lib.storedSessionUserId()).toBe('user-b');
 
     lib.removeStoredSession();
@@ -196,13 +275,13 @@ describe('the stored session', () => {
   it('treats storage auth-js would reject as no session', () => {
     const lib = load();
 
-    mockStorage.set(STORAGE_KEY, '{not json');
+    mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, '{not json');
     expect(lib.storedSessionUserId()).toBeNull();
 
-    mockStorage.set(STORAGE_KEY, storedSession({ refresh_token: undefined }));
+    mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, storedSession({ refresh_token: undefined }));
     expect(lib.storedSessionUserId()).toBeNull();
 
-    mockStorage.set(STORAGE_KEY, storedSession({ user: null }));
+    mockStoreFor(ENCRYPTED_STORE_ID).set(STORAGE_KEY, storedSession({ user: null }));
     expect(lib.storedSessionUserId()).toBeNull();
   });
 });
