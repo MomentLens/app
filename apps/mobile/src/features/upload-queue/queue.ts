@@ -117,7 +117,9 @@ async function gate(): Promise<NetworkGate> {
 const PUT_STALL_MS = 2 * 60_000;
 
 // A queue file goes straight from the phone to R2 on its presigned URL, never through the API
-// (root invariant 5), with only the content type the API signed and never the API's token.
+// (root invariant 5), with only the headers the API signed (Content-Type and If-None-Match: *,
+// D-212) and never the API's token. HTTP 412 means the object is already stored in R2 (for
+// example on a resumed upload or a concurrent device on the same account).
 async function put(
   path: string,
   url: string,
@@ -134,14 +136,14 @@ async function put(
   try {
     const result = await file.upload(url, {
       httpMethod: 'PUT',
-      headers: { 'Content-Type': contentType },
+      headers: { 'Content-Type': contentType, 'If-None-Match': '*' },
       onProgress: ({ bytesSent, totalBytes }) => {
         guard.progress();
         if (itemId !== null) uploadProgressed(itemId, bytesSent, totalBytes);
       },
       signal: guard.signal,
     });
-    return result.status >= 200 && result.status < 300 ? 'ok' : 'failed';
+    return (result.status >= 200 && result.status < 300) || result.status === 412 ? 'ok' : 'failed';
   } catch {
     return 'failed';
   } finally {
