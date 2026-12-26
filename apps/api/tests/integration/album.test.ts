@@ -659,14 +659,14 @@ describe('GET /events/:eventId/media with personId or clusterId', () => {
 
   it('binds the cursor to the person filter it was made under', async () => {
     fullPage();
-    const first = await get(`?personId=${PERSON}`);
+    const first = await get(`?personId=${PERSON}`, 'token-admin');
     const page = ListAlbumResponse.parse(await first.json());
     expect(page.nextCursor).not.toBeNull();
     const cursor = encodeURIComponent(page.nextCursor!);
 
-    expect((await get(`?personId=${PERSON}&cursor=${cursor}`)).status).toBe(200);
+    expect((await get(`?personId=${PERSON}&cursor=${cursor}`, 'token-admin')).status).toBe(200);
     for (const other of [`?personId=${randomUUID()}&`, '?', `?clusterId=${CLUSTER}&`]) {
-      const res = await get(`${other}cursor=${cursor}`);
+      const res = await get(`${other}cursor=${cursor}`, 'token-admin');
       expect(res.status).toBe(400);
       expect(ErrorResponse.parse(await res.json()).error.code).toBe('invalid_request');
     }
@@ -687,13 +687,13 @@ describe('GET /events/:eventId/media with personId or clusterId', () => {
 
   it('binds the cursor to the cluster filter it was made under', async () => {
     fullPage();
-    const first = await get(`?clusterId=${CLUSTER}`);
+    const first = await get(`?clusterId=${CLUSTER}`, 'token-admin');
     const page = ListAlbumResponse.parse(await first.json());
     const cursor = encodeURIComponent(page.nextCursor!);
 
-    expect((await get(`?clusterId=${CLUSTER}&cursor=${cursor}`)).status).toBe(200);
+    expect((await get(`?clusterId=${CLUSTER}&cursor=${cursor}`, 'token-admin')).status).toBe(200);
     for (const other of [`?clusterId=${randomUUID()}&`, '?', `?personId=${PERSON}&`]) {
-      const res = await get(`${other}cursor=${cursor}`);
+      const res = await get(`${other}cursor=${cursor}`, 'token-admin');
       expect(res.status).toBe(400);
     }
   });
