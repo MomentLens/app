@@ -10,6 +10,7 @@ import {
 } from './event';
 import { PresignedImage } from './image';
 import { FULL_NAME_MAX, FullName } from './profile';
+import { safeText } from './text';
 
 /**
  * An opaque membership version combining its row id and access counter (D-143). The app sends
@@ -66,13 +67,7 @@ export type AttendeeMembership = z.infer<typeof AttendeeMembership>;
  */
 export const ListAttendeesRequest = z
   .strictObject({
-    search: z
-      .string()
-      .trim()
-      .refine((text) => Array.from(text).length <= FULL_NAME_MAX, {
-        message: `Too big: expected at most ${FULL_NAME_MAX} characters`,
-      })
-      .optional(),
+    search: safeText(0, FULL_NAME_MAX, { requireVisibleWhenNonEmpty: false }).optional(),
     role: MembershipRole.optional(),
     subEventId: z.uuid().optional(),
     checkIn: z.enum(['checked_in', 'not_checked_in']).optional(),

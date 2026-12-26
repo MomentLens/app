@@ -6,6 +6,39 @@ import { FullName } from './profile';
 import { VerificationRecords } from './verification';
 
 /**
+ * Upload size caps enforced on completion by the API (422 `file_too_large` after deleting the
+ * oversized object) and on download by the worker (D-213).
+ */
+export const MAX_PHOTO_BYTES = 40 * 1024 * 1024;
+export const MAX_THUMB_BYTES = 1 * 1024 * 1024;
+export const MAX_AUX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+/** Longest-edge pixel sizes the worker writes for album thumbnails and viewer display files (D-213). */
+export const THUMBNAIL_MAX_EDGE_PX = 600;
+export const DISPLAY_MAX_EDGE_PX = 2048;
+
+/**
+ * Capture-time bounds accepted by pre-flight (D-213). The schema rejects timestamps before
+ * `MIN_CAPTURED_AT_ISO` or past `MAX_CAPTURED_AT_ISO` (such as year 0 or year 9999), and the API
+ * additionally refuses timestamps more than `MAX_CAPTURED_AT_FUTURE_MS` ahead of server time.
+ */
+export const MIN_CAPTURED_AT_ISO = '2000-01-01T00:00:00.000Z';
+export const MAX_CAPTURED_AT_ISO = '2100-01-01T00:00:00.000Z';
+export const MAX_CAPTURED_AT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+const MIN_CAPTURED_AT_MS = Date.parse(MIN_CAPTURED_AT_ISO);
+const MAX_CAPTURED_AT_MS = Date.parse(MAX_CAPTURED_AT_ISO);
+
+export const CapturedAt = Timestamp.refine(
+  (value) => {
+    const ms = Date.parse(value);
+    return ms >= MIN_CAPTURED_AT_MS && ms <= MAX_CAPTURED_AT_MS;
+  },
+  { message: 'Capture time must be between 2000-01-01 and 2100-01-01' },
+);
+export type CapturedAt = z.infer<typeof CapturedAt>;
+
+/**
  * A photo's content hash: SHA-256 over the exact bytes the phone uploads, after the EXIF strip and
  * the JPEG conversion, as 64 lower-case hex characters (root invariant 7). Never the thumbnail's,
  * because WebP encoders differ across platforms (D-53).
@@ -31,7 +64,7 @@ export type ContentHash = z.infer<typeof ContentHash>;
 export const PreflightUploadRequest = z.object({
   contentHash: ContentHash,
   subEventId: z.uuid(),
-  capturedAt: Timestamp.nullish(),
+  capturedAt: CapturedAt.nullish(),
   verifications: VerificationRecords.optional(),
 });
 export type PreflightUploadRequest = z.infer<typeof PreflightUploadRequest>;
@@ -154,12 +187,13 @@ export const MAX_MEDIA_IMAGES_BATCH = 50;
 export const MAX_ALBUM_PAGE = 50;
 
 /**
- * Whether the caller wants a thumbnail or the full display image (D-148). The serving endpoint
- * reads the matching column: `variant_thumb_key` or `variant_key` on the requester's own
- * `dnp_subject` row for the photo when one exists, otherwise `public_thumb_key` or `public_key`
- * on the `media` row (hb §5.2).
+ * Whether the caller wants a 600 px album thumbnail, a 2048 px viewer display image, or the full
+ * resolution file (D-148, D-213). The serving endpoint reads the matching column:
+ * `variant_thumb_key`, `variant_display_key` (falling back to `variant_key`), or `variant_key` on
+ * the requester's own `dnp_subject` row when one exists, otherwise `public_thumb_key`,
+ * `public_display_key` (falling back to `public_key`), or `public_key` on `media` (hb §5.2).
  */
-export const MediaImageSize = z.enum(['thumbnail', 'full']);
+export const MediaImageSize = z.enum(['thumbnail', 'display', 'full']);
 export type MediaImageSize = z.infer<typeof MediaImageSize>;
 
 /**
@@ -330,16 +364,26 @@ export const Uploader = z.object({
 });
 export type Uploader = z.infer<typeof Uploader>;
 
+/** The most rows one Uploaders or People filter-sheet page holds (D-213). */
+export const MAX_FILTER_LIST_PAGE = 50;
+
 /**
- * GET /events/{eventId}/media/uploaders, for every active role except Photographer (D-148).
- * The request has no body and no query parameters. The app searches the list client-side, since
- * an event holds at most about 150 members.
+ * GET /events/{eventId}/media/uploaders query parameters (D-213).
+ */
+export const ListUploadersRequest = z.strictObject({
+  cursor: z.string().min(1).optional(),
+});
+export type ListUploadersRequest = z.infer<typeof ListUploadersRequest>;
+
+/**
+ * GET /events/{eventId}/media/uploaders, for every active role except Photographer (D-148, D-213).
  *
  * Refusals, in order: 401 `no_session`; 404 `not_found` for an unknown or deleted event; 403
  * `not_member` for a non-active member; 403 `wrong_role` for a Photographer (D-148).
  */
 export const ListUploadersResponse = z.object({
   uploaders: z.array(Uploader),
+  nextCursor: z.string().min(1).nullable().optional(),
 });
 export type ListUploadersResponse = z.infer<typeof ListUploadersResponse>;
 
@@ -429,16 +473,24 @@ export const Person = z.object({
 export type Person = z.infer<typeof Person>;
 
 /**
+ * GET /events/{eventId}/media/people query parameters (D-213).
+ */
+export const ListPeopleRequest = z.strictObject({
+  cursor: z.string().min(1).optional(),
+});
+export type ListPeopleRequest = z.infer<typeof ListPeopleRequest>;
+
+/**
  * GET /events/{eventId}/media/people, for every active role except Photographer (spec §2.5.2,
- * D-176). No body and no query parameters. Sorted by `photoCount` descending, then name, then
- * user id. The app searches it client-side, as it does the Uploader list. Unknown clusters are not
- * on it; a face in the strip is the only way to reach one.
+ * D-176, D-213). Sorted by `photoCount` descending, then name, then user id. Unknown clusters are
+ * not on it; a face in the strip is the only way to reach one, for the event's Admin only.
  *
  * Refusals, in order: 401 `no_session`; 404 `not_found` for an unknown or deleted event; 403
  * `not_member` for a non-active member; 403 `wrong_role` for a Photographer.
  */
 export const ListPeopleResponse = z.object({
   people: z.array(Person),
+  nextCursor: z.string().min(1).nullable().optional(),
 });
 export type ListPeopleResponse = z.infer<typeof ListPeopleResponse>;
 
