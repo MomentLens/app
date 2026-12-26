@@ -1003,6 +1003,7 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
   const eventId = randomUUID();
   const mediaId = randomUUID();
   const liveToken = newToken();
+  let slowLookups = false;
   let app: RunningApp;
 
   beforeAll(async () => {
@@ -1037,23 +1038,23 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
       },
       invites: {
         ...testDeps().invites,
-        resolve: (lookup) =>
-          Promise.resolve(
-            'token' in lookup && lookup.token === liveToken
-              ? {
-                  role: 'guest',
-                  event: {
-                    id: eventId,
-                    name: 'Wedding',
-                    coverKey: null,
-                    startsAt: NOW_ISO,
-                    endsAt: END_ISO,
-                    venueNames: ['Hall'],
-                  },
-                  membership: null,
-                }
-              : null,
-          ),
+        resolve: async (lookup) => {
+          if (slowLookups) await new Promise((done) => setTimeout(done, 300));
+          return 'token' in lookup && lookup.token === liveToken
+            ? {
+                role: 'guest',
+                event: {
+                  id: eventId,
+                  name: 'Wedding',
+                  coverKey: null,
+                  startsAt: NOW_ISO,
+                  endsAt: END_ISO,
+                  venueNames: ['Hall'],
+                },
+                membership: null,
+              }
+            : null;
+        },
         join: () =>
           Promise.resolve({
             outcome: 'created',
@@ -1126,6 +1127,80 @@ describe('S-41 rate limits (429 rate_limited with Retry-After)', () => {
       body: JSON.stringify({ token: liveToken }),
     });
     expect(otherIp.status).toBe(200);
+  });
+
+  it('answers no more than 40 lookups at once from one address, however many arrive together', async () => {
+    const guess = () =>
+      fetch(`${app.baseUrl}/invites/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.40' },
+        body: JSON.stringify({ token: newToken() }),
+      }).then((res) => res.status);
+    slowLookups = true;
+    const statuses = await Promise.all(Array.from({ length: 80 }, guess));
+    slowLookups = false;
+    expect(statuses.filter((status) => status === 404).length).toBe(40);
+    expect(statuses.filter((status) => status === 429).length).toBe(40);
+    // The 40 failures count, so the address waits.
+    expect(await guess()).toBe(429);
+  });
+
+  it('counts only the events an account made toward 5 an hour, not retries or refused bodies', async () => {
+    const create = (requestId: string, name = 'Wedding') =>
+      fetch(`${app.baseUrl}/events`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token-photographer', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId,
+          name,
+          type: 'wedding',
+          venues: [{ name: 'Hall', lat: 31.5, lng: 74.3 }],
+          subEvents: [
+            {
+              name: 'Mehndi',
+              startsAt: NOW_ISO,
+              endsAt: END_ISO,
+              venueIndex: 0,
+              verificationRadiusM: 200,
+            },
+          ],
+        }),
+      }).then((res) => res.status);
+    for (let i = 0; i < 6; i += 1) expect(await create(randomUUID(), '')).toBe(400);
+    const last = randomUUID();
+    for (let i = 0; i < 4; i += 1) expect(await create(randomUUID())).toBe(201);
+    expect(await create(last)).toBe(201);
+    // The answer to the fifth was lost, and the app sends it again.
+    expect(await create(last)).toBe(201);
+    expect(await create(last)).toBe(201);
+    expect(await create(randomUUID())).toBe(429);
+  });
+
+  it('holds creates that arrive together to the same 5 an hour', async () => {
+    const statuses = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        fetch(`${app.baseUrl}/events`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token-outsider', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId: randomUUID(),
+            name: 'Wedding',
+            type: 'wedding',
+            venues: [{ name: 'Hall', lat: 31.5, lng: 74.3 }],
+            subEvents: [
+              {
+                name: 'Mehndi',
+                startsAt: NOW_ISO,
+                endsAt: END_ISO,
+                venueIndex: 0,
+                verificationRadiusM: 200,
+              },
+            ],
+          }),
+        }).then((res) => res.status),
+      ),
+    );
+    expect(statuses.filter((status) => status === 201).length).toBe(5);
   });
 
   it('throttles per-account event creates (5/hr) and invite joins (5/min) without locking out shared Wi-Fi', async () => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  FullName,
+  StoredName,
   MAX_ALBUM_PAGE,
   MAX_FILTER_LIST_PAGE,
   MembershipRole,
@@ -117,7 +117,7 @@ const ListAlbumRpcResult = z.object({
       sub_event_id: z.uuid(),
       captured_at: PgTimestamp,
       uploader_user_id: z.uuid(),
-      uploader_name: FullName,
+      uploader_name: StoredName,
       uploader_role: MembershipRole,
       width: z.number().nullable(),
       height: z.number().nullable(),
@@ -139,7 +139,7 @@ const ListUploadersRpcResult = z.object({
   uploaders: z.array(
     z.object({
       user_id: z.uuid(),
-      full_name: FullName,
+      full_name: StoredName,
       role: MembershipRole,
       photo_count: z.number(),
       avatar_key: z.string().nullable(),

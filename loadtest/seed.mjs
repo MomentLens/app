@@ -26,6 +26,8 @@ import {
 
 // Spec §4.17. The API refuses more, and this script never asks for more.
 const UPLOADS_PER_EVENT = 2000;
+// PRIVACY_POLICY_VERSION in packages/shared-types/src/consent.ts.
+const PRIVACY_POLICY_VERSION = 1;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({
@@ -172,7 +174,10 @@ async function call(method, path, { token, body, auth = false, raw, contentType 
       continue;
     }
     if ((res.status === 429 || res.status >= 500) && attempt < 5) {
-      await sleep(1000 * 2 ** attempt);
+      // The API says how long its limits last, a minute for joins. Longer than two is not waited out.
+      const after = Number(res.headers.get('retry-after')) * 1000;
+      if (after > 120_000) return { status: res.status, body: await res.json().catch(() => null) };
+      await sleep(Math.max(after || 0, 1000 * 2 ** attempt));
       continue;
     }
     const text = await res.text();
@@ -353,6 +358,15 @@ async function joinGuests() {
     console.log(`Event ${slot + 1}: ${indexes.length} guests joining`);
     await pool(indexes, concurrency, async (i) => {
       const session = await sessionFor(seed.guests[i].email);
+      // The API refuses a join before consent (D-213). A repeat answers 200.
+      expect(
+        await call('POST', '/profiles/me/consent', {
+          token: session.token,
+          body: { policyVersion: PRIVACY_POLICY_VERSION },
+        }),
+        [200, 201],
+        `Consent for guest ${i}`,
+      );
       const joined = expect(
         await call('POST', '/invites/join', {
           token: session.token,
