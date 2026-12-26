@@ -1739,3 +1739,88 @@ def test_s41_enqueue_unpublished_reprocesses_and_retention_helpers(conn, media_i
         conn.execute("select count(*) from public.media where id = %s", (media_id,)).fetchone()[0]
         == 0
     )
+
+
+def test_s41_queue_read_prioritizes_visible_reference_process_over_older_jobs(conn, store):
+    first = send(conn, store, {"job": "face_process", "media_id": str(uuid4())})
+    delayed_ref = send(
+        conn, store, {"job": "reference_process", "face_reference_id": str(uuid4())}, delay=60
+    )
+    visible_ref = send(conn, store, {"job": "reference_process", "face_reference_id": str(uuid4())})
+
+    msg1 = store.read(120)
+    assert msg1 is not None and (msg1.msg_id, msg1.read_ct) == (visible_ref, 1)
+    # Delayed reference stays hidden; next read takes the older face_process.
+    msg2 = store.read(120)
+    assert msg2 is not None and (msg2.msg_id, msg2.read_ct) == (first, 1)
+    assert store.read(120) is None
+    assert delayed_ref != visible_ref
+
+
+def test_s41_finish_reprocess_republishes_only_when_files_rebuilt_and_stores_display_keys(
+    conn, store, media_id
+):
+    publish(conn, media_id, version=1)
+    conn.execute("update public.media set processed_at = null where id = %s", (media_id,))
+    subject = new_subject(conn)
+    conn.execute(
+        "insert into public.face (media_id, embedding, x, y, width, height)"
+        " values (%s, %s::extensions.vector, 0.1, 0.1, 0.1, 0.1)",
+        (media_id, vector_literal(unit(0))),
+    )
+    (stored,) = store.faces(media_id)
+
+    # Match-only update (files=None) leaves unpublished photo unpublished.
+    with store.transaction() as tx:
+        assert tx.finish_reprocess(
+            media_id, 1, None, [FaceUpdate(stored.id, subject, 0.99, None, None)]
+        )
+    assert media_row(conn, media_id)[5] is False
+
+    # Rebuilt files set processed_at and store public_display_key + variant_display_key.
+    disp_pub = f"{media_id}/public_display_v2_{ATTEMPT}.jpg"
+    disp_sub = f"{media_id}/{subject}_display_v2_{ATTEMPT}.jpg"
+    sub = DnpSubject(
+        subject,
+        f"{media_id}/{subject}_v2_{ATTEMPT}.jpg",
+        f"{media_id}/{subject}_thumb_v2_{ATTEMPT}.webp",
+        disp_sub,
+    )
+    with store.transaction() as tx:
+        assert tx.finish_reprocess(
+            media_id,
+            1,
+            (
+                f"{media_id}/public_v2_{ATTEMPT}.jpg",
+                f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
+                disp_pub,
+                [sub],
+            ),
+            [FaceUpdate(stored.id, subject, 0.99, None, subject, False)],
+        )
+    assert media_row(conn, media_id)[4:6] == (2, True)
+    assert store.media_for_job(media_id).public_display_key == disp_pub
+    assert store.dnp_subjects(media_id) == [sub]
+    referenced = store.referenced_r2_keys()
+    assert {disp_pub, disp_sub, f"{media_id}/upload.jpg"} <= referenced
+
+
+def test_s41_finish_cover_process_and_event_cover_for_job(conn, store, media_id):
+    event_id = conn.execute(
+        "select event_id from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    cover_key = f"events/{event_id}/cover_{uuid4()}.jpg"
+    conn.execute("select * from public.set_event_cover(%s, %s)", (event_id, cover_key))
+
+    row = store.event_cover_for_job(event_id)
+    assert row is not None and row.cover_key == cover_key and row.cover_version == 1
+    assert not row.processed and not row.deleted
+
+    blurred = f"events/{event_id}/cover_public_v1_{ATTEMPT}.jpg"
+    with store.transaction() as tx:
+        assert tx.finish_cover_process(event_id, 1, blurred)
+        # Stale or already-processed version is refused.
+        assert not tx.finish_cover_process(event_id, 1, blurred)
+
+    after = store.event_cover_for_job(event_id)
+    assert after is not None and after.cover_public_key == blurred and after.processed

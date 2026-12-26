@@ -42,8 +42,9 @@ from app import images, storage, variants
 from app.ai import matching
 from app.ai.matching import ClusterFace
 from app.db import EventPhoto, FaceUpdate, Store, Tx
+from app.images import DecodeError
 from app.jobs.base import Job, JobContext, JobMessage
-from app.storage import HashMismatch, ObjectMissing
+from app.storage import HashMismatch, ObjectMissing, ObjectTooLarge
 
 log = logging.getLogger("momentlens.worker.jobs")
 
@@ -203,7 +204,7 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
     version = row.variant_version + 1
 
     def load():
-        raw = ctx.storage.read(row.upload_key)
+        raw = ctx.storage.read(row.upload_key, max_bytes=storage.MAX_PHOTO_BYTES)
         storage.verify_hash(raw, row.content_hash, row.upload_key)
         return images.decode(raw)
 
@@ -230,6 +231,17 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
             last,
         )
         return "missing"
+    except ObjectTooLarge as error:
+        _unpublish_photo(
+            ctx,
+            where,
+            row.id,
+            "object_too_large",
+            "reprocess unpublished a photo whose upload exceeded the byte cap",
+            error,
+            last,
+        )
+        return "missing"
     except HashMismatch as error:
         _unpublish_photo(
             ctx,
@@ -241,12 +253,23 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
             last,
         )
         return "missing"
+    except DecodeError as error:
+        _unpublish_photo(
+            ctx,
+            where,
+            row.id,
+            error.kind,
+            "reprocess unpublished a photo whose upload failed JPEG decode",
+            error,
+            last,
+        )
+        return "missing"
 
     written = _commit(
         ctx,
         row.id,
         row.variant_version,
-        (files.public_key, files.public_thumb_key, files.subjects),
+        (files.public_key, files.public_thumb_key, files.public_display_key, files.subjects),
         change.faces,
         last,
     )
@@ -277,7 +300,7 @@ def _commit(
     ctx: JobContext,
     media_id: UUID,
     read_version: int,
-    files: tuple[str, str, list] | None,
+    files: tuple[str, str, str | None, list] | None,
     faces: list[FaceUpdate],
     last: bool,
 ) -> bool:

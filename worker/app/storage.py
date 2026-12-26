@@ -16,6 +16,8 @@ import logging
 import secrets
 from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -46,6 +48,11 @@ PROBE_KEY = "momentlens-worker-probe"
 # What R2 answers when the worker's key is wrong or lacks access to the bucket.
 _REFUSED = (401, 403)
 
+# Upload size caps matching packages/shared-types/src/media.ts (D-213).
+MAX_PHOTO_BYTES = 40 * 1024 * 1024
+MAX_AUX_UPLOAD_BYTES = 10 * 1024 * 1024
+_READ_CHUNK_BYTES = 256 * 1024
+
 
 def new_attempt() -> str:
     """A 12-character lowercase hex attempt token for one worker write pass (arch §3, D-212)."""
@@ -66,6 +73,11 @@ def public_thumb_key(media_id: UUID, version: int, attempt: str) -> str:
     return f"{media_id}/public_thumb_v{version}_{attempt}.webp"
 
 
+def public_display_key(media_id: UUID, version: int, attempt: str) -> str:
+    """The 2048 px public viewer file's key at a variant_version and attempt (arch §3, D-213)."""
+    return f"{media_id}/public_display_v{version}_{attempt}.jpg"
+
+
 def subject_key(media_id: UUID, subject_id: UUID, version: int, attempt: str) -> str:
     """A Do Not Publish subject's own file at a variant_version and attempt (arch §3, D-57,
     D-60, D-212)."""
@@ -75,6 +87,21 @@ def subject_key(media_id: UUID, subject_id: UUID, version: int, attempt: str) ->
 def subject_thumb_key(media_id: UUID, subject_id: UUID, version: int, attempt: str) -> str:
     """That subject's own thumbnail at a variant_version and attempt (arch §3, D-69, D-212)."""
     return f"{media_id}/{subject_id}_thumb_v{version}_{attempt}.webp"
+
+
+def subject_display_key(media_id: UUID, subject_id: UUID, version: int, attempt: str) -> str:
+    """That subject's own 2048 px viewer file at a variant_version and attempt (arch §3, D-213)."""
+    return f"{media_id}/{subject_id}_display_v{version}_{attempt}.jpg"
+
+
+def cover_public_key(event_id: UUID, version: int, attempt: str) -> str:
+    """A blurred event cover's key at a cover_version and attempt (arch §3, D-213)."""
+    return f"events/{event_id}/cover_public_v{version}_{attempt}.jpg"
+
+
+def event_prefix(event_id: UUID) -> str:
+    """Every cover object under one event's folder, for retention and cleanup (arch §3, D-213)."""
+    return f"events/{event_id}/"
 
 
 class HashMismatch(Exception):
@@ -104,9 +131,19 @@ class ObjectMissing(Exception):
     """The key is not in the bucket."""
 
 
+class ObjectTooLarge(Exception):
+    """The object exceeds the worker's byte cap (D-213). Archived on try 1."""
+
+
 class StorageUnavailable(Exception):
     """R2 did not answer, answered with a 5xx after boto's own retries, or refused the worker's
     key or bucket."""
+
+
+@dataclass(frozen=True)
+class StoredObject:
+    key: str
+    last_modified: datetime | None = None
 
 
 class Storage:
@@ -142,7 +179,7 @@ class Storage:
         )
         return cls(client, settings.r2_bucket)
 
-    def read_ahead(self, keys: Sequence[str]) -> None:
+    def read_ahead(self, keys: Sequence[str], *, max_bytes: int | None = MAX_PHOTO_BYTES) -> None:
         """Starts fetching this photo's upload and the next ones', and forgets any fetched earlier
         that is no longer wanted, so at most READ_AHEAD photos wait in memory beside this one."""
         wanted = list(keys)[: READ_AHEAD + 1]
@@ -150,24 +187,56 @@ class Storage:
             self._ahead.pop(key).cancel()
         for key in wanted:
             if key not in self._ahead:
-                self._ahead[key] = self._ahead_pool.submit(self._fetch, key)
+                self._ahead[key] = self._ahead_pool.submit(self._fetch, key, max_bytes=max_bytes)
 
-    def read(self, key: str) -> bytes:
-        """The object's bytes. Raises ObjectMissing or StorageUnavailable, or boto's error."""
+    def read(self, key: str, *, max_bytes: int | None = None) -> bytes:
+        """The object's bytes. Raises ObjectMissing, ObjectTooLarge, StorageUnavailable, or boto's
+        error."""
         ahead = self._ahead.pop(key, None)
         if ahead is not None:
             try:
-                return ahead.result()
+                data = ahead.result()
+                if max_bytes is not None and len(data) > max_bytes:
+                    raise ObjectTooLarge(
+                        f"{key} is {len(data)} bytes, over the {max_bytes}-byte cap"
+                    )
+                return data
+            except ObjectTooLarge:
+                raise
             except Exception:
                 # A fetch made ahead costs no try. The one below decides what the failure was.
                 log.debug("fetching %s ahead failed, reading it again", key, exc_info=True)
-        return self._fetch(key)
+        return self._fetch(key, max_bytes=max_bytes)
 
-    def _fetch(self, key: str) -> bytes:
+    def _fetch(self, key: str, *, max_bytes: int | None = None) -> bytes:
         try:
             response = self._client.get_object(Bucket=self._bucket, Key=key)
+            content_length = response.get("ContentLength")
             with response["Body"] as body:
-                return body.read()
+                if (
+                    max_bytes is not None
+                    and content_length is not None
+                    and int(content_length) > max_bytes
+                ):
+                    raise ObjectTooLarge(
+                        f"{key} is {content_length} bytes, over the {max_bytes}-byte cap"
+                    )
+                if max_bytes is None:
+                    return body.read()
+                chunks: list[bytes] = []
+                total = 0
+                while True:
+                    to_read = min(_READ_CHUNK_BYTES, max_bytes - total + 1)
+                    chunk = body.read(to_read)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ObjectTooLarge(
+                            f"{key} exceeded the {max_bytes}-byte cap while streaming"
+                        )
+                    chunks.append(chunk)
+                return b"".join(chunks)
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, key) from error
 
@@ -188,25 +257,31 @@ class Storage:
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, key) from error
 
-    def list(self, prefix: str) -> list[str]:
-        """Every key under `prefix`, following each page R2 returns, which holds at most 1,000.
-        Raises StorageUnavailable, or boto's error. A truncated page with no token to the next
-        one raises RuntimeError, so the try fails instead of media_delete finishing on part of
-        the prefix."""
-        keys: list[str] = []
+    def list_objects(self, prefix: str) -> list[StoredObject]:
+        """Every object under `prefix` with its LastModified timestamp, following every page R2
+        returns (at most 1,000 per page). Raises StorageUnavailable, or boto's error. A truncated
+        page with no token raises RuntimeError so callers never act on a partial listing."""
+        objects: list[StoredObject] = []
         request: dict[str, str] = {"Bucket": self._bucket, "Prefix": prefix}
         try:
             while True:
                 page = self._client.list_objects_v2(**request)
-                keys.extend(item["Key"] for item in page.get("Contents", []))
+                objects.extend(
+                    StoredObject(key=item["Key"], last_modified=item.get("LastModified"))
+                    for item in page.get("Contents", [])
+                )
                 if not page.get("IsTruncated"):
-                    return keys
+                    return objects
                 token = page.get("NextContinuationToken")
                 if not token:
                     raise RuntimeError(f"R2 cut the list of {prefix} short with no next page")
                 request["ContinuationToken"] = token
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, prefix) from error
+
+    def list(self, prefix: str) -> list[str]:
+        """Every key under `prefix`, following each page R2 returns."""
+        return [obj.key for obj in self.list_objects(prefix)]
 
     def reachable(self) -> bool:
         """True when R2 answers the probe with NoSuchKey or the object, so it is up and accepts

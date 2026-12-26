@@ -242,3 +242,21 @@ def test_a_failed_send_leaves_the_reference_pending(faces_found):
     # The decision and the send commit together, or neither does.
     assert store.state.references[reference_id]["status"] == "pending"
     assert list(store.state.messages) == [msg_id]
+
+
+def test_an_oversized_reference_is_rejected_as_failed_on_try_1(faces_found):
+    from app.storage import MAX_AUX_UPLOAD_BYTES
+
+    faces_found(ONE)
+    store, storage = FakeStore(), FakeStorage()
+    reference_id, msg_id = reference(store, storage)
+    photo_key = store.state.references[reference_id]["photo_key"]
+    storage.objects[photo_key] = b"x" * (MAX_AUX_UPLOAD_BYTES + 1)
+    worker = make_worker(store, storage)
+
+    drain(worker)
+
+    row = store.state.references[reference_id]
+    assert (row["status"], row["reject_reason"]) == ("rejected", "failed")
+    assert store.state.archived[msg_id].read_ct == 1
+    assert [c["kind"] for c in worker.report.calls] == ["object_too_large"]

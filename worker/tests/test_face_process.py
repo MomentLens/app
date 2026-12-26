@@ -25,13 +25,14 @@ BOXES = [
     [272, 64, 352, 176, 0.9],
     [496, 64, 576, 176, 0.9],
 ]
-# A pixel square inside each face's ellipse, as (y0, y1, x0, x1), full size and at 300x240.
+# A pixel square inside each face's ellipse, as (y0, y1, x0, x1), full size (640x512) and at
+# 600x480 (the 600 px thumbnail scale: 15/16 of full size, D-213).
 CORES = [(100, 140, 68, 108), (100, 140, 292, 332), (100, 140, 516, 556)]
-THUMB_CORES = [(48, 64, 33, 49), (48, 64, 138, 154), (48, 64, 243, 259)]
+THUMB_CORES = [(96, 128, 66, 98), (96, 128, 276, 308), (96, 128, 486, 518)]
 # A blur region clear of every face: pixels 160..480 across, 320..448 down.
 REGION = (0.25, 0.625, 0.5, 0.25)
 REGION_CORE = (336, 432, 176, 464)
-REGION_THUMB_CORE = (160, 200, 84, 216)
+REGION_THUMB_CORE = (320, 400, 168, 432)
 
 
 def embedding(i):
@@ -90,16 +91,22 @@ def attempt_of(key: str) -> str:
     return match.group(1)
 
 
+def _decode_any(data: bytes) -> np.ndarray:
+    decoded = images.cv2.imdecode(np.frombuffer(data, np.uint8), images.DECODE_FLAGS)
+    assert decoded is not None
+    return decoded.astype(int)
+
+
 def pixels(storage, key):
-    return images.decode(storage.objects[key]).astype(int)
+    return _decode_any(storage.objects[key])
 
 
 def plain(storage, media_id):
     """The upload as the worker would encode it with nothing blurred: full size, then thumbnail."""
     image = images.decode(storage.objects[f"{media_id}/upload.jpg"])
     return (
-        images.decode(blur.encode_full(image)).astype(int),
-        images.decode(blur.thumbnail(image)).astype(int),
+        _decode_any(blur.encode_full(image)),
+        _decode_any(blur.thumbnail(image)),
     )
 
 
@@ -650,3 +657,52 @@ def test_lost_db_connection_during_face_process_commit_deletes_nothing(detected)
 
     assert len(storage.puts) == 2
     assert storage.deletes == []
+
+
+def test_oversized_upload_archives_on_try_1_before_decoding(detected):
+    from app.storage import MAX_PHOTO_BYTES
+
+    loaded = detected()
+    store, storage = FakeStore(), FakeStorage()
+    media_id, _, msg_id = photo(store, storage)
+    storage.objects[f"{media_id}/upload.jpg"] = b"x" * (MAX_PHOTO_BYTES + 1)
+    worker = make_worker(store, storage)
+
+    drain(worker)
+
+    assert store.state.archived[msg_id].read_ct == 1
+    assert store.state.media[media_id]["processed_at"] is None
+    assert loaded.detector.calls == 0
+    assert worker.report.calls[0]["kind"] == "object_too_large"
+
+
+def test_photo_over_2048px_writes_public_and_subject_display_files(detected, threshold):
+    # A 2400x1600 photo (> 2048 px) with one DNP subject writes full, 600 px thumb, AND 2048 px
+    # display files for both public and the subject, with matching attempt tokens (D-213).
+    detected([[200, 200, 500, 500, 0.9]])
+    store, storage = FakeStore(), FakeStorage()
+    event_id = uuid4()
+    upload = noise_jpeg(2400, 1600)
+    media_id = store.add_media(event_id=event_id, content_hash=hashlib.sha256(upload).hexdigest())
+    storage.objects[f"{media_id}/upload.jpg"] = upload
+    subject = store.add_member(event_id, embedding(0), dnp=True)
+    store.send({"job": "face_process", "media_id": str(media_id)})
+
+    drain(make_worker(store, storage))
+
+    row = store.state.media[media_id]
+    attempt = attempt_of(row["public_key"])
+    assert row["public_display_key"] == f"{media_id}/public_display_v1_{attempt}.jpg"
+    (own,) = store.state.subjects[media_id]
+    assert own.subject_id == subject
+    assert own.variant_display_key == f"{media_id}/{subject}_display_v1_{attempt}.jpg"
+    pub_disp = pixels(storage, row["public_display_key"])
+    sub_disp = pixels(storage, own.variant_display_key)
+    assert max(pub_disp.shape[:2]) == 2048 and max(sub_disp.shape[:2]) == 2048
+    # Public display blurs the face, subject display leaves their own face clear.
+    scale = 2048 / 2400
+    y0, y1 = int(250 * scale), int(450 * scale)
+    x0, x1 = int(250 * scale), int(450 * scale)
+    ref_disp = _decode_any(blur.display(images.decode(upload)))
+    assert np.abs(pub_disp[y0:y1, x0:x1] - ref_disp[y0:y1, x0:x1]).mean() > 20
+    assert np.abs(sub_disp[y0:y1, x0:x1] - ref_disp[y0:y1, x0:x1]).mean() < 3

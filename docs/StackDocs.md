@@ -136,8 +136,6 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 
 | Dependency | Pin | Docs | Migration guide | llms.txt |
 |---|---|---|---|---|
-| fastapi | ==0.165.0 | https://fastapi.tiangolo.com/ | - | - |
-| uvicorn | ==0.54.0 | https://uvicorn.dev/ | - | - |
 | psycopg | ==3.3.9 | https://psycopg.org/psycopg3/docs/ | - | - |
 | psycopg-binary | ==3.3.9 | https://psycopg.org/psycopg3/docs/ | - | - |
 | boto3 | ==1.44.12 | https://docs.aws.amazon.com/boto3/latest/ | - | - |

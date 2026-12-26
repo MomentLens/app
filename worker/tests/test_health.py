@@ -1,4 +1,5 @@
-"""/health: no auth and no data, 200 while the loop runs and 503 once it stopped (D-123)."""
+"""Stdlib /health: no auth, no data, no FastAPI/uvicorn, 200 while the loop runs and 503 once it
+stopped (D-123, D-213)."""
 
 import json
 import socket
@@ -8,12 +9,13 @@ import urllib.request
 
 import pytest
 
-from app.main import HealthServerError, create_app, start_health_server
+from app.health import HealthServerError, start_health_server
 
 
-def get(port):
+def get(port, path="/health"):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as response:
+        with opener.open(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())
@@ -21,25 +23,22 @@ def get(port):
 
 def test_answers_200_while_the_loop_runs_and_503_once_it_stopped():
     running = threading.Event()
-    server = start_health_server(create_app(running), "127.0.0.1", 0)
+    server = start_health_server(running, "127.0.0.1", 0)
     try:
-        port = server.servers[0].sockets[0].getsockname()[1]
-
-        assert get(port) == (503, {"status": "stopped"})
+        assert get(server.port) == (503, {"status": "stopped"})
         running.set()
-        assert get(port) == (200, {"status": "ok"})
+        assert get(server.port) == (200, {"status": "ok"})
         running.clear()
-        assert get(port) == (503, {"status": "stopped"})
+        assert get(server.port) == (503, {"status": "stopped"})
+        assert get(server.port, "/other") == (404, {"error": "not_found"})
     finally:
-        server.should_exit = True
+        server.stop()
 
 
-# uvicorn ends its thread with SystemExit when it cannot bind, which is what this test wants.
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_taken_port_stops_startup():
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = taken.getsockname()[1]
         with pytest.raises(HealthServerError):
-            start_health_server(create_app(threading.Event()), "127.0.0.1", port)
+            start_health_server(threading.Event(), "127.0.0.1", port)

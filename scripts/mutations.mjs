@@ -216,15 +216,16 @@ export const BUGS = [
     inv: [2],
     what: 'The replaced public files stay in R2',
     file: 'worker/app/variants.py',
-    find: '    replaced = [row.public_key, row.public_thumb_key]',
-    put: '    replaced = []',
+    find: '    replaced: list[str | None] = [row.public_key, row.public_thumb_key, row.public_display_key]',
+    put: '    replaced: list[str | None] = []',
   },
   {
     id: 'worker-old-subject-kept',
     inv: [2],
     what: 'The replaced subject files stay in R2',
     file: 'worker/app/variants.py',
-    find: `    replaced += [k for s in old_subjects for k in (s.variant_key, s.variant_thumb_key)]
+    find: `    for s in old_subjects:
+        replaced.extend([s.variant_key, s.variant_thumb_key, s.variant_display_key])
 `,
     put: '',
   },
@@ -317,16 +318,40 @@ export const BUGS = [
     inv: [13],
     what: 'The row of a blurred photo keeps the unblurred thumbnail',
     file: 'worker/app/variants.py',
-    find: 'return Files(public_key, public_thumb_key, subjects, written=written)',
-    put: 'return Files(public_key, f"{media_id}/upload_thumb.webp", subjects, written=written)',
+    find: `    return Files(
+        public_key,
+        public_thumb_key,
+        subjects,
+        public_display_key=public_display_key,
+        written=written,
+    )`,
+    put: `    return Files(
+        public_key,
+        f"{media_id}/upload_thumb.webp",
+        subjects,
+        public_display_key=public_display_key,
+        written=written,
+    )`,
   },
   {
     id: 'worker-row-keeps-upload',
     inv: [3],
     what: 'The row of a blurred photo keeps the unblurred upload',
     file: 'worker/app/variants.py',
-    find: 'return Files(public_key, public_thumb_key, subjects, written=written)',
-    put: 'return Files(upload_key, public_thumb_key, subjects, written=written)',
+    find: `    return Files(
+        public_key,
+        public_thumb_key,
+        subjects,
+        public_display_key=public_display_key,
+        written=written,
+    )`,
+    put: `    return Files(
+        upload_key,
+        public_thumb_key,
+        subjects,
+        public_display_key=public_display_key,
+        written=written,
+    )`,
   },
   {
     id: 'worker-one-subject-only',
@@ -341,8 +366,8 @@ export const BUGS = [
     inv: [11],
     what: "Every subject's own file is a copy of the public one",
     file: 'worker/app/variants.py',
-    find: 'chosen.subjects[subject.subject_id])',
-    put: 'chosen.public)',
+    find: 'chosen.subjects[subject.subject_id],',
+    put: 'chosen.public,',
   },
   {
     id: 'worker-send-does-not-wait',
@@ -396,9 +421,10 @@ export const BUGS = [
     what: 'A photo rebuilt after its last region went keeps its version',
     suite: 'sql',
     file: 'worker/app/db.py',
-    find: `                " set public_key = %s, public_thumb_key = %s, variant_version = variant_version + 1"
+    find: `                " set public_key = %s, public_thumb_key = %s, public_display_key = %s,"
+                " variant_version = variant_version + 1,"
 `,
-    put: `                " set public_key = %s, public_thumb_key = %s"
+    put: `                " set public_key = %s, public_thumb_key = %s, public_display_key = %s,"
 `,
   },
   {
@@ -588,23 +614,37 @@ export const BUGS = [
     inv: [12],
     what: 'A worker that loses the version check on a photo with nothing to blur deletes the upload',
     file: 'worker/app/variants.py',
-    find: 'return Files(upload_key, public_thumb_key, [], written=(public_thumb_key,))',
-    put: 'return Files(upload_key, public_thumb_key, [], written=(upload_key, public_thumb_key))',
+    find: '        written_clear: list[str] = [public_thumb_key]',
+    put: '        written_clear: list[str] = [upload_key, public_thumb_key]',
   },
   {
     id: 'worker-clear-photo-client-thumb',
     inv: [13],
     what: "A photo with nothing to blur publishes the phone's thumbnail",
     file: 'worker/app/variants.py',
-    find: 'return Files(upload_key, public_thumb_key, [], written=(public_thumb_key,))',
-    put: 'return Files(upload_key, f"{media_id}/upload_thumb.webp", [], written=(public_thumb_key,))',
+    find: `        return Files(
+            upload_key,
+            public_thumb_key,
+            [],
+            public_display_key=public_display_key,
+            written=tuple(written_clear),
+        )`,
+    put: `        return Files(
+            upload_key,
+            f"{media_id}/upload_thumb.webp",
+            [],
+            public_display_key=public_display_key,
+            written=tuple(written_clear),
+        )`,
   },
   {
     id: 'worker-clear-photo-thumb-unwritten',
     inv: [1, 13],
     what: 'A photo with nothing to blur commits a thumbnail that never went to R2',
     file: 'worker/app/variants.py',
-    find: `        writer.put(public_thumb_key, blur.thumbnail(image), "image/webp")
+    find: `            sends.append(
+                pool.submit(writer.put, public_thumb_key, blur.thumbnail(image), "image/webp")
+            )
 `,
     put: '',
   },
