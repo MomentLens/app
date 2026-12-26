@@ -26,7 +26,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildIndex, FILES, tokens, AMENDED, VERB_CLAUSE } from './docindex.mjs';
+import { buildIndex, FILES, tokens, AMENDED, VERB_CLAUSE, unknownDecisions } from './docindex.mjs';
 import { stackErrors } from './stackdocs.mjs';
 
 // Anchored to this file, not the shell's directory, so `node ../../scripts/doc.mjs D-57`
@@ -626,6 +626,8 @@ verbs.check = () => {
   // Every direct dependency has a row in docs/StackDocs.md at its pinned major, and CI runs the
   // Node devEngines.runtime pins (D-199).
   e.push(...stackErrors(root));
+  // The docs' own citations are checked above. Code and comments cite decisions too.
+  e.push(...unknownDecisions(new Set(Object.values(C).map((c) => c.key))));
   if (e.length) {
     console.log(`docs:check FAILED, ${e.length} error(s)`);
     for (const x of e) console.log(`  ${x.code}  ${x.file}:${x.line}  ${x.msg}`);
