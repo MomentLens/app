@@ -1,9 +1,13 @@
 import { z } from 'zod';
 
 import { PresignedImage } from './image';
+import { safeText } from './text';
 
 /** At most 15 sub-events per event, and at least one (spec §4.17, D-88). */
 export const MAX_SUB_EVENTS = 15;
+
+/** The most events one GET /events page holds (D-213). */
+export const MAX_EVENTS_PAGE = 50;
 
 /** The event's span, first sub-event start to last sub-event end, is at most 336 hours (D-110). */
 export const MAX_EVENT_SPAN_MS = 14 * 24 * 60 * 60 * 1000;
@@ -26,29 +30,19 @@ export const VERIFICATION_RADIUS_DEFAULT_M = 200;
 const NAME_MAX = 80;
 const DESCRIPTION_MAX = 500;
 
-// Trimmed as `String.prototype.trim` trims, then bounded in code points as Postgres
-// `char_length` counts them. `.max()` counts UTF-16 units and would reject an emoji name the
-// database accepts (see `FullName`). The API sends `create_event` only values this parsed, so
-// the migration's checks bound the length and never trim.
-function boundedText(min: number, max: number) {
-  return z
-    .string()
-    .trim()
-    .min(min)
-    .refine((text) => Array.from(text).length <= max, {
-      message: `Too big: expected at most ${max} characters`,
-    });
-}
-
 /**
  * The name of an event, one of its venues or one of its sub-events: trimmed, then 1 to 80
- * characters (D-110).
+ * characters with no NUL, lone surrogates, control characters, or invisible-only content
+ * (D-110, D-213).
  */
-export const EventName = boundedText(1, NAME_MAX);
+export const EventName = safeText(1, NAME_MAX);
 export type EventName = z.infer<typeof EventName>;
 
-/** An event's or a sub-event's description: trimmed, at most 500 characters (D-110). */
-export const EventDescription = boundedText(0, DESCRIPTION_MAX);
+/**
+ * An event's or a sub-event's description: trimmed, at most 500 characters, allowing newlines while
+ * refusing NUL, lone surrogates, disallowed controls, and invisible-only content (D-110, D-213).
+ */
+export const EventDescription = safeText(0, DESCRIPTION_MAX, { allowNewlines: true });
 export type EventDescription = z.infer<typeof EventDescription>;
 
 /**
@@ -281,9 +275,19 @@ export type MarkEventViewedResponse = z.infer<typeof MarkEventViewedResponse>;
  *   leaves both lists sends the app back to the Events list.
  * - A blocked or removed membership lists nothing in either.
  */
+/**
+ * GET /events query parameters (D-213). Omitting `cursor` returns the first page of up to
+ * `MAX_EVENTS_PAGE` events together with `joinRequests`.
+ */
+export const ListEventsRequest = z.strictObject({
+  cursor: z.string().min(1).optional(),
+});
+export type ListEventsRequest = z.infer<typeof ListEventsRequest>;
+
 export const ListEventsResponse = z.object({
   events: z.array(EventListItem),
   joinRequests: z.array(JoinRequest),
+  nextCursor: z.string().min(1).nullable().optional(),
 });
 export type ListEventsResponse = z.infer<typeof ListEventsResponse>;
 
@@ -373,9 +377,15 @@ export const SetEventCoverRequest = z.object({
 });
 export type SetEventCoverRequest = z.infer<typeof SetEventCoverRequest>;
 
-/** PUT /events/{eventId}/cover. The new cover, presigned for the caller. */
+/**
+ * PUT /events/{eventId}/cover. The cover presigned for the Admin who uploaded it. `coverStatus`
+ * reports whether `cover_process` is still blurring detected faces (`processing`) or has finished
+ * (`ready`); invite previews and event reads show the cover only once `cover_process` finishes
+ * (D-213).
+ */
 export const SetEventCoverResponse = z.object({
   cover: PresignedImage,
+  coverStatus: z.enum(['processing', 'ready']).optional(),
 });
 export type SetEventCoverResponse = z.infer<typeof SetEventCoverResponse>;
 

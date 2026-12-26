@@ -8,21 +8,26 @@ import { FullName } from './profile';
  * and `width` and `height` its size, all between 0 and 1. One rectangle fits every file the worker
  * writes for the photo, whatever its pixel size (D-99).
  *
- * - The rectangle has a size and stays on the image: `width` and `height` are above 0, and
- *   `x + width` and `y + height` are at most 1. `manual_blur_region`'s check constraint refuses
- *   the same rectangles, so a client that skips this schema still cannot store one.
+ * - The rectangle has a size and stays on the image: `width` and `height` are at least
+ *   `MIN_BLUR_FRACTION` (0.01, 1% of each edge, amending D-170 per D-213), and `x + width` and
+ *   `y + height` are at most 1. `manual_blur_region`'s check constraints refuse the same
+ *   rectangles, so a client that skips this schema still cannot store one.
  * - The app clamps a drag to the image before it sends one, because a rounding error at an edge
  *   would otherwise make `x + width` come out a hair above 1 and draw a 400.
- * - The server sets no minimum size. The drawing screen ignores a drag shorter than about 24
- *   points (D-170).
+ * - The drawing screen ignores a drag shorter than about 24 points (D-170).
  */
+export const MIN_BLUR_FRACTION = 0.01;
+
+/** The most blur regions one GET /media/{mediaId}/blur-regions page holds (D-213). */
+export const MAX_BLUR_REGIONS_PAGE = 50;
+
 const Fraction = z.number().min(0).max(1);
 
 const rectShape = {
   x: Fraction,
   y: Fraction,
-  width: Fraction.positive(),
-  height: Fraction.positive(),
+  width: Fraction.min(MIN_BLUR_FRACTION),
+  height: Fraction.min(MIN_BLUR_FRACTION),
 };
 
 interface Rect {
@@ -111,7 +116,17 @@ export type AddBlurRegionRequest = z.infer<typeof AddBlurRegionRequest>;
  *   region, a departed drawer's included (D-170).
  * - A closed album takes it.
  */
+/**
+ * GET /media/{mediaId}/blur-regions query parameters (D-213). Omitting `cursor` returns the first
+ * page of up to `MAX_BLUR_REGIONS_PAGE` regions, oldest first.
+ */
+export const ListBlurRegionsRequest = z.strictObject({
+  cursor: z.string().min(1).optional(),
+});
+export type ListBlurRegionsRequest = z.infer<typeof ListBlurRegionsRequest>;
+
 export const ListBlurRegionsResponse = z.object({
   regions: z.array(BlurRegion),
+  nextCursor: z.string().min(1).nullable().optional(),
 });
 export type ListBlurRegionsResponse = z.infer<typeof ListBlurRegionsResponse>;

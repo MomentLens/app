@@ -368,8 +368,8 @@ def test_delete_media_rows_deletes_the_photos_rows_and_leaves_a_neighbours(conn,
                 m,
                 640,
                 480,
-                f"{m}/public_v1.jpg",
-                f"{m}/public_thumb_v1.webp",
+                f"{m}/public_v1_{ATTEMPT}.jpg",
+                f"{m}/public_thumb_v1_{ATTEMPT}.webp",
                 [face(0, subject_id, 0.93), face(1)],
                 [subject_row(m, subject_id, 1)],
             )
@@ -439,11 +439,19 @@ def test_finish_blur_region_points_the_row_at_new_keys_and_keeps_processed_at(
 
     with store.transaction() as tx:
         assert tx.finish_blur_region(
-            media_id, 2, f"{media_id}/public_v3.jpg", f"{media_id}/public_thumb_v3.webp", []
+            media_id,
+            2,
+            f"{media_id}/public_v3_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v3_{ATTEMPT}.webp",
+            [],
         )
 
     row = media_row(conn, media_id)
-    assert row[2:5] == (f"{media_id}/public_v3.jpg", f"{media_id}/public_thumb_v3.webp", 3)
+    assert row[2:5] == (
+        f"{media_id}/public_v3_{ATTEMPT}.jpg",
+        f"{media_id}/public_thumb_v3_{ATTEMPT}.webp",
+        3,
+    )
     assert processed_at(conn, media_id) == before
 
 
@@ -602,8 +610,8 @@ def test_clustered_faces_reads_the_events_unknown_clusters(conn, store, media_id
             media_id,
             1,
             1,
-            f"{media_id}/public_v1.jpg",
-            f"{media_id}/public_thumb_v1.webp",
+            f"{media_id}/public_v1_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
             [face(0, cluster_id=cluster), face(1)],
             [],
         )
@@ -620,7 +628,7 @@ def test_clustered_faces_reads_the_events_unknown_clusters(conn, store, media_id
 
 
 def test_archive_clears_processed_at_in_the_same_transaction(conn, store, media_id):
-    conn.execute("update public.media set processed_at = now() where id = %s", (media_id,))
+    publish(conn, media_id)
     msg_id = send(conn, store, {"job": "blur_region", "media_id": str(media_id)})
     store.read(120)
 
@@ -633,7 +641,7 @@ def test_archive_clears_processed_at_in_the_same_transaction(conn, store, media_
 
 
 def test_a_failed_archive_leaves_processed_at_set(conn, store, media_id, monkeypatch):
-    conn.execute("update public.media set processed_at = now() where id = %s", (media_id,))
+    publish(conn, media_id)
     msg_id = send(conn, store, {"job": "blur_region", "media_id": str(media_id)})
 
     def fail(*_args):
@@ -656,8 +664,9 @@ def test_archive_deletes_a_gone_rows_message_as_done(conn, store):
 
 
 def test_archive_deletes_a_deleted_photos_message_as_done(conn, store, media_id):
+    publish(conn, media_id)
     conn.execute(
-        "update public.media set processed_at = now(), deleted_at = now() where id = %s",
+        "update public.media set deleted_at = now() where id = %s",
         (media_id,),
     )
     msg_id = send(conn, store, {"job": "blur_region", "media_id": str(media_id)})
@@ -669,7 +678,7 @@ def test_archive_deletes_a_deleted_photos_message_as_done(conn, store, media_id)
 
 
 def test_archive_keeps_media_delete_on_a_live_row_and_leaves_processed_at(conn, store, media_id):
-    conn.execute("update public.media set processed_at = now() where id = %s", (media_id,))
+    publish(conn, media_id)
     msg_id = send(conn, store, {"job": "media_delete", "media_id": str(media_id)})
 
     result = store.archive(msg_id, media_id, gone_is_done=True, deletes_media=True)
@@ -1379,8 +1388,14 @@ CLEAR_CLIENT_THUMBNAILS = (
 
 def old_photo(conn, media_id, *, published=True, deleted=False):
     """The row as a worker from before S-40 left it: the phone's own thumbnail is the public one.
-    The check is dropped for the insert and put back NOT VALID, as S-40's first migration did."""
-    conn.execute("alter table public.media drop constraint media_public_thumb_not_upload_check")
+    Drops S-40/S-41 media key checks for the insert and puts back the S-40 check NOT VALID,
+    simulating the pre-backfill schema state."""
+    conn.execute(
+        "alter table public.media"
+        " drop constraint media_public_thumb_not_upload_check,"
+        " drop constraint media_public_thumb_key_check,"
+        " drop constraint media_published_keys_check"
+    )
     conn.execute(
         "update public.media set public_key = upload_key, public_thumb_key = upload_thumb_key,"
         " variant_version = 1, processed_at = case when %s then now() end,"
@@ -1521,3 +1536,206 @@ def test_dnp_shared_faces_are_hidden_from_album_people_and_photo_faces(conn, med
         assert photo_faces == [
             {"kind": "person", "user_id": str(clear_user), "full_name": "Clear C"}
         ]
+
+
+def test_s41_media_and_dnp_subject_key_display_and_publish_checks(conn, media_id):
+    other = uuid4()
+    bad_updates = [
+        (
+            "update public.media set public_key = %s where id = %s",
+            (f"{media_id}/public_v1.jpg", media_id),
+        ),
+        (
+            "update public.media set public_key = %s where id = %s",
+            (f"{other}/public_v1_{ATTEMPT}.jpg", media_id),
+        ),
+        (
+            "update public.media set public_thumb_key = %s where id = %s",
+            (f"{media_id}/public_thumb_v1.webp", media_id),
+        ),
+        (
+            "update public.media set public_display_key = %s where id = %s",
+            (f"{media_id}/public_display_v1.jpg", media_id),
+        ),
+        (
+            "update public.media set processed_at = now() where id = %s",
+            (media_id,),
+        ),
+        (
+            "update public.media set public_key = upload_key,"
+            " public_thumb_key = %s, variant_version = 0, processed_at = now() where id = %s",
+            (f"{media_id}/public_thumb_v1_{ATTEMPT}.webp", media_id),
+        ),
+    ]
+    for query, params in bad_updates:
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(query, params)
+
+    # Valid display key passes alongside valid public/thumb keys and version >= 1.
+    conn.execute(
+        "update public.media set public_key = %s, public_thumb_key = %s,"
+        " public_display_key = %s, variant_version = 1, processed_at = now() where id = %s",
+        (
+            f"{media_id}/public_v1_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v1_{ATTEMPT}.webp",
+            f"{media_id}/public_display_v1_{ATTEMPT}.jpg",
+            media_id,
+        ),
+    )
+
+    subject_id = new_subject(conn)
+    # Mismatched attempt token on variant_display_key is refused; matching passes.
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "insert into public.dnp_subject"
+            " (media_id, subject_id, variant_key, variant_thumb_key, variant_display_key)"
+            " values (%s, %s, %s, %s, %s)",
+            (
+                media_id,
+                subject_id,
+                f"{media_id}/{subject_id}_v1_{ATTEMPT}.jpg",
+                f"{media_id}/{subject_id}_thumb_v1_{ATTEMPT}.webp",
+                f"{media_id}/{subject_id}_display_v1_ffffffffffff.jpg",
+            ),
+        )
+    conn.execute(
+        "insert into public.dnp_subject"
+        " (media_id, subject_id, variant_key, variant_thumb_key, variant_display_key)"
+        " values (%s, %s, %s, %s, %s)",
+        (
+            media_id,
+            subject_id,
+            f"{media_id}/{subject_id}_v1_{ATTEMPT}.jpg",
+            f"{media_id}/{subject_id}_thumb_v1_{ATTEMPT}.webp",
+            f"{media_id}/{subject_id}_display_v1_{ATTEMPT}.jpg",
+        ),
+    )
+
+
+def test_s41_manual_blur_region_min_size_check(conn, media_id):
+    publish(conn, media_id)
+    for w, h in ((0.009, 0.05), (0.05, 0.009)):
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+            add_region(conn, media_id, 0.1, 0.1, w, h)
+    add_region(conn, media_id, 0.1, 0.1, 0.01, 0.01)
+
+
+def test_s41_cover_blur_columns_and_set_event_cover(conn, media_id):
+    event_id = conn.execute(
+        "select event_id from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    cover_key = f"events/{event_id}/cover_{uuid4()}.jpg"
+    first = conn.execute(
+        "select outcome, cover_version, cover_processed_at, message_id"
+        " from public.set_event_cover(%s, %s)",
+        (event_id, cover_key),
+    ).fetchone()
+    assert first[0] == "updated" and first[1] == 1 and first[2] is None and first[3] is not None
+
+    # Repeat with same key is idempotent and enqueues nothing.
+    repeat = conn.execute(
+        "select outcome, cover_version, cover_processed_at, message_id"
+        " from public.set_event_cover(%s, %s)",
+        (event_id, cover_key),
+    ).fetchone()
+    assert repeat == ("unchanged", 1, None, None)
+
+    # Publishing cover_processed_at without cover_public_key is refused; malformed key is refused.
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "update public.event set cover_processed_at = now() where id = %s", (event_id,)
+        )
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "update public.event set cover_public_key = %s where id = %s",
+            (f"events/{event_id}/cover_public_v1.jpg", event_id),
+        )
+
+    # Worker finishes cover_process and sets cover_public_key + cover_processed_at.
+    conn.execute(
+        "update public.event set cover_public_key = %s, cover_processed_at = now() where id = %s",
+        (f"events/{event_id}/cover_public_v1_{ATTEMPT}.jpg", event_id),
+    )
+
+    # Foreign event key raises invalid_parameter_value; deleted event answers not_found.
+    with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InvalidParameterValue):
+        conn.execute(
+            "select * from public.set_event_cover(%s, %s)",
+            (event_id, f"events/{uuid4()}/cover_{uuid4()}.jpg"),
+        )
+    conn.execute("update public.event set deleted_at = now() where id = %s", (event_id,))
+    deleted_res = conn.execute(
+        "select outcome from public.set_event_cover(%s, %s)",
+        (event_id, f"events/{event_id}/cover_{uuid4()}.jpg"),
+    ).fetchone()
+    assert deleted_res == ("not_found",)
+
+
+def test_s41_enqueue_unpublished_reprocesses_and_retention_helpers(conn, media_id):
+    event_id = conn.execute(
+        "select event_id from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    # Unprocessed version-0 upload does not trigger the sweep.
+    before = conn.execute(
+        "select count(*) from pgmq.q_jobs where message->>'job' = 'reprocess'"
+        " and message->>'event_id' = %s",
+        (str(event_id),),
+    ).fetchone()[0]
+    assert before == 0
+    conn.execute("select public.enqueue_unpublished_reprocesses()")
+    after_v0 = conn.execute(
+        "select count(*) from pgmq.q_jobs where message->>'job' = 'reprocess'"
+        " and message->>'event_id' = %s",
+        (str(event_id),),
+    ).fetchone()[0]
+    assert after_v0 == 0
+
+    # Versioned photo whose processed_at was cleared triggers exactly one sweep job, idempotently.
+    publish(conn, media_id, version=1)
+    conn.execute("update public.media set processed_at = null where id = %s", (media_id,))
+    conn.execute("select public.enqueue_unpublished_reprocesses()")
+    conn.execute("select public.enqueue_unpublished_reprocesses()")
+    queued = conn.execute(
+        "select count(*) from pgmq.q_jobs where message->>'job' = 'reprocess'"
+        " and message->>'event_id' = %s",
+        (str(event_id),),
+    ).fetchone()[0]
+    assert queued == 1
+
+    # Retention helpers keep active and in-window deleted events, and hard-delete expired ones.
+    assert (
+        conn.execute("select public.delete_expired_event(%s)", (event_id,)).fetchone()[0] is False
+    )
+    conn.execute(
+        "update public.event set deleted_at = now() - interval '13 days 23 hours' where id = %s",
+        (event_id,),
+    )
+    assert (
+        conn.execute("select public.delete_expired_event(%s)", (event_id,)).fetchone()[0] is False
+    )
+    assert (
+        conn.execute(
+            "select count(*) from public.expired_deleted_events() where id = %s", (event_id,)
+        ).fetchone()[0]
+        == 0
+    )
+
+    conn.execute(
+        "update public.event set deleted_at = now() - interval '14 days 1 minute' where id = %s",
+        (event_id,),
+    )
+    assert (
+        conn.execute(
+            "select count(*) from public.expired_deleted_events() where id = %s", (event_id,)
+        ).fetchone()[0]
+        == 1
+    )
+    assert conn.execute("select public.delete_expired_event(%s)", (event_id,)).fetchone()[0] is True
+    assert (
+        conn.execute("select count(*) from public.event where id = %s", (event_id,)).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute("select count(*) from public.media where id = %s", (media_id,)).fetchone()[0]
+        == 0
+    )
