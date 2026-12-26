@@ -1817,7 +1817,7 @@ export function registerPrivacyRlsTests(ctx: RlsEventHarness): void {
       const migration = readFileSync(
         path.resolve(
           __dirname,
-          '../../../../supabase/migrations/20261128144156_review_queue_admin_regions_kept.sql',
+          '../../../../../supabase/migrations/20261128144156_review_queue_admin_regions_kept.sql',
         ),
         'utf8',
       );
