@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { FullName, MAX_FILTER_LIST_PAGE } from '@momentlens/shared-types';
+import { StoredName, MAX_FILTER_LIST_PAGE } from '@momentlens/shared-types';
 import type {
   ListPeopleRequest,
   ListPeopleResponse,
@@ -43,7 +43,7 @@ const ListPeopleRpcResult = z.object({
   people: z.array(
     z.object({
       user_id: z.uuid(),
-      full_name: FullName,
+      full_name: StoredName,
       photo_count: z.int().positive(),
       avatar_key: z.string().nullable(),
       dnp_active: z.boolean(),
@@ -55,7 +55,7 @@ const ListPhotoFacesRpcResult = z
   .object({
     faces: z.array(
       z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('person'), user_id: z.uuid(), full_name: FullName }),
+        z.object({ kind: z.literal('person'), user_id: z.uuid(), full_name: StoredName }),
         z.object({ kind: z.literal('unknown'), cluster_id: z.uuid() }),
       ]),
     ),

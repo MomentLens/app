@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  FullName,
+  StoredName,
   InviteRole,
   MembershipRole,
   MembershipStatus,
@@ -35,7 +35,7 @@ const Cursor = z.strictObject({
   role: MembershipRole.nullable(),
   subEventId: z.uuid().nullable(),
   checkIn: z.enum(['checked_in', 'not_checked_in']).nullable(),
-  name: FullName,
+  name: StoredName,
   userId: z.uuid(),
 });
 type Cursor = z.infer<typeof Cursor>;
@@ -120,7 +120,7 @@ const MemberRow = z.object({
   access_version: Counter,
 });
 const AttendeeRow = MemberRow.omit({ status: true }).extend({
-  full_name: FullName,
+  full_name: StoredName,
   requested_at: z.string().transform(toTimestamp),
   avatar_key: z.string().nullable(),
   dnp_active: z.boolean(),

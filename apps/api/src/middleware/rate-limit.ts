@@ -1,12 +1,13 @@
-import type { Request, RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 
 import { authenticatedUser } from './auth';
 import { ApiError } from './errors';
 
 // In-memory sliding-window rate limits (backlog #6, Q8, D-213 amending D-115).
 //
-// - Failed invite lookups count per IP so unauthenticated brute-force scans are throttled while
-//   150 guests opening a valid invite over shared venue Wi-Fi never hit the limit.
+// - Failed invite lookups count per IP, so guessing codes is slow and 150 guests opening a valid
+//   invite over a venue's Wi-Fi do not count. Past the limit every lookup from that address waits,
+//   valid ones included, because only the lookup itself can tell them apart.
 // - Authenticated writes count per account (req.user.id), never per IP, so one guest on shared
 //   venue Wi-Fi cannot lock out other guests or the Admin.
 export interface RateLimiter {
@@ -84,6 +85,11 @@ class SlidingWindowBucket {
     return waitMs > 0 ? Math.max(1, Math.ceil(waitMs / 1000)) : null;
   }
 
+  // How many hits the longest window holds.
+  used(key: string): number {
+    return this.prune(key, this.now()).length;
+  }
+
   record(key: string): void {
     const current = this.now();
     const timestamps = this.prune(key, current);
@@ -92,6 +98,25 @@ class SlidingWindowBucket {
     }
     timestamps.push(current);
     this.hits.set(key, timestamps);
+  }
+}
+
+// How many requests each key has in the middle of being answered.
+class InFlight {
+  private readonly counts = new Map<string, number>();
+
+  count(key: string): number {
+    return this.counts.get(key) ?? 0;
+  }
+
+  // Holds a place until the response has gone or the caller has hung up.
+  hold(key: string, res: Response): void {
+    this.counts.set(key, this.count(key) + 1);
+    res.once('close', () => {
+      const left = this.count(key) - 1;
+      if (left > 0) this.counts.set(key, left);
+      else this.counts.delete(key);
+    });
   }
 }
 
@@ -117,17 +142,57 @@ function perAccountLimiter(
   };
 }
 
+// Counts the events an account made and nothing else: a body the contract refuses makes none, and
+// neither does the app's retry of a request whose answer was lost, which has the same requestId
+// (D-110). It runs after the body is read.
+function createEventLimiter(rule: WindowRule, now: () => number, message: string): RequestHandler {
+  const made = new SlidingWindowBucket([rule], now);
+  const requests = new SlidingWindowBucket([{ max: 1, windowMs: rule.windowMs }], now);
+  const inFlight = new InFlight();
+  return (req, res, next) => {
+    const { id } = authenticatedUser(req);
+    const { requestId } = (req.body ?? {}) as { requestId?: unknown };
+    const request = typeof requestId === 'string' ? `${id}:${requestId.toLowerCase()}` : null;
+    if (request !== null && requests.retryAfterSeconds(request) !== null) {
+      next();
+      return;
+    }
+    const retryAfter =
+      made.retryAfterSeconds(id) ?? (made.used(id) + inFlight.count(id) >= rule.max ? 1 : null);
+    if (retryAfter !== null) {
+      next(new ApiError('rate_limited', message, { retryAfterSeconds: retryAfter }));
+      return;
+    }
+    inFlight.hold(id, res);
+    res.once('close', () => {
+      // A caller who hung up before the answer may still have made an event, so that one counts.
+      if (res.writableFinished && res.statusCode !== 201) return;
+      made.record(id);
+      if (request !== null) requests.record(request);
+    });
+    next();
+  };
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+// From one address. A lookup takes milliseconds, so a venue's guests never have this many under way.
+const MAX_LOOKUPS_AT_ONCE = 40;
+
 export function createRateLimiter(options: { now?: () => number } = {}): RateLimiter {
   const now = options.now ?? (() => Date.now());
   const failedInviteBucket = new SlidingWindowBucket([{ max: 10, windowMs: MINUTE }], now);
+  const lookups = new InFlight();
 
   const failedInviteLookup: RequestHandler = (req, res, next) => {
     const ip = clientIp(req);
-    const retryAfter = failedInviteBucket.retryAfterSeconds(ip);
+    // A failure counts only once it is known, so without a cap on lookups under way a caller could
+    // send thousands of guesses at once and have each one answered.
+    const retryAfter =
+      failedInviteBucket.retryAfterSeconds(ip) ??
+      (lookups.count(ip) >= MAX_LOOKUPS_AT_ONCE ? 1 : null);
     if (retryAfter !== null) {
       next(
         new ApiError('rate_limited', 'Too many failed invite lookups', {
@@ -136,6 +201,7 @@ export function createRateLimiter(options: { now?: () => number } = {}): RateLim
       );
       return;
     }
+    lookups.hold(ip, res);
     res.once('finish', () => {
       if (res.statusCode === 404 || res.statusCode === 400) {
         failedInviteBucket.record(ip);
@@ -146,8 +212,8 @@ export function createRateLimiter(options: { now?: () => number } = {}): RateLim
 
   return {
     failedInviteLookup,
-    createEvent: perAccountLimiter(
-      [{ max: 5, windowMs: HOUR }],
+    createEvent: createEventLimiter(
+      { max: 5, windowMs: HOUR },
       now,
       'Too many events created; try again later',
     ),

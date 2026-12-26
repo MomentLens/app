@@ -31,6 +31,8 @@ import { createApi, pool, uniqueJpeg } from './lib/api.mjs';
 import { EVENT_SPAN_MS, replaceReason, statePath } from './lib/state.mjs';
 
 const UPLOADS_PER_EVENT = 2000;
+// PRIVACY_POLICY_VERSION in packages/shared-types/src/consent.ts.
+const PRIVACY_POLICY_VERSION = 1;
 const HOUR = 3600 * 1000;
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
@@ -133,6 +135,15 @@ async function joinAndCheckIn(event) {
     'GET invites',
   );
   const invite = invites.invites.find((i) => i.role === 'guest');
+  // The API refuses a join before consent (D-213). A repeat answers 200.
+  api.expect(
+    await api.call('POST', '/profiles/me/consent', {
+      token: guest.token,
+      body: { policyVersion: PRIVACY_POLICY_VERSION },
+    }),
+    [200, 201],
+    'Consent',
+  );
   const joined = api.expect(
     await api.call('POST', '/invites/join', { token: guest.token, body: { token: invite.token } }),
     [200, 201],
