@@ -196,8 +196,7 @@ export async function requireConsent(consent: ConsentStore, userId: string): Pro
 }
 
 // POST /profiles/me/consent (D-161). The contract has already refused any version but the current
-// one. `created` is false for a repeat, which answers as the first call did. Only the app checks
-// consent; no other endpoint reads it (spec §4.18).
+// one. `created` is false for a repeat, which answers as the first call did.
 export async function acceptConsent(
   consent: ConsentStore,
   userId: string,
