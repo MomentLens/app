@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getRandomValues } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
-import { createMMKV, deleteMMKV } from 'react-native-mmkv';
+import { createMMKV, deleteMMKV, existsMMKV } from 'react-native-mmkv';
 
 // The app's Supabase client, for Auth and nothing else until Realtime on `media` and `event` joins
 // it (root invariant 14). Every table read and write goes through the API.
@@ -113,19 +113,21 @@ function memoryStore(): AuthStore {
   };
 }
 
-const legacyMmkv = createMMKV({ id: LEGACY_STORE_ID });
-const legacySession = legacyMmkv.getString(STORAGE_KEY);
+let legacyMmkv = existsMMKV(LEGACY_STORE_ID) ? createMMKV({ id: LEGACY_STORE_ID }) : null;
+const legacySession = legacyMmkv?.getString(STORAGE_KEY);
 const encrypted = openStored();
 // With no key, a session from before S-41 stays where it is for one more launch.
-const mmkv: AuthStore = encrypted ?? (legacySession === undefined ? memoryStore() : legacyMmkv);
+const mmkv: AuthStore =
+  encrypted ?? (legacyMmkv === null || legacySession === undefined ? memoryStore() : legacyMmkv);
 
-// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`).
-if (encrypted !== null && legacySession !== undefined) {
-  if (encrypted.getString(STORAGE_KEY) === undefined) {
+// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`). The file itself goes: MMKV's
+// remove() and clearAll() only mark its contents as gone, and the tokens stayed readable in it.
+if (encrypted !== null && legacyMmkv !== null) {
+  if (legacySession !== undefined && encrypted.getString(STORAGE_KEY) === undefined) {
     encrypted.set(STORAGE_KEY, legacySession);
   }
-  legacyMmkv.remove(STORAGE_KEY);
-  legacyMmkv.clearAll();
+  legacyMmkv = null;
+  deleteMMKV(LEGACY_STORE_ID);
 }
 
 const authStorage = {
@@ -133,7 +135,7 @@ const authStorage = {
   setItem: (key: string, value: string) => mmkv.set(key, value),
   removeItem: (key: string) => {
     mmkv.remove(key);
-    legacyMmkv.remove(key);
+    legacyMmkv?.remove(key);
   },
 };
 
@@ -170,7 +172,7 @@ export function storedSessionUserId(): string | null {
 // auth-js's own signOut leaves the session behind (features/auth/logout.ts).
 export function removeStoredSession(): void {
   mmkv.remove(STORAGE_KEY);
-  legacyMmkv.remove(STORAGE_KEY);
+  legacyMmkv?.remove(STORAGE_KEY);
 }
 
 // Who was signed in when this JavaScript loaded, read before the client below exists. auth-js
