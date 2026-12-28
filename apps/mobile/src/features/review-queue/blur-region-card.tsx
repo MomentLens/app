@@ -19,7 +19,7 @@ import { GlassButton } from '@/components/ui/glass-button';
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { fullImageQuery } from '@/features/album/full-image';
 import { fitContain, fromFractions, type Size } from '@/features/blur-regions/geometry';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, thumbhashPlaceholder } from '@/lib/images';
 
 import { whenText } from './model';
 
@@ -163,6 +163,8 @@ function Outlined({
     <>
       <Image
         source={presignedSource(image)}
+        placeholder={thumbhashPlaceholder(image)}
+        placeholderContentFit="contain"
         contentFit="contain"
         transition={150}
         accessibilityIgnoresInvertColors

@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { BENCH_ENABLED, benchMarkOnce } from '@/lib/bench-marks';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, thumbhashPlaceholder } from '@/lib/images';
 
 interface PhotoTileProps {
   mediaId: string;
@@ -63,6 +63,8 @@ export const PhotoTile = memo(function PhotoTile({
       className="aspect-square w-full overflow-hidden bg-surfaceMuted active:opacity-80">
       <Image
         source={presignedSource(image)}
+        placeholder={thumbhashPlaceholder(image)}
+        placeholderContentFit="cover"
         // FlashList hands a scrolled-off tile to another photo. A new key clears the old picture at
         // once instead of keeping it until the new one loads. It carries `variant_version`, so a
         // regenerated photo clears the file from before the blur too (root invariant 2).

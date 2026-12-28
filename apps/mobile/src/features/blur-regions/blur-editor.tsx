@@ -21,7 +21,7 @@ import {
   type Size,
 } from '@/features/blur-regions/geometry';
 import type { PendingRegion } from '@/features/blur-regions/use-blur-regions';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, thumbhashPlaceholder } from '@/lib/images';
 
 export const NO_DRAFT: PointRect = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -134,6 +134,8 @@ export function BlurEditor({
         // The pixel size is not known yet: show the photo fitted, and measure it once it loads.
         <Image
           source={presignedSource(image)}
+          placeholder={thumbhashPlaceholder(image)}
+          placeholderContentFit="contain"
           contentFit="contain"
           style={StyleSheet.absoluteFill}
           accessibilityIgnoresInvertColors
@@ -155,6 +157,8 @@ export function BlurEditor({
             }}>
             <Image
               source={presignedSource(image)}
+              placeholder={thumbhashPlaceholder(image)}
+              placeholderContentFit="fill"
               contentFit="fill"
               style={StyleSheet.absoluteFill}
               accessibilityRole="image"

@@ -6,7 +6,7 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 
 import { GLYPH, Glyph } from '@/components/ui/glyph';
 import { fitContain, type Size } from '@/features/blur-regions/geometry';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, thumbhashPlaceholder } from '@/lib/images';
 
 import type { ViewerSlot } from './use-photo-viewer';
 
@@ -74,7 +74,8 @@ export const ZoomablePhoto = memo(function ZoomablePhoto({
       <Animated.View style={[StyleSheet.absoluteFill, zoomStyle]}>
         <Image
           source={presignedSource(image)}
-          placeholder={placeholder ? presignedSource(placeholder) : undefined}
+          // The album's thumbnail is sharper than the hash, so the hash only fills in without one.
+          placeholder={placeholder ? presignedSource(placeholder) : thumbhashPlaceholder(image)}
           placeholderContentFit="contain"
           contentFit="contain"
           transition={120}
@@ -120,6 +121,8 @@ export const ZoomablePhoto = memo(function ZoomablePhoto({
         {placeholder ? (
           <Image
             source={presignedSource(placeholder)}
+            placeholder={thumbhashPlaceholder(placeholder)}
+            placeholderContentFit="contain"
             contentFit="contain"
             style={StyleSheet.absoluteFill}
             accessibilityIgnoresInvertColors

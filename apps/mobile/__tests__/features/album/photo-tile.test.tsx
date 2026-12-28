@@ -4,9 +4,14 @@ import { createElement } from 'react';
 import { PhotoTile } from '@/features/album/photo-tile';
 import { renderer, type TestNode, type TestTree } from '../../../test-support/renderer';
 
-const mockImage = jest.fn((_props: { recyclingKey?: string }) => null);
+interface ImageProps {
+  recyclingKey?: string;
+  placeholder?: unknown;
+  placeholderContentFit?: string;
+}
+const mockImage = jest.fn((_props: ImageProps) => null);
 jest.mock('expo-image', () => ({
-  Image: (props: { recyclingKey?: string }) => mockImage(props),
+  Image: (props: ImageProps) => mockImage(props),
 }));
 jest.mock('@/components/ui/glyph', () => ({ GLYPH: { check: {} }, Glyph: () => null }));
 
@@ -84,5 +89,35 @@ it('drops the old picture when the tile is reused, and when the photo is regener
   expect(key()).toBe('b#v1');
   await renderer.act(() => tree.update(tile('b', 'b#v2')));
   expect(key()).toBe('b#v2');
+  await renderer.act(() => tree.unmount());
+});
+
+// S-55: the tile draws the hash that came with its own photo, cropped as the photo is, and a reused
+// tile never keeps the last photo's hash.
+it('draws the thumbhash of the photo it holds, and nothing for a photo without one', async () => {
+  const tile = (mediaId: string, thumbhash: string | null) =>
+    createElement(PhotoTile, {
+      mediaId,
+      image: { ...image, cacheKey: `${mediaId}#v1`, thumbhash },
+      onError: jest.fn(),
+      onPress: jest.fn(),
+      onToggle: jest.fn(),
+      onLongPress: jest.fn(),
+      selecting: false,
+      selected: false,
+    });
+  const props = () => mockImage.mock.calls.at(-1)![0];
+  let tree!: TestTree;
+  await renderer.act(() => {
+    tree = renderer.create(tile('a', 'hash-a'));
+  });
+  expect(props()).toMatchObject({
+    placeholder: { thumbhash: 'hash-a' },
+    placeholderContentFit: 'cover',
+  });
+  await renderer.act(() => tree.update(tile('b', 'hash-b')));
+  expect(props().placeholder).toEqual({ thumbhash: 'hash-b' });
+  await renderer.act(() => tree.update(tile('c', null)));
+  expect(props().placeholder).toBeUndefined();
   await renderer.act(() => tree.unmount());
 });

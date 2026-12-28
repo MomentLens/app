@@ -33,7 +33,7 @@ import { eventHref } from '@/features/event-shell/tabs';
 import { lostAccess, useEvent } from '@/features/event-shell/use-event';
 import { useTokenColor } from '@/hooks/use-token-color';
 import { byPlatform } from '@/lib/copy';
-import { presignedSource } from '@/lib/images';
+import { presignedSource, thumbhashPlaceholder } from '@/lib/images';
 
 import { BlurRegionCard } from './blur-region-card';
 import {
@@ -451,6 +451,8 @@ const FlaggedCard = memo(function FlaggedCard({
           {image ? (
             <Image
               source={presignedSource(image)}
+              placeholder={thumbhashPlaceholder(image)}
+              placeholderContentFit="cover"
               contentFit="cover"
               transition={150}
               accessibilityIgnoresInvertColors
