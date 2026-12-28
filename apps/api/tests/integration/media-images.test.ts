@@ -84,7 +84,7 @@ class FakeEvents implements EventStore {
   }
 }
 
-type MediaRow = Omit<MediaImagesRecord, 'variantKey' | 'variantThumbKey'>;
+type MediaRow = Omit<MediaImagesRecord, 'variantKey' | 'variantThumbKey' | 'variantThumbhash'>;
 
 // A dnp_subject row, keyed by the subject's user, the way the real store joins it through
 // subject.user_id (D-63).
@@ -93,6 +93,7 @@ interface SubjectFile {
   userId: string;
   variantKey: string;
   variantThumbKey: string;
+  variantThumbhash?: string | null;
 }
 
 class FakeMediaImagesStore implements MediaImagesStore {
@@ -113,6 +114,7 @@ class FakeMediaImagesStore implements MediaImagesStore {
             ...r,
             variantKey: own?.variantKey ?? null,
             variantThumbKey: own?.variantThumbKey ?? null,
+            variantThumbhash: own?.variantThumbhash ?? null,
           };
         }),
     );
@@ -524,7 +526,7 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
     return file;
   }
 
-  async function serve(token: string, mediaIds: string[], size: 'full' | 'thumbnail') {
+  async function serve(token: string, mediaIds: string[], size: 'full' | 'display' | 'thumbnail') {
     const res = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -682,6 +684,85 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
       }
     }
     expect(signedGets.some((k) => k.includes('upload'))).toBe(false);
+  });
+
+  // S-55. A thumbhash is a small picture of the photo, so a wrong one shows a face the file hides
+  // (D-57, D-191). Each test looks for the other hashes in the raw response, not only in its field.
+  describe('thumbhash', () => {
+    const PUBLIC_HASH = 'cHVibGljLXB1YmxpYy1wdWJsaWM=';
+    const B_HASH = 'Yi1iLWItYi1iLWItYi1iLWItYi0=';
+    const C_HASH = 'Yy1jLWMtYy1jLWMtYy1jLWMtYy0=';
+    const HASHES = [PUBLIC_HASH, B_HASH, C_HASH];
+    const SIZES = ['full', 'display', 'thumbnail'] as const;
+
+    async function expectOnly(token: string, row: MediaRow, hash: string | null) {
+      for (const size of SIZES) {
+        const { status, text, body } = await serve(token, [row.id], size);
+        expect(status).toBe(200);
+        expect(body?.images[row.id]?.thumbhash).toBe(hash);
+        for (const other of HASHES.filter((h) => h !== hash)) expect(text).not.toContain(other);
+      }
+    }
+
+    it('gives each of two subjects their own hash, and every other viewer the public one', async () => {
+      const row = { ...photo(ADMIN), publicThumbhash: PUBLIC_HASH };
+      mediaImagesStore.records = [row];
+      subjectIn(row, OTHER_GUEST).variantThumbhash = B_HASH;
+      subjectIn(row, GUEST).variantThumbhash = C_HASH;
+
+      await expectOnly('token-other-guest', row, B_HASH);
+      await expectOnly('token-guest', row, C_HASH);
+      await expectOnly('token-admin', row, PUBLIC_HASH);
+    });
+
+    it('gives a Photographer the public hash of their own upload, and their own hash when they are a subject in it', async () => {
+      const row = { ...photo(PHOTOGRAPHER), publicThumbhash: PUBLIC_HASH };
+      mediaImagesStore.records = [row];
+      subjectIn(row, OTHER_GUEST).variantThumbhash = B_HASH;
+      await expectOnly('token-photographer', row, PUBLIC_HASH);
+
+      subjectIn(row, PHOTOGRAPHER).variantThumbhash = C_HASH;
+      await expectOnly('token-photographer', row, C_HASH);
+    });
+
+    it('gives null when the served version has no hash, never the hash of another version', async () => {
+      const noOwnHash = { ...photo(ADMIN), publicThumbhash: PUBLIC_HASH };
+      const noPublicHash = { ...photo(ADMIN), publicThumbhash: null };
+      mediaImagesStore.records = [noOwnHash, noPublicHash];
+      subjectIn(noOwnHash, OTHER_GUEST).variantThumbhash = null;
+      subjectIn(noPublicHash, OTHER_GUEST).variantThumbhash = B_HASH;
+
+      await expectOnly('token-other-guest', noOwnHash, null);
+      await expectOnly('token-guest', noPublicHash, null);
+    });
+
+    it("gives no hash to a non-active member, for another event's photo, or to a Photographer who did not upload it", async () => {
+      const row = { ...photo(ADMIN), publicThumbhash: PUBLIC_HASH };
+      const elsewhere = { ...photo(ADMIN), eventId: otherEventId, publicThumbhash: PUBLIC_HASH };
+      mediaImagesStore.records = [row, elsewhere];
+      for (const user of [OTHER_GUEST, PHOTOGRAPHER, PENDING, BLOCKED, REMOVED, OUTSIDER]) {
+        subjectIn(row, user).variantThumbhash = B_HASH;
+        subjectIn(elsewhere, user).variantThumbhash = B_HASH;
+      }
+
+      for (const size of SIZES) {
+        const refused = [
+          ...(await Promise.all(
+            NOT_MEMBERS.map(async ([, token]) => ({
+              status: 403,
+              got: await serve(token, [row.id], size),
+            })),
+          )),
+          { status: 200, got: await serve('token-other-guest', [elsewhere.id], size) },
+          { status: 200, got: await serve('token-photographer', [row.id], size) },
+        ];
+        for (const { status, got } of refused) {
+          expect(got.status).toBe(status);
+          if (status === 200) expect(got.body?.images).toEqual({});
+          for (const hash of HASHES) expect(got.text).not.toContain(hash);
+        }
+      }
+    });
   });
 });
 
