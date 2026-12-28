@@ -40,6 +40,6 @@ Change nothing else on the Pixel. Do not install, uninstall or clear any app. Re
 
 ## Checking a rule
 
-Run `node scripts/doc.mjs hb §15.1 hb §15.2 hb §15.3 hb §15.4 hb §15.5 hb §15.6` once and number the rules as the section does. For every screen in your brief and every rule that applies to it, write one `RULE` line per platform: `pass`, `fail` or `n/a`. A fail is also a `FINDING` routed `S-54` (or `S-41:mobile` if it is a bug, not a rule miss), unless a Phase 10 slice already rewrites that screen: then route it to that slice and say so. A rule you could not check (a gesture you could not perform, a setting you could not change) is `n/a` with the reason in the evidence field, never `pass`.
+Run `node scripts/doc.mjs hb §15.1 hb §15.2 hb §15.3 hb §15.4 hb §15.5 hb §15.6` once and number the rules as the section does. For every screen in your brief and every rule that applies to it, write one `RULE` line per platform: `pass`, `fail` or `n/a`. A fail is also a `FINDING` routed `S-54` (or `S-41:mobile` if it is a bug, not a rule miss), unless a Phase 15 slice already rewrites that screen: then route it to that slice and say so. A rule you could not check (a gesture you could not perform, a setting you could not change) is `n/a` with the reason in the evidence field, never `pass`.
 
 Type size is S-43's (D-202): no rule line for it. Realtime and the "running late" state are not visible in the catalog: leave them to the code threads.

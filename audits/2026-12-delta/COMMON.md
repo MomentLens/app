@@ -21,7 +21,7 @@ Every finding is routed to the slice that will fix it. The synthesis files GitHu
 | `S-40` | anything that could publish an unblurred face, show a file or a row to the wrong person, or lose a photo. Each S-40 finding must say what negative test would fail before the fix and pass after it. |
 | `S-41:<area>` | everything else that is wrong in code that exists, by area: `api`, `db`, `worker`, `mobile`, `infra`, `tooling`, `docs` |
 | `S-54` | a screen that misses an hb §15 rule (screen threads only) |
-| `S-nn` | a later slice that rewrites this code anyway (Phases 10 to 15). Check with `node scripts/doc.mjs toc slices` and `node scripts/doc.mjs slice S-nn`. Name the slice only when its row clearly owns the code. |
+| `S-nn` | a later slice that rewrites this code anyway (Phase 10 or later). Check with `node scripts/doc.mjs toc slices` and `node scripts/doc.mjs slice S-nn`. Name the slice only when its row clearly owns the code. |
 | `none` | nothing to fix: the finding is fixed, overtaken or wrong |
 
 When unsure between S-40 and S-41, write S-40 and say why in one line. A skeptic checks every S-40 finding.

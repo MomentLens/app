@@ -453,6 +453,7 @@ And the comprehension gate was solving a problem the team does not have. TypeScr
 
 **Cost being accepted, stated plainly.** Generated code nobody has read will exist in this repo outside the named list, for months. If something breaks in an unfamiliar area during demo week, the debugging starts from zero. That is judged acceptable against a month of reserved reading time and a panel that does not examine code line by line.
 **Amended (see D-188).** The month this entry reserves for reading the codebase is Phase 15, the buffer it calls Phase 7.
+**Amended (see D-215).** The month this entry reserves for reading the codebase is Phase 17, the same buffer under a new number.
 
 ---
 
@@ -561,6 +562,7 @@ The rule the team set for these: MomentLens is built for a demo, not a public de
 **What makes it real.** Handbook §13's three criteria. The script exists. The DNS record is written down in `docs/ARCHITECTURE.md` §7, with the registrar, the A record and its 300s TTL. The rehearsal is still owed, half a day in Phase 7.
 **Amended (see D-163).** The database now lives on the server's disk, so a swap to the standby has to carry it, which R2 never needed. How it moves is Open, and the rehearsal has to move it too. D-67, which the Why line cites, is superseded, and no keep-alive runs anywhere now.
 **Amended (see D-188).** The rehearsal this entry places in Phase 7 now happens in Phase 15, the buffer before the demo.
+**Amended (see D-215).** The rehearsal happens in Phase 17, the same buffer under a new number.
 
 ---
 
@@ -1142,6 +1144,7 @@ Changed since. These lines override the entry below:
 **Why.** The critique found that what each platform draws already looked right: the native tabs, iOS sheets and alerts, the Material slider and iOS's Paste button. What the app drew itself looked like a web form kit beside them, with uppercase labels over bordered boxes, a pill segmented control, bordered cards and Manrope next to SF Pro and Roboto in the bars. The seams showed most on Android, the platform the judges hold (D-61). Every small gold label failed AA at 3.9:1 on `background`, muted text measured 3.3:1, and the icon and splash were still Expo's.
 **Rejected.** Manrope for UI text, which sat beside the system font in every native bar and sheet. iOS controls drawn on Android, which read as foreign there. Darkening `accent` itself, which dulls the buttons and the tab tint, and both already pass.
 **Cost.** Every screen built so far changes: the auth screens, Events, Profile, the wizard, the Schedule and its sheets. A form control with no universal `@expo/ui` component needs one component per platform. The icon, the splash and the Android theme take one native rebuild on all three machines.
+**Amended (see D-215).** The app draws its own menus, popovers, sheets, dialogs, toasts and tab bar from Phase 15, not Phase 10.
 **Reopen if.** Testers describe the app as plain or generic. Then the content side carries more of the brand, not the controls.
 **Amended (see D-168).** The splash still shows the mark on `#FAF6EF`, or `#17140F` in dark mode, now 128 points across, and it hands over to the Iris launch animation, which opens onto the app.
 **Amended (see D-191).** From Phase 10 the app draws its own menus, popovers, sheets, dialogs, toasts and tab bar, one set for both platforms, and the brand reaches the controls. The OS keeps the keyboard, the share sheet, the photo picker, permission prompts and date pickers. Phase 10's direction pass may change the type and the tokens set here.
@@ -2079,6 +2082,7 @@ Changed since. These lines override the entry below:
 **Why.** Phase 6 closed with six months left before the demo. Ukasha wants that time spent on a product that stands out to the jury and on proof that an undergraduate project can scale, with a working version to show at every point. The November audit measured where the app is slow and where it fails, so the program starts from measurements, and its gates keep measuring.
 **Rejected.** Optimizing Express before rewriting it, and redesigning the album before video, which each do the work twice. All phases in one sequence, which left the backend phase no weeks before its stop date. Dropping the rewrite. Moving the rewrite after Phase III, where the submitted design would describe a system that no longer runs.
 **Cost.** Two sessions use Ukasha's usage limit at once, and he reviews two streams of PRs. The spec and the stack now change during the build, so every read-back checks that the sections its slice cites are current.
+**Amended (see D-215).** The program is Phases 7 to 17 and runs as one sequence, with no separate mobile and server tracks: 10 (S-55 and S-57), 12 backend, 13 video, 14 distributed compute, 15 redesign, 16 app performance, 17 the buffer. Its rejection of redesigning the album before video still holds. The redesign's start date is open.
 **Reopen if.** The department moves a deadline by more than two weeks, or Phase 10 runs past the start of April.
 **Amended (see D-196).** The five transitions, the fixed load, the bench album and touch to destination at p90 are defined there. The iOS simulator never gates, and v1 is the commit on `main` that S-32's PR becomes.
 **Amended (see D-199).** S-34 upgrades the whole stack in one slice, not one slice per upgrade.
@@ -2116,6 +2120,7 @@ Changed since. These lines override the entry below:
 **Why.** Ukasha judged the built app safe and average next to what a jury compares it with, and found Android's stock menus out of date next to the app's look. A custom set can grow out of its trigger on both platforms, gives one look, and gives one place to fix a bug.
 **Rejected.** Native Liquid Glass on iOS with custom components on Android only, which builds every component twice. Material 3 Expressive on Android. Lottie, for which the team has no authoring pipeline, while `.slices/designs/splash/tools` already writes Rive files from scripts. 3D rendered live, which drops frames on the Redmi. A launch that shows the live app through the lens, which Ukasha found looked wrong.
 **Cost.** Two native libraries, Rive and Skia, each adding several MB to the app and a rebuild on every machine. Screen-reader support that native controls give for free has to be built and tested. D-168 found that exporting from Rive without its watermark needs a paid plan; S-44 checks whether the script pipeline avoids that, and if it does not, Ukasha decides between the plan and Skia alone.
+**Amended (see D-215).** Phase 10 in this entry means Phase 15, and Phase 11 means Phase 16. Video is built first, so each redesigned screen includes its video parts instead of leaving an empty slot. The November candidates are no longer an input.
 **Reopen if.** A custom component fails a TalkBack or VoiceOver check that its native one passes, or the Redmi drops frames in a transition after Phase 11.
 **Amended (see D-202).** With the system's reduce-motion setting on, every transition becomes a crossfade of 150 ms or less and a Rive animation shows its end state. With Reduce Transparency or Increase Contrast on, glass and blur become an opaque surface from the tokens.
 
@@ -2392,15 +2397,24 @@ Changed since. These lines override the entry below:
 **Cost.** A lost or damaged VM disk loses every account, event, membership, face reference and signing key, with no way back. Azure holds no snapshot. Photo files stay in R2, but without the database nothing says whose they are. The server would be set up again with `scripts/provision.sh` and an empty database.
 **Reopen if.** Ukasha asks for backups.
 
+### D-215: The redesign and app performance run after distributed compute
+**Decision.** Amends D-68, D-79, D-124, D-188 and D-191. Ukasha decided this on 2026-12-29. The redesign (was Phase 10) becomes Phase 15 and app performance (was Phase 11) becomes Phase 16, both after distributed compute. The audit and demo buffer (was Phase 15) becomes Phase 17. A new Phase 10 holds the two slices the server work needs, S-55 and S-57. Phases 12 to 14 keep their numbers and no phase is numbered 11. S-71, S-72 and S-75 build on today's screens and no longer wait for the redesign.
+**Why.** The app works, and what looks bad is mostly on Android: small touch targets, padding and margins, and system confirmation menus that look older than Android 12. Ukasha counts 2 or 3 screens that need a redesign on both platforms, and wants to do that work once the app has an art direction. The November candidates in `.slices/designs/redesign` did not give one.
+**Rejected.** Keeping the redesign first, which holds video behind four screen slices that wait on a direction nobody has. Moving S-55 and S-57 with the redesign, which blocks S-66 and S-78. Renumbering Phases 12 to 14 to close the gap at 11, which changes what their numbers mean in older entries, issues and PRs.
+**Rule.** none in the spec or the handbook. The phases, their order and each slice's dependencies are in `docs/WorkSlices.md`.
+**Cost.** The video controls and the player are built with today's components and restyled in Phase 15. Screen findings the December audit routed to S-43, S-45, S-46 and S-50 to S-54 wait until then. On today's dates Phase 14 ends at the 16 May 2027 freeze, which leaves Phases 15 and 16 no weeks until Ukasha sets a start date.
+**Reopen if.** S-71, S-72 or S-75 cannot be built on today's screens without rewriting one, or Phase 14 closes with too little time left for Phase 15 before the freeze.
+
 ## Open items that are not decisions yet
 
 These are not settled and should not be treated as though they are.
 
 - **Similarity thresholds.** Not measured; the plan and the table are `docs/ARCHITECTURE.md` §6, which holds provisional values until S-26's calibration (D-182). Shipping an example number is how the blur silently fails in a demo.
-- **Whether the standby actually works.** D-79 defines it. It is not real until `scripts/provision.sh` has run against a real VM on one of the three credits. Half a day in Phase 15.
+- **Whether the standby actually works.** D-79 defines it. It is not real until `scripts/provision.sh` has run against a real VM on one of the three credits. Half a day in Phase 17.
 - **The FYP deadlines.** D-188 plans to the Phase II, Phase III and Phase IV dates and the 16 May 2027 freeze, all tentative on 2026-12-04. When the department confirms them, move the plan's dates with them.
+- **When the redesign starts.** D-215 runs it after Phase 14, which ends at the 16 May 2027 freeze on today's dates. Ukasha still has to set its latest start date, and whether D-188's order of what to protect when time runs short, which puts the redesign above video, compute and the rewrite, still holds.
 - **The judge-device plan in D-61.** Written down as a decision, not yet rehearsed. It is not real until the build is installed on the actual devices and someone has joined an event on them.
-- **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 15 rehearsal, which has to move it too.
+- **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 17 rehearsal, which has to move it too.
 - **Realtime's 100 messages a second.** One photo published to a full event is 150 messages (D-163). Measure what Realtime does then before changing the limit.
 - **Which cloud GPU runs video.** D-194 picks Modal or Colab from S-68's timings, and Colab needs its CLI login to hold on a headless server.
 - **How long the CPU takes to encode HEVC.** D-193's estimate of 1 to 2 minutes per 1080p version is unmeasured. S-68 measures it.
