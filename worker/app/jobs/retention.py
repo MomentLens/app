@@ -70,8 +70,8 @@ def purge_expired_events(store: Store, storage: Storage) -> int:
 
 def clean_orphan_objects(store: Store, storage: Storage, *, now: datetime | None = None) -> int:
     """Deletes unreferenced app objects older than ORPHAN_GRACE while preserving live rows,
-    upload keys, `PROBE_KEY`, keys that are not the app's, and recent uploads. Deletes nothing when the database
-    names under half of the app's objects."""
+    upload keys, `PROBE_KEY`, keys that are not the app's, and recent uploads. Deletes nothing when
+    the database names under half of the app's objects."""
     cutoff = (now if now is not None else datetime.now(UTC)) - ORPHAN_GRACE
     referenced = store.referenced_r2_keys()
     ours = 0
