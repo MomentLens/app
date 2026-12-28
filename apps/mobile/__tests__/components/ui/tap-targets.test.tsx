@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Section } from '@/components/ui/grouped';
 import { SearchField } from '@/components/ui/search-field';
 import type { TextFieldProps } from '@/components/ui/text-field.types';
+import { PasteButton } from '@/features/join/paste-button';
 import { renderer, type TestTree } from '../../../test-support/renderer';
 
 jest.mock('react-native-reanimated', () => {
@@ -24,6 +25,7 @@ jest.mock('@/components/ui/glyph', () => ({
   GLYPH: { back: {}, close: {}, search: {}, chevron: {} },
   Glyph: () => null,
 }));
+jest.mock('expo-clipboard', () => ({ isPasteButtonAvailable: false }));
 jest.mock('@/components/ui/icon', () => ({ Icon: () => null }));
 jest.mock('@/hooks/use-token-color', () => ({ useTokenColor: () => '#000000' }));
 
@@ -125,5 +127,10 @@ describe('S-41 #297: Android 48dp tap targets', () => {
     const action = classNameOf(t.root, 'section.edit');
     expect(action).toContain('android:min-h-[48px]');
     expect(action).toContain('android:min-w-[48px]');
+  });
+
+  it('sizes the Paste button to 48dp on Android', async () => {
+    const t = await mount(createElement(PasteButton, { onPaste: jest.fn(), onEmpty: jest.fn() }));
+    expect(classNameOf(t.root, 'join-code.paste')).toContain('android:h-[48px]');
   });
 });
