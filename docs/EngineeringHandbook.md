@@ -31,7 +31,7 @@ One framing before anything else. Everything here assumes v11's scope. If buildi
 | Object storage client | `@aws-sdk/client-s3` against R2 | Presigned upload URLs. |
 | Auth / DB / Realtime / Queue | Self-hosted Supabase Lite (Postgres with pgvector & pgmq, Auth, Realtime, REST) | Bundled via Docker Compose (`infra/supabase`) on VM loopback, with zero external service costs. See §13. |
 | Object storage | Cloudflare R2 | Zero egress fees, 10 GB permanently free. |
-| AI worker | Python 3.14, `pgmq` consumer | Face detection, embedding, and generation of the public and per-subject blur variants. There is no display-variant job; nobody resizes (D-58). |
+| AI worker | Python 3.14, `pgmq` consumer | Face detection, embedding, and generation of the public and per-subject blur variants. The same jobs write each version's 600px thumbnail and 2048px display file (D-213). |
 | Face detection & embeddings | InsightFace via ONNX Runtime, not PyTorch | ONNX runs meaningfully faster on CPU-only hosting and has a much smaller dependency footprint. |
 | Compute hosting | One Azure VM in UAE North (Dubai) (`Standard_B4als_v2`, 4 burstable vCPUs, 8 GB RAM) for development and the demo | Lowest measured latency to the team, running ~2 hrs/day on rotated student credits. See §13, D-78 and D-165. |
 | Process management | `systemd` (API and worker) + `docker compose` (Supabase Lite) + `nginx` + `certbot` | Docker runs the Supabase vendor stack; app processes run under systemd. See §13. |
@@ -161,7 +161,7 @@ momentlens/
 
 **R2 keys have one builder per family** (D-70, root invariant 12). The API builds the upload keys, the original and the client thumbnail, in one function. The worker builds every derived key. Each writes its keys onto the row, and whatever serves a file reads the column. Two languages formatting the same versioned key would drift, and a drift there serves a 404 at best and the wrong file at worst.
 
-There is no `dedup.py` and no `variant.py`. Deduplication is a SHA-256 lookup in Express (§7), and nobody resizes, so there is no display variant to generate (D-58).
+There is no `dedup.py` and no `variant.py`. Deduplication is a SHA-256 lookup in Express (§7), and `app/variants.py` writes every version's files, the 2048px display file included (D-213).
 
 `packages/shared-types` is worth having even though it starts small. Anything crossing the app-to-API boundary lives here once and is imported by both sides. The alternative is spending an hour debugging a bug that turns out to be "the app expected `guestCount`, the API sends `guest_count`."
 

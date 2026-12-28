@@ -320,10 +320,10 @@ Two slices that later phases build on, taken out of the redesign so that the ser
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-55 | **Thumbhash placeholders**: a thumbhash for every served file and thumbnail, computed by the worker from the file it stands in for (by `face_process` for a photo with nothing to blur, for which no file is written), returned by the image-serving endpoint with each URL, and drawn until the image loads | §4.13, D-191, D-57, arch:media, arch §5 | U | S-41 |
+| S-55 | **Thumbhash placeholders**: one thumbhash for each version of a photo, the public one and each Do Not Publish subject's, computed by the worker from the pixels of that version's files (from the verified upload for a photo with nothing to blur), returned by the image-serving endpoint with each URL, and drawn until the image loads | §4.13, D-191, D-57, arch:media, arch §5 | U | S-41 |
 | S-57 | **Change feed and the refetch storm**: a change number per event and `GET /events/{id}/changes?since=` on Express, under the album's viewer rules with a Photographer seeing only their own uploads, Realtime only waking the app, and the app patching its cache from the feed instead of refetching, so one published photo stops causing 245 album requests | §4.9, §4.10, HB §16, D-192 | U | S-41 |
 
-**S-55 returns a viewer's thumbhash from the image-serving endpoint**, the one place that picks each viewer's file, so it changes a human-read surface (D-68). A blurred file gets its own hash, never the original's, or the placeholder shows the shape of a face that Do Not Publish hides (root invariants 3 and 13).
+**S-55 returns a viewer's thumbhash from the image-serving endpoint**, the one place that picks each viewer's file, so it changes a human-read surface (D-68). A blurred file gets its own hash, never the original's, or the placeholder shows the shape of a face that Do Not Publish hides (root invariants 3 and 13). Event covers, profile photos and reference photos are not served by that endpoint and get no thumbhash.
 
 **S-57's feed is what S-66's sockets will wake**, so the app's live-update code changes once, whether the rewrite merges or stops (D-192). It gets a negative test for a Photographer, a removed member and a Do Not Publish subject (root invariant 4).
 
