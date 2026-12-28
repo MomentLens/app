@@ -6,7 +6,8 @@ runs after any message for the photo already in the queue, so files an earlier j
 - Row deleted: every object under `{media_id}/`, the upload keys included (arch §3), then the
   photo's face, dnp_subject and manual_blur_region rows with the message's delete. R2 goes first,
   so a try that fails between the two leaves only rows, and the retry lists an empty prefix and
-  finishes them (D-123). The media row stays, with deleted_at and its hash (D-130).
+  finishes them (D-123). The media row stays, with deleted_at and its content_hash (D-130), and
+  without its thumbhash, which a job running during the deletion can write back (D-191).
 - Row gone, after an event's hard delete: every object under the prefix, then the message is
   done. The cascade already took the rows (D-177).
 - Row live, with no deleted_at: a bug or a hand-sent message. Nothing is deleted, and the loop

@@ -146,6 +146,7 @@ def run(ctx: JobContext, message: Message) -> None:
             new_faces,
             files.subjects,
             files.public_display_key,
+            files.public_thumbhash,
         )
 
     ctx.commit(write)

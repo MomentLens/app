@@ -27,7 +27,8 @@ grant execute on all functions in schema pgmq to momentlens_worker;
 -- Photos. The worker writes what it derived and never the upload's own columns (root invariant 12).
 grant select on public.media to momentlens_worker;
 grant update (
-  width, height, public_key, public_thumb_key, public_display_key, variant_version, processed_at
+  width, height, public_key, public_thumb_key, public_display_key, public_thumbhash,
+  variant_version, processed_at
 ) on public.media to momentlens_worker;
 grant select, insert, delete on public.face to momentlens_worker;
 grant update (matched_subject_id, similarity, cluster_id, dnp_subject_id, dnp_shared)

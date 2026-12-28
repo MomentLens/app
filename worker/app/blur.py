@@ -133,7 +133,7 @@ def encode_full(image: np.ndarray) -> bytes:
     return _encode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
 
 
-def _resize_long_edge(image: np.ndarray, max_edge: int) -> np.ndarray:
+def resize_long_edge(image: np.ndarray, max_edge: int) -> np.ndarray:
     """Shrinks `image` so its longest edge is `max_edge`, never enlarging."""
     height, width = image.shape[:2]
     scale = max_edge / max(width, height)
@@ -156,7 +156,7 @@ def display(image: np.ndarray) -> bytes:
     enlarged (D-213). Pass the blurred image."""
     return _encode(
         ".jpg",
-        _resize_long_edge(image, DISPLAY_EDGE),
+        resize_long_edge(image, DISPLAY_EDGE),
         [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
     )
 
@@ -170,7 +170,7 @@ def thumbnail(image: np.ndarray) -> bytes:
     """
     return _encode(
         ".webp",
-        _resize_long_edge(image, THUMB_EDGE),
+        resize_long_edge(image, THUMB_EDGE),
         [cv2.IMWRITE_WEBP_QUALITY, WEBP_QUALITY],
     )
 

@@ -209,8 +209,8 @@ printf '%s\n' \
   "do \$\$ begin if not exists (select from pg_catalog.pg_roles where rolname = 'momentlens_worker') then create role momentlens_worker login noinherit; end if; end \$\$;" \
   "alter role momentlens_worker password '$worker_password';" |
   psql_db || die "Could not set the momentlens_worker password. Read: docker logs supabase-db"
-# worker-role.sql names tables up to S-41's migration, so it waits for that one's last function.
-if [ "$(psql_db -tAc "select to_regprocedure('public.delete_expired_event(uuid)') is not null" </dev/null)" = t ]; then
+# worker-role.sql names columns up to S-55's migration, so it waits for that one's media column.
+if [ "$(psql_db -tAc "select exists (select from information_schema.columns where table_schema = 'public' and table_name = 'media' and column_name = 'public_thumbhash')" </dev/null)" = t ]; then
   psql_db -1 <"$HERE/worker-role.sql" || die "worker-role.sql failed"
   note "momentlens_worker can log in, with the rights in worker-role.sql."
 else
