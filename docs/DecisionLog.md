@@ -2381,7 +2381,16 @@ Changed since. These lines override the entry below:
 **Rejected.** Deferring #297 tap targets, cover blur, 14-day retention deletion, 600 px thumbnails and 2048 px display files, `expo-secure-store`, stdlib `/health`, and list pagination to Phase 10 or later slices. Plain per-IP rate limits on every endpoint, which would lock out guests sharing venue Wi-Fi. Nightly cron jobs on a VM that stays deallocated most of the day.
 **Rule.** spec §5.1, hb §13.3.2, hb §15, arch §2, arch §5, arch §7, and `docs/WorkSlices.md` Phase 9.
 **Cost.** Adding `expo-secure-store` and updating Android permissions and backup rules requires one native dev-build reinstall across all three machines. Larger 600 px thumbnails and 2048 px display files add one R2 object per photo and slightly more worker time per upload. Running S-41 across a 6-PR stack adds review and CI time before the Phase 9 gate.
+**Amended (see D-214).** Nothing backs up the server. `server.mjs down` only deallocates the VM.
 **Reopen if.** The 600 px / 2048 px files push worker or storage budgets past Phase 11 targets, or `expo-secure-store` introduces a startup latency regression on Android.
+
+### D-214: No server backups
+**Decision.** Amends D-213. Ukasha ruled on 2026-12-28 ("I don't want backups. Never."), at S-41's done stage. Nothing backs up the server's database, job queue, env files or signing keys. The backup script, the `backup-key` command and the `--no-backup` flag are removed, and `server.mjs down` only deallocates the VM.
+**Why.** Ukasha does not want them. No backup had run: S-41 wrote the code and never used it on the server, so R2 holds none to delete.
+**Rejected.** Encrypted dumps to R2 from `server.mjs down`, which D-213 added. Nightly dumps, which would never run on a VM that is off at night.
+**Rule.** hb §13.4 and arch §7.
+**Cost.** A lost or damaged VM disk loses every account, event, membership, face reference and signing key, with no way back. Azure holds no snapshot. Photo files stay in R2, but without the database nothing says whose they are. The server would be set up again with `scripts/provision.sh` and an empty database.
+**Reopen if.** Ukasha asks for backups.
 
 ## Open items that are not decisions yet
 

@@ -583,9 +583,9 @@ The dev Supabase project and the dev server are shared, so every command here ch
 
 A command an agent expects to take longer than 10 minutes on the developer's machine, such as a native Release build or a Maestro bench round, is the developer's to run. The agent writes `HANDOFF.md`, gives each command in its own block and ends the session. A command of 2 to 10 minutes runs in the background, and the agent waits for its one completion notice without polling.
 
-**`scripts/server.mjs` runs all of it** (D-205): `status`, `up`, `down`, `backup-key`, `deploy`, `logs`, `worker`, `migrate`, `sql` and `tunnel`. Run it with no command for the list. It finds the VM through the Azure CLI, so `up` and `down` need an `az login` that can see it. No command but `up` starts the server; the others stop and say it is down.
+**`scripts/server.mjs` runs all of it** (D-205): `status`, `up`, `down`, `deploy`, `logs`, `worker`, `migrate`, `sql` and `tunnel`. Run it with no command for the list. It finds the VM through the Azure CLI, so `up` and `down` need an `az login` that can see it. No command but `up` starts the server; the others stop and say it is down.
 
-**Backups** (D-213). `down` first writes the database, the job queue and the env files to R2 as one encrypted file, `backups/day-<dd>.cms`, so there are 31 at most. If the backup fails, `down` stops and the VM keeps billing; `down --no-backup` deallocates it anyway. Ukasha runs `node scripts/server.mjs backup-key` once. It makes the private key in `~/.momentlens/` on that machine, and no backup opens without it, so keep a copy in a password manager. `scripts/backup.sh` says how to restore.
+**There are no backups** (D-214). `down` only deallocates the VM. If its disk is lost, so are the database and the signing keys.
 
 **Once per machine.**
 
