@@ -31,9 +31,13 @@ function mockStoreFor(id: string): Map<string, string> {
   }
   return store;
 }
+// The stores opened since the last load(). Deleting one of those frees memory that MMKV's own
+// foreground listener still uses, which crashes the app, so the mock refuses it.
+const mockOpen = new Set<string>();
 jest.mock('react-native-mmkv', () => ({
   createMMKV: (config: { id: string; encryptionKey?: string; encryptionType?: string }) => {
     mockMmkvConfigs.push(config);
+    mockOpen.add(config.id);
     const store = mockStoreFor(config.id);
     return {
       getString: (key: string) => store.get(key),
@@ -44,7 +48,10 @@ jest.mock('react-native-mmkv', () => ({
       clearAll: () => store.clear(),
     };
   },
-  deleteMMKV: (id: string) => mockStores.delete(id),
+  deleteMMKV: (id: string) => {
+    if (mockOpen.has(id)) throw new Error(`deleteMMKV(${id}) while it is open`);
+    return mockStores.delete(id);
+  },
   existsMMKV: (id: string) => mockStores.has(id),
 }));
 
@@ -88,6 +95,7 @@ const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
 
 function load(): SupabaseLib {
   let lib: SupabaseLib | undefined;
+  mockOpen.clear();
   jest.isolateModules(() => {
     lib = jest.requireActual<SupabaseLib>('@/lib/supabase');
   });
@@ -192,17 +200,26 @@ describe('the client', () => {
     expect(lib.userIdAtLaunch).toBe('migrated-user');
     expect(lib.storedSessionUserId()).toBe('migrated-user');
     expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeDefined();
-    // The file, and not only its key: an emptied MMKV file still holds the tokens' bytes.
-    expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
+    expect(mockStoreFor(LEGACY_STORE_ID).size).toBe(0);
 
     lib.removeStoredSession();
     expect(lib.storedSessionUserId()).toBeNull();
     expect(mockStoreFor(ENCRYPTED_STORE_ID).get(STORAGE_KEY)).toBeUndefined();
-    expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
   });
 
-  it('deletes an emptied plaintext file an earlier build left behind', () => {
+  it('deletes the emptied plaintext file at the next launch, and keeps the session', () => {
+    mockStoreFor(LEGACY_STORE_ID).set(STORAGE_KEY, storedSession());
+    load();
+    // An emptied MMKV file still holds the tokens' bytes, so the file has to go too.
+    expect(mockStores.has(LEGACY_STORE_ID)).toBe(true);
+    expect(load().userIdAtLaunch).toBe('user-a');
+    expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
+    expect(load().userIdAtLaunch).toBe('user-a');
+  });
+
+  it('deletes an emptied plaintext file an earlier build left behind, signed out or not', () => {
     mockStoreFor(LEGACY_STORE_ID);
+    load();
     load();
     expect(mockStores.has(LEGACY_STORE_ID)).toBe(false);
   });
