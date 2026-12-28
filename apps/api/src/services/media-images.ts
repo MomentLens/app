@@ -162,7 +162,9 @@ export async function serveMediaImages(
     // (root invariant 2, D-86, D-148).
     const cacheKey = `${key}#v${row.variantVersion}`;
 
-    images[row.id] = { url, cacheKey, isOwnVariant };
+    // The api build of S-55 fills thumbhash from the column of the version served here. Until then
+    // null, which the app reads as no placeholder.
+    images[row.id] = { url, cacheKey, isOwnVariant, thumbhash: null };
   }
 
   return { images };

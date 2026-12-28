@@ -37,6 +37,7 @@ beforeEach(() => {
           url: `https://example.test/${id}?signed=${Date.now()}`,
           cacheKey: `${id}#v1`,
           isOwnVariant: false,
+          thumbhash: null,
         },
       ]),
     ),

@@ -1940,6 +1940,89 @@ export function registerMediaRlsTests(ctx: RlsEventHarness): void {
       }
     }
 
+    const PUBLIC_HASH = '1QcSHQRnh493V4dIh4eXh1h4kJUI';
+    const SUBJECT_HASH = '3OcRJYB4d3h/iIeHeEh3eIhw+j2w';
+
+    it('S-55: empties public_thumbhash when a photo is deleted, and only then (D-130)', async () => {
+      const f = await fixture();
+      const hash = async (tx: postgres.TransactionSql) => {
+        const [row] = await tx`
+          select public_thumbhash from public.media where id = ${f.photo}`;
+        return row?.public_thumbhash as unknown;
+      };
+      await rolledBack(async (tx) => {
+        await tx`update public.media set public_thumbhash = ${PUBLIC_HASH} where id = ${f.photo}`;
+        // A refused delete changes nothing.
+        await expect(callDeleteInTx(tx, f.photo, f.g2.id)).resolves.toMatchObject({
+          outcome: 'not_uploader',
+        });
+        expect(await hash(tx)).toBe(PUBLIC_HASH);
+        await expect(callDeleteInTx(tx, f.photo, f.g.id)).resolves.toMatchObject({
+          outcome: 'deleted',
+        });
+        expect(await hash(tx)).toBeNull();
+      });
+    });
+
+    it('S-55: stores only base64 thumbhashes of 24 to 32 characters, and shows a subject hash to no phone (D-57, invariant 14)', async () => {
+      const f = await fixture();
+      const subject = await admin
+        .from('subject')
+        .insert({ user_id: f.g2.id })
+        .select('id')
+        .single();
+      expect(subject.error).toBeNull();
+      const subjectId = String(subject.data?.id);
+      const own = await admin.from('dnp_subject').insert({
+        media_id: f.photo,
+        subject_id: subjectId,
+        variant_key: `${f.photo}/${subjectId}_v1_a1b2c3d4e5f6.jpg`,
+        variant_thumb_key: `${f.photo}/${subjectId}_thumb_v1_a1b2c3d4e5f6.webp`,
+        variant_thumbhash: SUBJECT_HASH,
+      });
+      expect(own.error).toBeNull();
+
+      for (const bad of [
+        '',
+        PUBLIC_HASH.slice(0, 20),
+        PUBLIC_HASH.slice(0, 27),
+        `${PUBLIC_HASH}${PUBLIC_HASH}`,
+        `${PUBLIC_HASH.slice(0, 24)}-_-_`,
+        `${PUBLIC_HASH.slice(0, 27)}\n`,
+      ]) {
+        const onMedia = await admin
+          .from('media')
+          .update({ public_thumbhash: bad })
+          .eq('id', f.photo);
+        expect(onMedia.error?.code).toBe('23514');
+        const onSubject = await admin
+          .from('dnp_subject')
+          .update({ variant_thumbhash: bad })
+          .eq('media_id', f.photo);
+        expect(onSubject.error?.code).toBe('23514');
+      }
+      const good = await admin
+        .from('media')
+        .update({ public_thumbhash: PUBLIC_HASH })
+        .eq('id', f.photo);
+      expect(good.error).toBeNull();
+
+      // The subject, another member, the Admin and a signed-out phone all read no row.
+      for (const user of [f.g2, f.g, f.a]) {
+        const client = await signedInClient(user);
+        const read = await client.from('dnp_subject').select('variant_thumbhash');
+        expect(read.error).toBeNull();
+        expect(read.data).toEqual([]);
+      }
+      const signedOut = await anon.from('dnp_subject').select('variant_thumbhash');
+      expect(signedOut.data ?? []).toEqual([]);
+      const stored = await admin
+        .from('dnp_subject')
+        .select('variant_thumbhash')
+        .eq('media_id', f.photo);
+      expect(stored.data).toEqual([{ variant_thumbhash: SUBJECT_HASH }]);
+    });
+
     it('shows photo_flag to neither anon nor signed-in clients and blocks direct writes and RPCs', async () => {
       const f = await fixture();
       const seeded = await admin

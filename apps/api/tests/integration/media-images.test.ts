@@ -551,6 +551,7 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
         url: `https://r2.test/${key}?signed=true`,
         cacheKey: `${key}#v1`,
         isOwnVariant: false,
+        thumbhash: null,
       });
       expect(text).not.toContain(b.variantKey);
       expect(text).not.toContain(b.variantThumbKey);
@@ -571,12 +572,14 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
       url: `https://r2.test/${b.variantKey}?signed=true`,
       cacheKey: `${b.variantKey}#v1`,
       isOwnVariant: true,
+      thumbhash: null,
     });
     const thumb = await serve('token-other-guest', [row.id], 'thumbnail');
     expect(thumb.body?.images[row.id]).toEqual({
       url: `https://r2.test/${b.variantThumbKey}?signed=true`,
       cacheKey: `${b.variantThumbKey}#v1`,
       isOwnVariant: true,
+      thumbhash: null,
     });
     expect(full.text).not.toContain(row.publicKey);
     expect(full.text).not.toContain(row.uploadKey);
@@ -618,6 +621,7 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
           url: `https://r2.test/${row.publicKey}?signed=true`,
           cacheKey: `${row.publicKey}#v1`,
           isOwnVariant: false,
+          thumbhash: null,
         });
       }
       expect(text).not.toContain(b1.variantKey);
@@ -635,6 +639,7 @@ describe('POST /events/:eventId/media/images, Do Not Publish subjects', () => {
       url: `https://r2.test/${own.variantKey}?signed=true`,
       cacheKey: `${own.variantKey}#v1`,
       isOwnVariant: true,
+      thumbhash: null,
     });
   });
 
@@ -737,6 +742,7 @@ describe('POST /events/:eventId/media/images, a deleted event inside its window'
       url: `https://r2.test/${own.variantKey}?signed=true`,
       cacheKey: `${own.variantKey}#v2`,
       isOwnVariant: true,
+      thumbhash: null,
     });
     expect(forSubject.text).not.toContain(row.publicKey);
 
@@ -747,6 +753,7 @@ describe('POST /events/:eventId/media/images, a deleted event inside its window'
         url: `https://r2.test/${row.publicKey}?signed=true`,
         cacheKey: `${row.publicKey}#v2`,
         isOwnVariant: false,
+        thumbhash: null,
       });
       expect(forOther.text).not.toContain(own.variantKey);
       expect(forOther.text).not.toContain(row.uploadKey);
@@ -881,6 +888,7 @@ describe('POST /events/:eventId/media/images, S-40 thumbnail guard and attempt t
       url: `https://r2.test/${uploadKey}?signed=true`,
       cacheKey: `${uploadKey}#v1`,
       isOwnVariant: false,
+      thumbhash: null,
     });
   });
 
@@ -959,6 +967,7 @@ describe('POST /events/:eventId/media/images, S-40 thumbnail guard and attempt t
       url: `https://r2.test/${variantThumbKey}?signed=true`,
       cacheKey: `${variantThumbKey}#v2`,
       isOwnVariant: true,
+      thumbhash: null,
     });
 
     const otherGuestThumb = await fetch(`${app.baseUrl}/events/${eventId}/media/images`, {
@@ -972,6 +981,7 @@ describe('POST /events/:eventId/media/images, S-40 thumbnail guard and attempt t
       url: `https://r2.test/${publicThumbKey}?signed=true`,
       cacheKey: `${publicThumbKey}#v2`,
       isOwnVariant: false,
+      thumbhash: null,
     });
     expect(otherText).not.toContain(variantThumbKey);
 

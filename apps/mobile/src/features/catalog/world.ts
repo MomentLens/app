@@ -275,6 +275,7 @@ export function mediaImage(n: number, size: 'thumbnail' | 'full', state: Catalog
   return {
     ...image(picture, key, state),
     isOwnVariant: state === 'dnp-subject' && photo.showsMe,
+    thumbhash: null,
   };
 }
 
