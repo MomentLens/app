@@ -310,7 +310,7 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 
 **S-40, issue 304 and stronger blur: the worker makes the 300px WebP thumbnail for every photo**, the phone's own thumbnail is never published (enforced by a check on `media`, validated after a backfill of the older rows, and a guard in the serving endpoint, keeping `PreflightUploadResponse` unchanged), and `worker/app/blur.py` changes `CELLS` from 8 to 4 (D-212). Existing blurred dev photos pick up the 4-cell blur on S-26's wipe (D-180) or manual rebuild.
 
-**S-41 also takes every item marked S-41 in the backlog** near the end of this file. PRs 334 to 337, merged on 2026-12-25, already took part of issues 308 and 312. Finalized at the read-back on 2026-12-26 (D-213, "Fix all. Not some."): S-41 ships all remaining findings from #297, #298, #300, #301, #308 to #314, and every S-41 backlog item across a 6-PR stack (`docs/s-41-rulings`, `feat/s-41-schema`, `feat/s-41-api`, `feat/s-41-worker`, `feat/s-41-mobile`, `feat/s-41-repo`), including cover blur, 14-day startup retention and R2 orphan sweeps, 600 px thumbnails and 2048 px display files, `expo-secure-store`, rate limits, byte caps, JPEG decode hardening, stdlib `/health`, list pagination and join summary, server isolation, backups, PR mutation gate, and doc cleanup.
+**S-41 also takes every item marked S-41 in the backlog** near the end of this file. PRs 334 to 337, merged on 2026-12-25, already took part of issues 308 and 312. Finalized at the read-back on 2026-12-26 (D-213, "Fix all. Not some."): S-41 ships all remaining findings from #297, #298, #300, #301, #308 to #314, and every S-41 backlog item across a 6-PR stack (`docs/s-41-rulings`, `feat/s-41-schema`, `feat/s-41-api`, `feat/s-41-worker`, `feat/s-41-mobile`, `feat/s-41-repo`), including cover blur, 14-day startup retention and R2 orphan sweeps, 600 px thumbnails and 2048 px display files, `expo-secure-store`, rate limits, byte caps, JPEG decode hardening, stdlib `/health`, list pagination and join summary, server isolation, PR mutation gate, and doc cleanup.
 
 ---
 
@@ -508,7 +508,7 @@ Ranked by impact, highest first. Nobody had started any of these on 2026-12-25. 
    - A job set for a fixed hour will not run, because the server is off for most of the day. Run it when the server starts.
    - It should also delete files no row names. A worker stopped at the wrong moment leaves some, and a photo's delete that fails three times leaves all of its files.
    - R2 is free up to 10 GB, about 5,000 photos at the 2 MB our test photos take. One large wedding fills it.
-5. **Back up the database and the signing keys.** Nothing does, and D-201 makes this database the demo's. An encrypted dump to R2 is enough, made by `server.mjs down` and not at night, when the server is off. Azure holds no snapshot of the disk either. Issue 311, question 32. (S-41)
+5. **Back up the database and the signing keys.** Dropped: Ukasha ruled that nothing backs the server up (D-214). Issue 311, question 32.
 6. **Limit what one person can ask for.** Count failed code lookups and failed sign-ins for each address, and everything else for each account. A plain limit for each address would lock out a wedding, because all the guests on the venue's Wi-Fi share one. (S-41)
    - Invite lookup has no limit. At 300 guesses a second, one of 1,000 live codes is found in about 50 minutes.
    - Sign-up has no limit and confirms every email by itself.

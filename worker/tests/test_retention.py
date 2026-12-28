@@ -64,7 +64,7 @@ def test_purge_expired_events_deletes_expired_r2_and_rows_and_keeps_active_and_i
     assert set(storage.objects) == kept_keys
 
 
-def test_orphan_cleanup_deletes_stale_unreferenced_objects_and_keeps_live_uploads_and_backups():
+def test_orphan_cleanup_deletes_stale_unreferenced_objects_and_keeps_live_uploads_and_other_files():
     store, storage = FakeStore(), FakeStorage()
     now = datetime.now(UTC)
     old_time = now - timedelta(hours=2)
@@ -121,7 +121,7 @@ def test_orphan_cleanup_deletes_stale_unreferenced_objects_and_keeps_live_upload
         avatar_key,
     }
     protected_keys = {
-        "backups/2026-12-26T120000Z.sql.age",
+        "not-the-apps/file.bin",
         PROBE_KEY,
         f"events/{event_id}/cover_{uuid4()}.jpg",  # in-flight cover upload (recent)
     }
@@ -132,7 +132,7 @@ def test_orphan_cleanup_deletes_stale_unreferenced_objects_and_keeps_live_upload
         f"users/{uuid4()}/avatar_{uuid4()}.jpg",
     }
 
-    for k in live_keys | orphan_keys | {"backups/2026-12-26T120000Z.sql.age", PROBE_KEY}:
+    for k in live_keys | orphan_keys | {"not-the-apps/file.bin", PROBE_KEY}:
         storage.objects[k] = b"old"
         storage.modified[k] = old_time
     inflight_cover = next(k for k in protected_keys if k.startswith("events/"))
