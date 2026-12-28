@@ -312,27 +312,38 @@ describeDb('the API stores against Postgres', () => {
       variantKey: `${mediaId}/${subjectOf(userId)}_v1_a1b2c3d4e5f6.jpg`,
       variantDisplayKey: `${mediaId}/${subjectOf(userId)}_display_v1_a1b2c3d4e5f6.jpg`,
       variantThumbKey: `${mediaId}/${subjectOf(userId)}_thumb_v1_a1b2c3d4e5f6.webp`,
+      variantThumbhash:
+        userId === b ? 'Yi1iLWItYi1iLWItYi1iLWItYi0=' : 'Yy1jLWMtYy1jLWMtYy1jLWMtYy0=',
     });
+    const publicThumbhash = 'cHVibGljLXB1YmxpYy1wdWJsaWM=';
+    await admin`update public.media set public_thumbhash = ${publicThumbhash} where id = ${mediaId}`;
     for (const userId of [b, c]) {
       const f = files(userId);
       await admin`
         insert into public.dnp_subject (
-          media_id, subject_id, variant_key, variant_display_key, variant_thumb_key
+          media_id, subject_id, variant_key, variant_display_key, variant_thumb_key, variant_thumbhash
         )
         values (
-          ${mediaId}, ${subjectOf(userId)}, ${f.variantKey}, ${f.variantDisplayKey}, ${f.variantThumbKey}
+          ${mediaId}, ${subjectOf(userId)}, ${f.variantKey}, ${f.variantDisplayKey}, ${f.variantThumbKey},
+          ${f.variantThumbhash}
         )`;
     }
 
     const store = createMediaImagesStore(sql);
     for (const userId of [b, c]) {
       expect(await store.findForServing(eventId, [mediaId], userId)).toEqual([
-        expect.objectContaining({ id: mediaId, ...files(userId) }),
+        expect.objectContaining({ id: mediaId, publicThumbhash, ...files(userId) }),
       ]);
     }
     for (const userId of [guestId, adminId]) {
       expect(await store.findForServing(eventId, [mediaId], userId)).toEqual([
-        expect.objectContaining({ id: mediaId, variantKey: null, variantThumbKey: null }),
+        expect.objectContaining({
+          id: mediaId,
+          publicThumbhash,
+          variantKey: null,
+          variantThumbKey: null,
+          variantThumbhash: null,
+        }),
       ]);
     }
 

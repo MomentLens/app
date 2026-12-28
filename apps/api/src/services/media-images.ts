@@ -16,14 +16,17 @@ export interface MediaImagesRecord {
   publicKey: string | null;
   publicDisplayKey?: string | null;
   publicThumbKey: string | null;
+  publicThumbhash?: string | null;
   variantVersion: number;
   processedAt: string | null;
   deletedAt: string | null;
-  // The requester's own file, display file and thumbnail from the dnp_subject row whose subject
-  // belongs to them, all null when they are not a subject in this photo (D-57, D-213, hb §5.2).
+  // The requester's own file, display file, thumbnail and thumbhash from the dnp_subject row whose
+  // subject belongs to them, all null when they are not a subject in this photo (D-57, D-213, hb
+  // §5.2).
   variantKey: string | null;
   variantDisplayKey?: string | null;
   variantThumbKey: string | null;
+  variantThumbhash?: string | null;
 }
 
 export interface MediaImagesStore {
@@ -40,12 +43,14 @@ const MediaImageDbRow = z.object({
   public_key: z.string().nullable(),
   public_display_key: z.string().nullable(),
   public_thumb_key: z.string().nullable(),
+  public_thumbhash: z.string().nullable(),
   variant_version: z.number(),
   processed_at: z.string().nullable(),
   deleted_at: z.string().nullable(),
   variant_key: z.string().nullable(),
   variant_display_key: z.string().nullable(),
   variant_thumb_key: z.string().nullable(),
+  variant_thumbhash: z.string().nullable(),
 });
 
 export function createMediaImagesStore(sql: Sql): MediaImagesStore {
@@ -57,12 +62,12 @@ export function createMediaImagesStore(sql: Sql): MediaImagesStore {
       // (media_id, subject_id) and subject's unique user_id leave at most one row per photo.
       const rows = await sql`
         select m.id, m.event_id, m.uploader_user_id, m.upload_key, m.upload_thumb_key,
-          m.public_key, m.public_display_key, m.public_thumb_key, m.variant_version,
-          m.processed_at, m.deleted_at,
-          own.variant_key, own.variant_display_key, own.variant_thumb_key
+          m.public_key, m.public_display_key, m.public_thumb_key, m.public_thumbhash,
+          m.variant_version, m.processed_at, m.deleted_at,
+          own.variant_key, own.variant_display_key, own.variant_thumb_key, own.variant_thumbhash
         from public.media m
         left join lateral (
-          select d.variant_key, d.variant_display_key, d.variant_thumb_key
+          select d.variant_key, d.variant_display_key, d.variant_thumb_key, d.variant_thumbhash
           from public.dnp_subject d
           join public.subject s on s.id = d.subject_id
           where d.media_id = m.id and s.user_id = ${userId}
@@ -81,12 +86,14 @@ export function createMediaImagesStore(sql: Sql): MediaImagesStore {
         publicKey: r.public_key,
         publicDisplayKey: r.public_display_key,
         publicThumbKey: r.public_thumb_key,
+        publicThumbhash: r.public_thumbhash,
         variantVersion: r.variant_version,
         processedAt: r.processed_at,
         deletedAt: r.deleted_at,
         variantKey: r.variant_key,
         variantDisplayKey: r.variant_display_key,
         variantThumbKey: r.variant_thumb_key,
+        variantThumbhash: r.variant_thumbhash,
       }));
     },
   };
@@ -162,9 +169,12 @@ export async function serveMediaImages(
     // (root invariant 2, D-86, D-148).
     const cacheKey = `${key}#v${row.variantVersion}`;
 
-    // The api build of S-55 fills thumbhash from the column of the version served here. Until then
-    // null, which the app reads as no placeholder.
-    images[row.id] = { url, cacheKey, isOwnVariant, thumbhash: null };
+    // The hash of the version signed above, the same for every size. A version with no hash gives
+    // null, never the other version's: the subject's own hash shows the face the public file blurs
+    // (D-57, D-191).
+    const thumbhash = (isOwnVariant ? row.variantThumbhash : row.publicThumbhash) ?? null;
+
+    images[row.id] = { url, cacheKey, isOwnVariant, thumbhash };
   }
 
   return { images };
