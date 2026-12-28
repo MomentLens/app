@@ -12,7 +12,7 @@ Every number the project has measured, in one place, with its date, its device a
 
 | What | Latest result | Target | Met |
 |---|---|---|---|
-| Touch to destination, P90, Redmi Note 10 Pro | 301 ms (2026-12-21) | 200 ms (D-191) | No. Each Phase 10 screen slice has to reach it |
+| Touch to destination, P90, Redmi Note 10 Pro | 301 ms (2026-12-21) | 200 ms (D-191) | No. Each Phase 15 screen slice has to reach it |
 | Touch acknowledgement, P90, Redmi Note 10 Pro | 53.5 ms (2026-12-21) | One frame (D-191) | No |
 | API P95 with 150 guests | 196 to 458 ms on the reads (2026-12-08) | Under 300 ms at 25,000 users (D-192) | No. The album page and the uploaders list are over it already |
 | Phones with live updates at once | 200 (2026-12-23) | 25,000 (D-192) | No. 200 is Realtime's default limit |

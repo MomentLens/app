@@ -265,7 +265,7 @@ The heaviest phase. Ukasha owns most of it because the worker is his, so hand hi
 
 # Phase 7: baseline
 
-Both tracks wait on this phase. It runs from 2026-12-04 to about 16 December 2026 (tentative). Phases 7 to 15 follow D-188 (priority, tracks, gates, the metric set and the rules that changed), D-189 (testing and devices) and D-201 (every slice leaves the app working, and the gate's `preview` APK). Ukasha set the owners below on 2026-12-05 and can move any slice. B and C work on Windows, so a step that needs the iOS simulator goes to Ukasha, whoever owns the slice. S-86, the faster face models, and then S-26, the threshold calibration, also run in this phase, and B and C each owe S-26 10 photos. Ukasha dropped the stable stack's slice on 2026-12-10 (D-201).
+Every later phase waits on this one. It runs from 2026-12-04 to about 16 December 2026 (tentative). Phases 7 to 17 follow D-188 (priority, gates, the metric set and the rules that changed), D-215 (the order from Phase 10 on), D-189 (testing and devices) and D-201 (every slice leaves the app working, and the gate's `preview` APK). Ukasha set the owners below on 2026-12-05 and can move any slice. B and C work on Windows, so a step that needs the iOS simulator goes to Ukasha, whoever owns the slice. S-86, the faster face models, and then S-26, the threshold calibration, also run in this phase, and B and C each owe S-26 10 photos. Ukasha dropped the stable stack's slice on 2026-12-10 (D-201).
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
@@ -293,7 +293,7 @@ From about 16 December to 29 December 2026 (tentative). Ukasha runs the manual p
 
 # Phase 9: fixes
 
-From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase II document week, which holds no slice work. These rows are buckets. S-38's issues and S-39's synthesis fill them, and a finding that Phase 10 would rewrite anyway moves into Phase 10.
+From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase II document week, which holds no slice work. These rows are buckets. S-38's issues and S-39's synthesis fill them, and a finding that the redesign would rewrite anyway moves into Phase 15.
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
@@ -314,31 +314,14 @@ From about 30 December 2026 to 8 January 2027 (tentative), followed by the Phase
 
 ---
 
-# Phase 10: frontend (mobile track)
+# Phase 10: core slices for the server work
 
-The mobile track, from about 16 January to mid-March 2027 (tentative), with the fall finals (25 January to 7 February) and Eid (8 to 14 March) inside it. D-191 holds the direction, the component set, the motion tools, the launch, the onboarding and what "responds within 200 ms" means. Every redesigned screen leaves an empty slot where video will go, and each is recorded on the iOS 27 simulator as well as checked on the Pixel. When this track and the server track compete for one person's time, this one wins (D-188). S-55 and S-57 come first, and every screen slice meets the 200 ms rule when it lands: cached data, a skeleton or an optimistic row first, never a spinner, where the November audit counted 39.
+Two slices that later phases build on, taken out of the redesign so that the server work does not wait for it (D-215). Both change the API, the worker or the app's data code, and both run on today's screens, so neither needs the redesign or the performance phase first. The only slice they wait on, S-41, closed on 2026-12-28, so either can start now. S-66 needs S-57, and S-78 needs S-55. There is no Phase 11: its slices are in Phase 16.
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-42 | **Direction pass**: three direction boards drawn from the current releases of Family, Partiful, Luma, Apple Photos on iOS 27 and Airbnb, with the newest candidates in `.slices/designs/redesign` as input (git ignores `.slices/`, so they exist only in Ukasha's own clone) and the gold accent kept, covering colour, type, layout and motion. Ukasha picks one | D-191, HB §15 | B | S-41 |
-| S-43 | **Tokens and theme** from the picked direction: colour, type, spacing, radii, elevation and spring presets for light and dark, and the fix for Tailwind sizes that render 12.5% small on Android | D-191, D-124, D-202, HB §15 | C | S-42 |
-| S-44 | **Motion and asset toolchain**: Rive and Skia added, the Blender render script with its one lighting setup, the credits file for downloaded assets, the Rive Markup scripts moved from `.slices/designs/splash/tools` into the repo, and a check that their files export without Rive's watermark on a free account | D-191, D-168 | B | S-43 |
-| S-45 | **Custom component set**: menus, popovers, sheets, dialogs, toasts and the tab bar, each growing out of its trigger, glass on iOS and a blur with a tint on Android, each platform's own gestures, TalkBack and VoiceOver support, replacing every stock popup the OS does not own | D-191, D-124, D-202, §2.5.1, HB §15, HB §16.5 | C | S-44 |
-| S-46 | **Transitions and touch feedback**: screens that open from the element that was tapped and close back into it, icon morphs, and a press state or haptic within one frame on every control | D-191, D-202, HB §15, HB §16, HB §16.5 | C | S-45 |
-| S-47 | **Launch**: the shutter flash on the current icon, drawn in Skia, under 1.2 s, with the reduce-motion version, replacing the Iris | D-191, D-168 | B | S-44 |
-| S-48 | **Empty states and small moments**: every empty state animated, the squiggly arrow to Create on an empty Events screen among them, the paper plane on Forgot Password, success moments, and 3D renders where the direction uses them | D-191, §2.5, §4.1 | B | S-45, S-46 |
-| S-49 | **First-run onboarding**: at most 3 screens, ending on Create or Join | D-191, §4.1, §2.5 | B | S-48 |
 | S-55 | **Thumbhash placeholders**: a thumbhash for every served file and thumbnail, computed by the worker from the file it stands in for (by `face_process` for a photo with nothing to blur, for which no file is written), returned by the image-serving endpoint with each URL, and drawn until the image loads | §4.13, D-191, D-57, arch:media, arch §5 | U | S-41 |
 | S-57 | **Change feed and the refetch storm**: a change number per event and `GET /events/{id}/changes?since=` on Express, under the album's viewer rules with a Photographer seeing only their own uploads, Realtime only waking the app, and the app patching its cache from the feed instead of refetching, so one published photo stops causing 245 album requests | §4.9, §4.10, HB §16, D-192 | U | S-41 |
-| S-50 | **Home redesign**: the event's Home and album grid, the sub-event chips, the filter sheet, the single photo view and their subscreens, with the video slots | §2.5.2, §2.5.6, §4.9, §4.13, D-191 | C | S-45, S-46, S-55, S-57 |
-| S-51 | **Schedule redesign** with its subscreens | §2.5.5, §4.6, D-191 | B | S-45, S-46, S-55, S-57 |
-| S-52 | **My Media redesign**: the sections, the queue banner, the viewer and their subscreens, with the video slots | §2.5.3, §4.12, D-191 | C | S-45, S-46, S-55, S-57 |
-| S-53 | **Manage redesign**: the hub and every screen under it, the Review Queue and Venue QR included | §2.5.7, §4.11.4.4, D-191 | C | S-45, S-46, S-55, S-57 |
-| S-54 | **The other screens S-39 listed**: Events, sign-in, the Viewfinder, Account Settings, Event Preferences and any other screen that misses S-36's rules | §2.5.1, §2.5.4, §2.5.9, §2.5.11, §4.7, D-191 | C | S-45, S-46, S-55, S-57 |
-
-**S-44's two libraries are approved by name in D-191.** Any other library a Phase 10 slice wants needs its own yes (D-188).
-
-**S-49 adds onboarding to the spec**, which has no such screen today. The amendment is the slice's first PR (D-188).
 
 **S-55 returns a viewer's thumbhash from the image-serving endpoint**, the one place that picks each viewer's file, so it changes a human-read surface (D-68). A blurred file gets its own hash, never the original's, or the placeholder shows the shape of a face that Do Not Publish hides (root invariants 3 and 13).
 
@@ -346,24 +329,9 @@ The mobile track, from about 16 January to mid-March 2027 (tentative), with the 
 
 ---
 
-# Phase 11: app performance (mobile track)
+# Phase 12: backend
 
-From mid-March to about 1 April 2027 (tentative). The gate is D-191's 200 ms rule at p90 on the Redmi Note 10 Pro, measured with S-32's harness.
-
-| ID | Slice | Spec | Owner | Depends on |
-|---|---|---|---|---|
-| S-58 | **Cold start, lists, images and uploads**: cold start to the first usable screen, FlashList and image-cache tuning, prefetching the next screen's data, and uploads in parallel, so a 5-shot burst stops taking 15.1 s to reach the album | HB §16, §4.13, §4.8 | U | S-50, S-51, S-52, S-53, S-54 |
-| S-59 | **The 200 ms gate**: the metric set on all three devices, every regression over 10% fixed or explained, and the gate's `preview` APK | D-188, D-191 | C | S-55, S-57, S-58 |
-
-**S-58 changes the upload queue's state machine**, a human-read surface (D-68).
-
-**S-58's part 1 shipped early** (D-208, measured on 2026-12-23): two uploads at a time, a lone photo shown as soon as it is published, and the uploader list loaded only while its filter is on. On a Pixel 7 Pro over home Wi-Fi a burst of five went from 17.6 to 13.1 s, medians. Still to do: cold start, the lists, the image cache, prefetching, and the upload times on an iPhone, on the Redmi and on mobile data, none of which has been measured with two uploads at a time. Watch memory on the Redmi, because two photos can now be decoded at the same moment.
-
----
-
-# Phase 12: backend (server track)
-
-The server track, in a parallel session from about 16 January 2027 (tentative). D-192 holds the target, the A/B order, the parity gate and the stop date, two weeks before the Phase III submission and 1 April on today's dates. The rewrite stays on one branch until its gate passes, rebased onto every fix that merges meanwhile. Benchmarks run on servers rented by the hour, at most $30 a month (D-194).
+From about 16 January 2027 (tentative), with the fall finals (25 January to 7 February) and Eid (8 to 14 March) inside it. Only S-66 waits on Phase 10 (D-215). D-192 holds the target, the A/B order, the parity gate and the stop date, two weeks before the Phase III submission and 1 April on today's dates. The rewrite stays on one branch until its gate passes, rebased onto every fix that merges meanwhile. Benchmarks run on servers rented by the hour, at most $30 a month (D-194).
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
@@ -404,19 +372,19 @@ The server track, in a parallel session from about 16 January 2027 (tentative). 
 
 # Phase 13: video
 
-From about 1 April 2027 (tentative), with the Phase III document week (8 to 15 April) and the spring mids (26 April to 2 May) inside it. D-193 holds the product rules and D-194 the GPU rules. Video keeps every root invariant the photo pipeline keeps: `processed_at` written last (1), versioned keys (2), one serving endpoint (3), no media bytes through the API (5), every stored blur region applied (6), the hash over the uploaded bytes (7), stored embeddings on reprocess (10), N+1 files (11), and an unblurred client poster served only for a clip with no Do Not Publish face and no blur region (13). The clip itself is always served from a worker-written MP4 with its metadata stripped, never from the upload (D-193).
+From about 1 April 2027 (tentative), with the Phase III document week (8 to 15 April) and the spring mids (26 April to 2 May) inside it. D-193 holds the product rules and D-194 the GPU rules. Video keeps every root invariant the photo pipeline keeps: `processed_at` written last (1), versioned keys (2), one serving endpoint (3), no media bytes through the API (5), every stored blur region applied (6), the hash over the uploaded bytes (7), stored embeddings on reprocess (10), N+1 files (11), and an unblurred client poster served only for a clip with no Do Not Publish face and no blur region (13). The clip itself is always served from a worker-written MP4 with its metadata stripped, never from the upload (D-193). The video controls and the player go into today's screens with today's components, and Phase 15 restyles them with the rest of each screen (D-215).
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-68 | **Video spike**: Modal's L4 and Colab through `colab --auth=adc`, each timed end to end (cold start, a warm run, a burst of 5 clips) to pick the cloud GPU, whether Colab's login holds on a headless server, HEVC encode times on the GPU and with `libx265` on the VM, detection on every frame and tracking on a 60 s clip, SAM 2's speed, and whether a 60 s clip uploads in one PUT over a venue's network, with results in `bench/results/` | D-193, D-194 | C | S-32 |
 | S-69 | **Video in the spec**: amendments to the sections that say the app has no video, plus the limits, the error paths and a demo beat | §1, §4.7, §4.8, §4.13, §5.4, §6.2, §9, D-193 | C | S-68 |
 | S-70 | **Video schema and upload**: the media row's kind, duration and codec, pre-flight's video limits and size cap, one presigned PUT straight to R2 (multipart only if S-68 finds that failing), the hash over the exact bytes, and the client poster thumbnail | D-193, §4.8, arch:media, arch §3, arch §4 | U | S-69, S-67 |
-| S-71 | **Video in the Viewfinder**: a Photo and Video switch, recording within 60 s, 1080p and 30 fps, and Local Only for video | D-193, §4.7, §2.5.4 | C | S-70, S-54 |
-| S-72 | **Gallery video**: "+ Add Media" accepts a clip within the limits and rejects one outside them with a message naming the limit | D-193, §4.12, §2.5.3 | B | S-70, S-52 |
+| S-71 | **Video in the Viewfinder**: a Photo and Video switch, recording within 60 s, 1080p and 30 fps, and Local Only for video | D-193, §4.7, §2.5.4 | C | S-70 |
+| S-72 | **Gallery video**: "+ Add Media" accepts a clip within the limits and rejects one outside them with a message naming the limit | D-193, §4.12, §2.5.3 | B | S-70 |
 | S-77 | **Leases and parallel workers**: workers in parallel on the server with jobs on one media row in queue order, a running job extending its own hidden time, no unhiding at startup, a key per attempt, a version change sent again as a fresh message, tries counted only on failure and handovers under their own limit, video on its own loop, and a heartbeat per worker saying whether it has a GPU, with a test that two workers never process one file | D-194, D-123, D-103, arch §3, arch §5 | U | S-60 |
 | S-73 | **Worker video pipeline**: decoding, detection on every frame on the GPU and on every Kth frame and every scene cut on the CPU, each new face followed backward to where it entered, split tracks joined, one match per track, every track's box on every frame stored with its embedding, N+1 HEVC encodes tagged `hvc1` with HDR converted to SDR and the metadata stripped from every clip, and blurred posters, on the GPU and on the CPU | D-193, §4.11.2, §4.11.4, arch §5 | U | S-70, S-68, S-77 |
 | S-74 | **Blur regions on video**: a box drawn on one frame, tracked through the clip, drawn again where it slips, its box on every frame stored, and the stored boxes applied on every regeneration | D-193, D-83, §4.11.4.4, arch:manual_blur_region | U | S-73 |
-| S-75 | **Video playback and serving**: the serving endpoint returning the right version's MP4, the player in the redesigned viewer, the grid tile, download and share, and flags in the Review Queue | D-193, D-57, §4.13, §4.15, §2.5.6 | U | S-73, S-50, S-53 |
+| S-75 | **Video playback and serving**: the serving endpoint returning the right version's MP4, the player in the photo viewer, the grid tile, download and share, and flags in the Review Queue | D-193, D-57, §4.13, §4.15, §2.5.6 | U | S-73 |
 | S-76 | **`reprocess` and `media_delete` for video**: retroactive Do Not Publish from stored track embeddings and boxes, never a new detection, and deleting every object a clip has | D-193, §4.11.4.5, arch §5 | U | S-73 |
 
 **S-70 depends on S-67 whether the rewrite merges or stops.** Merged, video's endpoints are written once, on the new stack. Stopped, they go into Express (D-192).
@@ -437,7 +405,7 @@ From the end of April to the 16 May freeze (tentative). D-194 holds the rules. R
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-78 | **Remote tasks**: the task a remote machine computes (presigned R2 URLs, references and regions in; tracks and thumbhashes out, with anything large written to R2), the HTTPS task endpoint with a token per machine, rate limits, a 2 s heartbeat and a 6 s lease, and the server's worker holding a job while its task is out | D-194, arch §5, arch §7, HB §13.3 | U | S-77 |
+| S-78 | **Remote tasks**: the task a remote machine computes (presigned R2 URLs, references and regions in; tracks and thumbhashes out, with anything large written to R2), the HTTPS task endpoint with a token per machine, rate limits, a 2 s heartbeat and a 6 s lease, and the server's worker holding a job while its task is out | D-194, arch §5, arch §7, HB §13.3 | U | S-77, S-55 |
 | S-79 | **Job routing**: the 5 s heartbeat wait for video, starting the cloud GPU S-68 picked, the CPU takeover after 5 minutes, the schedule start for live sub-events, the photo spillover at 10 s and the backlog start at 30 s | D-194, §4.6, arch §5 | U | S-78 |
 | S-80 | **Cloud GPU worker**: the container image or install script for the provider S-68 picked, holding no database or R2 credentials, sending heartbeats, and stopping after 10 idle minutes | D-194, D-193 | C | S-79, S-68 |
 | S-81 | **The demo laptop as a worker**: taking tasks from S-78's endpoint, and a lid close that hands its task back within 6 s and leaves the server running | D-194 | C | S-79 |
@@ -446,7 +414,50 @@ From the end of April to the 16 May freeze (tentative). D-194 holds the rules. R
 
 ---
 
-# Phase 15: audit 2, freeze and demo
+# Phase 15: frontend
+
+After Phase 14 (D-215). It has no dates yet: on today's dates Phase 14 ends at the 16 May 2027 freeze, so Ukasha still has to set when this phase starts. D-191 holds the direction, the component set, the motion tools, the launch, the onboarding and what "responds within 200 ms" means. Video is already in the app by then, so each redesigned screen includes its video parts, and each is recorded on the iOS 27 simulator as well as checked on the Pixel. Every screen slice meets the 200 ms rule when it lands, on top of S-55 and S-57 from Phase 10: cached data, a skeleton or an optimistic row first, never a spinner, where the November audit counted 39.
+
+| ID | Slice | Spec | Owner | Depends on |
+|---|---|---|---|---|
+| S-42 | **Direction pass**: three direction boards drawn from the current releases of Family, Partiful, Luma, Apple Photos on iOS 27 and Airbnb, with the gold accent kept and the November candidates left out (D-215), covering colour, type, layout and motion. Ukasha picks one | D-191, HB §15 | B | S-41 |
+| S-43 | **Tokens and theme** from the picked direction: colour, type, spacing, radii, elevation and spring presets for light and dark, and the fix for Tailwind sizes that render 12.5% small on Android | D-191, D-124, D-202, HB §15 | C | S-42 |
+| S-44 | **Motion and asset toolchain**: Rive and Skia added, the Blender render script with its one lighting setup, the credits file for downloaded assets, the Rive Markup scripts moved from `.slices/designs/splash/tools` into the repo, and a check that their files export without Rive's watermark on a free account | D-191, D-168 | B | S-43 |
+| S-45 | **Custom component set**: menus, popovers, sheets, dialogs, toasts and the tab bar, each growing out of its trigger, glass on iOS and a blur with a tint on Android, each platform's own gestures, TalkBack and VoiceOver support, replacing every stock popup the OS does not own | D-191, D-124, D-202, §2.5.1, HB §15, HB §16.5 | C | S-44 |
+| S-46 | **Transitions and touch feedback**: screens that open from the element that was tapped and close back into it, icon morphs, and a press state or haptic within one frame on every control | D-191, D-202, HB §15, HB §16, HB §16.5 | C | S-45 |
+| S-47 | **Launch**: the shutter flash on the current icon, drawn in Skia, under 1.2 s, with the reduce-motion version, replacing the Iris | D-191, D-168 | B | S-44 |
+| S-48 | **Empty states and small moments**: every empty state animated, the squiggly arrow to Create on an empty Events screen among them, the paper plane on Forgot Password, success moments, and 3D renders where the direction uses them | D-191, §2.5, §4.1 | B | S-45, S-46 |
+| S-49 | **First-run onboarding**: at most 3 screens, ending on Create or Join | D-191, §4.1, §2.5 | B | S-48 |
+| S-50 | **Home redesign**: the event's Home and album grid, the sub-event chips, the filter sheet, the single photo view and their subscreens, with video tiles and the player | §2.5.2, §2.5.6, §4.9, §4.13, D-191 | C | S-45, S-46, S-55, S-57 |
+| S-51 | **Schedule redesign** with its subscreens | §2.5.5, §4.6, D-191 | B | S-45, S-46, S-55, S-57 |
+| S-52 | **My Media redesign**: the sections, the queue banner, the viewer and their subscreens, with video clips | §2.5.3, §4.12, D-191 | C | S-45, S-46, S-55, S-57 |
+| S-53 | **Manage redesign**: the hub and every screen under it, the Review Queue and Venue QR included | §2.5.7, §4.11.4.4, D-191 | C | S-45, S-46, S-55, S-57 |
+| S-54 | **The other screens S-39 listed**: Events, sign-in, the Viewfinder, Account Settings, Event Preferences and any other screen that misses S-36's rules | §2.5.1, §2.5.4, §2.5.9, §2.5.11, §4.7, D-191 | C | S-45, S-46, S-55, S-57 |
+
+**S-42 starts from Ukasha's reading of the app on 2026-12-29** (D-215): the app works, and most of what looks bad is on Android, where touch targets are too small, padding and margins are off, and the system's confirmation menus look older than Android 12. Only 2 or 3 screens need a redesign on both platforms. S-42 names those screens and asks Ukasha whether the other screen slices shrink to fixes.
+
+**S-44's two libraries are approved by name in D-191.** Any other library a Phase 15 slice wants needs its own yes (D-188).
+
+**S-49 adds onboarding to the spec**, which has no such screen today. The amendment is the slice's first PR (D-188).
+
+---
+
+# Phase 16: app performance
+
+After Phase 15, with no dates yet (D-215). The gate is D-191's 200 ms rule at p90 on the Redmi Note 10 Pro, measured with S-32's harness.
+
+| ID | Slice | Spec | Owner | Depends on |
+|---|---|---|---|---|
+| S-58 | **Cold start, lists, images and uploads**: cold start to the first usable screen, FlashList and image-cache tuning, prefetching the next screen's data, and uploads in parallel, so a 5-shot burst stops taking 15.1 s to reach the album | HB §16, §4.13, §4.8 | U | S-50, S-51, S-52, S-53, S-54 |
+| S-59 | **The 200 ms gate**: the metric set on all three devices, every regression over 10% fixed or explained, and the gate's `preview` APK | D-188, D-191 | C | S-55, S-57, S-58 |
+
+**S-58 changes the upload queue's state machine**, a human-read surface (D-68).
+
+**S-58's part 1 shipped early** (D-208, measured on 2026-12-23): two uploads at a time, a lone photo shown as soon as it is published, and the uploader list loaded only while its filter is on. On a Pixel 7 Pro over home Wi-Fi a burst of five went from 17.6 to 13.1 s, medians. Still to do: cold start, the lists, the image cache, prefetching, and the upload times on an iPhone, on the Redmi and on mobile data, none of which has been measured with two uploads at a time. Watch memory on the Redmi, because two photos can now be decoded at the same moment.
+
+---
+
+# Phase 17: audit 2, freeze and demo
 
 This is the buffer hb §14.7 describes, which older entries call Phase 7. The freeze is 16 May 2027 and the demo 5 June (tentative). Rehearse on real devices in the actual room. The standby rehearsal (D-79), the judge devices (D-61), the offline recording (D-62), the demo script (spec §9) and reading the codebase (D-68) all happen here.
 

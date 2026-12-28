@@ -562,9 +562,9 @@ The site compresses JSON, speaks HTTP/2, and sends the API and Auth the caller's
 
 **Supabase environment**: one database, self-hosted on the server (§13.3.1), and the demo runs on it (D-201). It is fine to break until the 16 May 2027 freeze, and after it only S-84's fixes touch it. S-85 puts the demo dataset in its own event. The stack never pauses, so nothing keeps it awake (D-163).
 
-**Fallback.** The team's Azure for Students, AWS and GCP credits, used in that order, with a standby VM created only for the Phase 15 rehearsal and for demo week (D-79).
+**Fallback.** The team's Azure for Students, AWS and GCP credits, used in that order, with a standby VM created only for the Phase 17 rehearsal and for demo week (D-79).
 
-A credit sitting unused is not a standby. To make it one, three things must exist before Phase 15:
+A credit sitting unused is not a standby. To make it one, three things must exist before Phase 17:
 1. `scripts/provision.sh`, the §13 setup sequence above as a runnable script rather than a list you follow by hand.
 2. A written record of the DNS change: which registrar, which A record, and the TTL (set it low, 300s, at least a week before your defense so a swap propagates in minutes rather than hours). That record is in `docs/ARCHITECTURE.md` §7.
 3. **One rehearsal.** Spin the standby VM up once on whichever credit is current, run `provision.sh`, point a staging subdomain at it, confirm the app works, then tear it down. An untested fallback is a story you tell yourself. Budget half a day in Phase 15.
@@ -713,20 +713,20 @@ Build rung 3 first, in roughly half a day, before rungs 1 and 2. It is a useful 
 ### 14.6 Phase 6 — the rest
 Notifications (Approval Alerts and Album Lifecycle only). Multi-select download, which routes through the same serving endpoint Phase 3 built and Phase 5 extended, because there is no separate download path and no compositing step (D-57). Theme and settings. The rest of the formalized screens in spec §2.5.8: Access Removed, Consent re-gate and Supabase Unavailable. Join Confirmation, Pending Approval, Join Error and Join Blocked arrive with the join flow in Phase 1 (S-03), and Forced Logout with auth (S-01). The album toggle with its Close Album confirm dialog (spec §4.9), which is small and prevents the most likely real failure of the Photographer role, and which switches on the album-open check pre-flight has carried since Phase 3 (D-82). The hard-coded limits are not here: each is enforced by the slice where it can be crossed (spec §4.17).
 
-### 14.7 Phase 15, the buffer. Reserve it and defend it
-D-188 renumbered this phase. Older entries call it Phase 7. Phases 7 to 14 are the program in `docs/WorkSlices.md`, and this buffer runs from the 16 May 2027 freeze to the 5 June demo (tentative).
+### 14.7 Phase 17, the buffer. Reserve it and defend it
+D-188 and D-215 renumbered this phase. Older entries call it Phase 7 or Phase 15. Phases 7 to 16 are the program in `docs/WorkSlices.md`, and this buffer runs from the 16 May 2027 freeze to the 5 June demo (tentative).
 
 Audit 2, the last fixes, test pass 2, and demo rehearsal on real devices in the actual room (S-83 to S-85). Reserve the weeks between the freeze and your defense date and defend that reservation. It always gets tempting to fill with one more feature, and it is always a mistake. Build the final demo dataset here (spec §9, S-85), and load it through the real pre-flight, upload and completion path so `face_process` blurs it; a seed script that inserts media rows with `processed_at` already set publishes unblurred photos (root invariant 1). Rehearse the nine-beat script, and only then, if the core is genuinely solid, consider a stretch goal from spec §7.
 
 **This is also where the team reads the codebase** (D-68). Walk the subsystems in the order §14 built them, using `docs/ARCHITECTURE.md` and the decision log as the map. Ask an agent to explain anything unfamiliar; that is a good use of it and costs nothing.
 
-**Four Phase 15 items that are not polish and will be skipped if they are not named:**
+**Four Phase 17 items that are not polish and will be skipped if they are not named:**
 - **Judge devices** (D-61). The build installed on team-owned Android phones, accounts signed in, at least a week ahead. This is not testable on demo morning.
 - **The offline fallback** (D-62). A recorded walkthrough of the full script on a USB stick and on a laptop in the room. The seeded dataset lives in Supabase, so a network failure takes it too.
 - **The standby rehearsal** (D-79), with the three things §13.3.5 says must exist before it.
 - **The freeze** (D-201). The demo runs on the dev server, so from 16 May 2027 it takes only S-84's fixes, and every rehearsal runs against it.
 
-Phases 0 through 6 closed by 2026-12-04, and D-188 schedules Phases 7 to 15 against the FYP deadlines.
+Phases 0 through 6 closed by 2026-12-04, and D-188 and D-215 schedule Phases 7 to 17 against the FYP deadlines.
 
 **On building fast with AI and hardening afterwards.** The buffer is real only because D-188 dates it: the freeze is 16 May 2027. Two corrections worth internalising before you rely on it.
 
@@ -929,7 +929,7 @@ Three people are building with agents something that would take a small experien
 
 Never instruct an agent to simplify for its own sake, and do not accept a rewrite that trades correctness or efficiency for a smaller diff. A model asked for "the simple version" will drop error handling, edge cases and the awkward branch that existed for a reason, and the result looks cleaner while being wrong. Ask for the correct implementation, then ask for an explanation of it if you want one (D-68).
 
-Reading the codebase is a separate activity on its own schedule. Phase 15 reserves the weeks before the demo, and that is where it happens (D-188).
+Reading the codebase is a separate activity on its own schedule. Phase 17 reserves the weeks before the demo, and that is where it happens (D-188).
 
 ### 18.1 The two rules
 
