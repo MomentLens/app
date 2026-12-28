@@ -12,17 +12,21 @@ const mockInvalidate = jest.fn();
 const mockRecheck = jest.fn();
 const mockRemove = jest.fn((_channel: unknown): Promise<string> => Promise.resolve('ok'));
 const mockTopics: string[] = [];
+// realtime-js hands back the channel already on a topic, and refuses it another listener.
+let mockJoined = false;
 const mockChannel = {
   on: (
     _kind: string,
     filter: { table?: string; event: string },
     callback: (payload?: unknown) => void,
   ) => {
+    if (mockJoined) throw new Error('cannot add callbacks after subscribe()');
     mockListeners.set(filter.table ?? filter.event, callback);
     return mockChannel;
   },
   subscribe: (callback: (status: string) => void) => {
     mockStatus = callback;
+    mockJoined = true;
     return mockChannel;
   },
 };
@@ -49,7 +53,11 @@ jest.mock('@/lib/supabase', () => ({
       mockTopics.push(topic);
       return mockChannel;
     },
-    removeChannel: (channel: unknown) => mockRemove(channel),
+    removeChannel: async (channel: unknown) => {
+      const status = await mockRemove(channel);
+      mockJoined = false;
+      return status;
+    },
   },
 }));
 jest.mock('@/stores/auth', () => ({
@@ -227,6 +235,26 @@ it('waits for the last channel on the topic to leave before it opens the next on
   expect(mockTopics).toHaveLength(1);
   await renderer.act(async () => leave('ok'));
   expect(mockTopics).toHaveLength(2);
+  // A photo may have come down while nothing listened.
+  const before = albumRefetches();
+  await renderer.act(async () => mockStatus('SUBSCRIBED'));
+  expect(albumRefetches()).toBe(before + 1);
+});
+
+it('lets a second shell for the same event wait, and hands it the topic when the first closes', async () => {
+  let second!: TestTree;
+  let third!: TestTree;
+  await renderer.act(async () => {
+    second = renderer.create(createElement(Probe));
+    third = renderer.create(createElement(Probe));
+  });
+  expect(mockTopics).toHaveLength(1);
+  await renderer.act(async () => tree.unmount());
+  expect(mockTopics).toHaveLength(2);
+  await renderer.act(async () => second.unmount());
+  expect(mockTopics).toHaveLength(3);
+  await renderer.act(async () => third.unmount());
+  expect(mockRemove).toHaveBeenCalledTimes(3);
 });
 
 it('opens no channel for a screen that closed while it waited', async () => {

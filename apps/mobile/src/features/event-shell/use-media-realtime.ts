@@ -31,10 +31,12 @@ interface MediaRowPayload {
 const QUIET_MS = 1000;
 const MAX_WAIT_MS = 4000;
 
-// The topic is fixed, because the database broadcasts to it by name. realtime-js hands back the channel
-// already on a topic until its leave completes, so a remount inside that window waits for the leave
-// here rather than reuse a channel that is about to close.
-const leaving = new Map<string, Promise<void>>();
+// The topic is fixed, because the database broadcasts to it by name, and realtime-js has one channel per
+// topic: asked again, it hands back the same one, and adding a listener to it throws. So one mount holds
+// a topic until its leave completes, and any other mount of that event waits here. A push tapped over an
+// open photo mounts a second shell for the same event. The holder's channel serves both, because
+// everything it does is keyed by the event.
+const held = new Map<string, Promise<void>>();
 
 // Opens one Realtime channel per open event in the Event shell, carrying a `media` listener filtered
 // on event_id and an `event` listener on the event's own row (D-148, D-161). Removed on unmount and
@@ -159,11 +161,28 @@ export function useMediaRealtime(eventId: string) {
       random: () => Math.random(),
       onReconnecting: (value) => setReconnecting(eventId, value),
     });
-    let subscribedOnce = false;
+    // Whether changes may have gone by unheard before the next SUBSCRIBED.
+    let mayHaveMissed = false;
     const topic = `media:event:${eventId}`;
     let channel: ReturnType<typeof supabase.channel> | undefined;
+    let release: () => void = () => undefined;
     const open = () => {
       if (!active) return;
+      const holder = held.get(topic);
+      if (holder) {
+        mayHaveMissed = true;
+        void holder.then(open);
+        return;
+      }
+      held.set(
+        topic,
+        new Promise((resolve) => {
+          release = () => {
+            held.delete(topic);
+            resolve();
+          };
+        }),
+      );
       channel = supabase
         .channel(topic)
         .on(
@@ -192,19 +211,17 @@ export function useMediaRealtime(eventId: string) {
             watch.lost();
           } else {
             watch.connected();
-            // A rejoin after a dropped connection may have missed changes.
-            if (subscribedOnce) {
+            // After a dropped connection, or after waiting for the topic.
+            if (mayHaveMissed) {
               refetchAlbum();
               refetchEvent();
               void reconcileQueue();
             }
-            subscribedOnce = true;
+            mayHaveMissed = true;
           }
         });
     };
-    const previous = leaving.get(topic);
-    if (previous) void previous.then(open);
-    else open();
+    open();
 
     // Refetch on foreground
     const appStateSub = AppState.addEventListener('change', (state) => {
@@ -218,15 +235,7 @@ export function useMediaRealtime(eventId: string) {
       if (refetchTimer !== undefined) clearTimeout(refetchTimer);
       appStateSub.remove();
       if (!channel) return;
-      const left: Promise<void> = Promise.resolve(supabase.removeChannel(channel))
-        .then(
-          () => undefined,
-          () => undefined,
-        )
-        .then(() => {
-          if (leaving.get(topic) === left) leaving.delete(topic);
-        });
-      leaving.set(topic, left);
+      void Promise.resolve(supabase.removeChannel(channel)).then(release, release);
     };
   }, [eventId, currentUserId]);
 }
