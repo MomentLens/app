@@ -991,11 +991,13 @@ describe('Review Queue image serving privacy (root invariants 2, 3, 4, 6)', () =
       url: `https://r2.test/${guestSubjectPhoto}/public_thumb_v2.webp?signed=true`,
       cacheKey: `${guestSubjectPhoto}/public_thumb_v2.webp#v2`,
       isOwnVariant: false,
+      thumbhash: null,
     });
     expect(parsed.images[adminSubjectPhoto]).toEqual({
       url: `https://r2.test/${adminVariantThumbKey}?signed=true`,
       cacheKey: `${adminVariantThumbKey}#v3`,
       isOwnVariant: true,
+      thumbhash: null,
     });
   });
 });

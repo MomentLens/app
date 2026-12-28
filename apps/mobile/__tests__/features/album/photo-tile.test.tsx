@@ -17,7 +17,12 @@ function pressable(tree: { root: { findAll(test: (node: TestNode) => boolean): T
   return node.props;
 }
 
-const image = { url: 'https://signed.example/a.webp', cacheKey: 'a#v1', isOwnVariant: false };
+const image = {
+  url: 'https://signed.example/a.webp',
+  cacheKey: 'a#v1',
+  isOwnVariant: false,
+  thumbhash: null,
+};
 
 // The long press that starts a selection turns the same tile into a selecting one while the finger
 // is still down. React Native's Pressable skips onPress on release only while onLongPress is set,

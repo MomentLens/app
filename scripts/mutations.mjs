@@ -962,8 +962,8 @@ export const BUGS = [
     surface: 'serving',
     what: 'Every photo is marked as the viewer’s own copy',
     file: 'apps/api/src/services/media-images.ts',
-    find: '= { url, cacheKey, isOwnVariant };',
-    put: '= { url, cacheKey, isOwnVariant: true };',
+    find: '= { url, cacheKey, isOwnVariant, thumbhash: null };',
+    put: '= { url, cacheKey, isOwnVariant: true, thumbhash: null };',
   },
   {
     id: 'api-serve-subject-by-id',

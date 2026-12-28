@@ -16,6 +16,7 @@ const IMAGE = {
   url: 'https://r2.example.test/a/public_v3.jpg?sig=1',
   cacheKey: 'a/public_v3.jpg#v3',
   isOwnVariant: false,
+  thumbhash: null,
 };
 
 let calls: string[];

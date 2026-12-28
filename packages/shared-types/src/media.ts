@@ -324,6 +324,17 @@ export const MediaImagesRequest = z.strictObject({
 export type MediaImagesRequest = z.infer<typeof MediaImagesRequest>;
 
 /**
+ * A thumbhash as the worker stores it: base64 of the 17 to 24 bytes an opaque picture gives. The
+ * same rule as the checks on `media.public_thumbhash` and `dnp_subject.variant_thumbhash`.
+ */
+export const Thumbhash = z
+  .string()
+  .min(24)
+  .max(32)
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/);
+export type Thumbhash = z.infer<typeof Thumbhash>;
+
+/**
  * One image the serving endpoint returned. `cacheKey` is the signed object key, then `#v`,
  * then `variant_version` (D-148, D-86, root invariant 2). The app caches under it, never under
  * `url`, which rotates hourly.
@@ -331,9 +342,17 @@ export type MediaImagesRequest = z.infer<typeof MediaImagesRequest>;
  * `isOwnVariant` is true when the file is the requester's own variant, in which their face is not
  * blurred and other subjects' faces are. It drives the self-visible marker (spec §4.13, D-93). A
  * Photographer who is a subject in their own upload gets it like anyone else (hb §5.2).
+ *
+ * `thumbhash` is the base64 code of about 25 bytes that the app draws as a blurry picture until the
+ * image loads (D-191). It describes the version `url` serves, so a subject gets the hash of their own
+ * version and everyone else gets the public one, the same for every `size` (D-57). It is null when
+ * that version has none. A subject whose own hash is missing gets null, never the public hash. A
+ * missing or malformed value reads as null, so a bad placeholder never costs the batch its images and
+ * a newer app works with an API from before S-55.
  */
 export const MediaImage = PresignedImage.extend({
   isOwnVariant: z.boolean(),
+  thumbhash: Thumbhash.nullable().catch(null),
 });
 export type MediaImage = z.infer<typeof MediaImage>;
 

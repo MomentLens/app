@@ -19,6 +19,7 @@ function image(id: string, version = 1) {
     url: `https://r2.example.test/${id}/public_v${version}.jpg?sig=${version}`,
     cacheKey: `${id}/public_v${version}.jpg#v${version}`,
     isOwnVariant: false,
+    thumbhash: null,
   };
 }
 
