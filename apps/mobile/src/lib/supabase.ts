@@ -46,6 +46,8 @@ if (runtime.crypto === undefined) {
 const STORAGE_KEY = 'momentlens-auth';
 const LEGACY_STORE_ID = 'supabase-auth';
 const ENCRYPTED_STORE_ID = 'supabase-auth-v2';
+// Set in the encrypted store once the plaintext one is emptied, so the next launch may delete its file.
+const LEGACY_EMPTIED_KEY = 'legacy-emptied';
 const ENCRYPTION_KEY_NAME = 'momentlens-auth-mmkv-key';
 
 const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
@@ -113,21 +115,27 @@ function memoryStore(): AuthStore {
   };
 }
 
-let legacyMmkv = existsMMKV(LEGACY_STORE_ID) ? createMMKV({ id: LEGACY_STORE_ID }) : null;
-const legacySession = legacyMmkv?.getString(STORAGE_KEY);
 const encrypted = openStored();
+// MMKV's remove() and clearAll() only mark a file's contents as gone, and the tokens stayed readable in
+// it, so the plaintext file itself has to go. deleteMMKV frees a store that is open, and MMKV's own
+// foreground listener would then call into freed memory and crash the app. So the launch that copies the
+// session only empties the file, and the next launch deletes it without opening it.
+if (encrypted?.getString(LEGACY_EMPTIED_KEY) !== undefined && existsMMKV(LEGACY_STORE_ID)) {
+  deleteMMKV(LEGACY_STORE_ID);
+}
+const legacyMmkv = existsMMKV(LEGACY_STORE_ID) ? createMMKV({ id: LEGACY_STORE_ID }) : null;
+const legacySession = legacyMmkv?.getString(STORAGE_KEY);
 // With no key, a session from before S-41 stays where it is for one more launch.
 const mmkv: AuthStore =
   encrypted ?? (legacyMmkv === null || legacySession === undefined ? memoryStore() : legacyMmkv);
 
-// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`). The file itself goes: MMKV's
-// remove() and clearAll() only mark its contents as gone, and the tokens stayed readable in it.
+// One-time migration from pre-S-41 plaintext MMKV (`supabase-auth`).
 if (encrypted !== null && legacyMmkv !== null) {
   if (legacySession !== undefined && encrypted.getString(STORAGE_KEY) === undefined) {
     encrypted.set(STORAGE_KEY, legacySession);
   }
-  legacyMmkv = null;
-  deleteMMKV(LEGACY_STORE_ID);
+  legacyMmkv.clearAll();
+  encrypted.set(LEGACY_EMPTIED_KEY, '1');
 }
 
 const authStorage = {
