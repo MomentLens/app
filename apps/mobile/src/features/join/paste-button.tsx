@@ -15,8 +15,8 @@ interface PasteButtonProps {
 // without the "Allow Paste" alert a read from code brings up. Its label and icon are the system's.
 const NATIVE_PASTE = Platform.OS === 'ios' && Clipboard.isPasteButtonAvailable;
 
-// Paste, sized for each platform's touch target: 44 points on iOS, and on Android a Material 3
-// tonal button, 40dp tall inside a 48dp target.
+// Paste, sized for each platform's touch target: 44 points on iOS, and 48dp on Android
+// (#297).
 export function PasteButton({ onPaste, onEmpty, disabled = false }: PasteButtonProps) {
   const background = useTokenColor('accentTint');
   const foreground = useTokenColor('accentText');
@@ -60,7 +60,7 @@ export function PasteButton({ onPaste, onEmpty, disabled = false }: PasteButtonP
       disabled={disabled}
       hitSlop={4}
       onPress={() => void paste()}
-      className={`h-10 flex-row items-center gap-2 rounded-full bg-accentTint px-5 active:opacity-80 ios:h-11 ${disabled ? 'opacity-60' : ''}`}>
+      className={`flex-row items-center gap-2 rounded-full bg-accentTint px-5 active:opacity-80 ios:h-11 android:h-[48px] ${disabled ? 'opacity-60' : ''}`}>
       <Icon name="clipboard-paste" size={18} className="text-accentText" />
       <Text className="font-fieldLabel text-fieldLabel text-accentText">Paste</Text>
     </Pressable>
