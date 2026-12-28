@@ -59,7 +59,7 @@ export function LiveCard({ subEvent, number, onOpen, onViewPhotos, onDelay }: Li
               accessibilityLabel={`View photos from ${subEvent.name}`}
               onPress={onViewPhotos}
               android_ripple={{ color: ripple }}
-              className="flex-1 items-center justify-center overflow-hidden rounded-full bg-onHero/15 ios:min-h-9 ios:active:opacity-80 android:min-h-10">
+              className="flex-1 items-center justify-center overflow-hidden rounded-full bg-onHero/15 ios:min-h-9 ios:active:opacity-80 android:min-h-[48px]">
               <Text className="font-buttonLabel text-bodySecondary text-onHero">
                 {byPlatform('View Photos', 'View photos')}
               </Text>
