@@ -2,8 +2,7 @@
 //
 //   node scripts/server.mjs status                    is it up, healthy, and on which commit
 //   node scripts/server.mjs up                        start the VM, wait for the API, renew the certificate
-//   node scripts/server.mjs down [--no-backup]        back up to R2, then deallocate the VM
-//   node scripts/server.mjs backup-key                once: make the key the backups are encrypted to
+//   node scripts/server.mjs down                      deallocate the VM
 //   node scripts/server.mjs deploy [branch] [--skip-worker]
 //   node scripts/server.mjs logs api|worker [--lines 100] [--since 10m] [--grep <text>]
 //   node scripts/server.mjs worker stop|start         hand the job queue to a worker on this machine
@@ -16,9 +15,8 @@
 // password: migrations take the address from DATABASE_URL in the root .env.
 import { spawn, spawnSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -319,61 +317,11 @@ verbs.up = async () => {
 };
 
 verbs.down = async (args) => {
-  const [flag, ...rest] = args;
-  if (rest.length || (flag && flag !== '--no-backup')) stop('down takes --no-backup or nothing');
+  if (args.length) stop('down takes nothing after it');
   if (!(await healthy()) && /^VM dealloc/.test(await power()))
     return say('The VM is already deallocated.');
-  if (!flag) {
-    say('Backing up the database and the keys to R2.');
-    // Sent from this checkout and run as root. Nothing is installed on the server for it.
-    let ok = false;
-    let why = '';
-    try {
-      const script = readFileSync(join(root, 'scripts', 'backup.sh'), 'utf8');
-      ({ ok } = ssh('sudo bash -s', { input: script }));
-    } catch (e) {
-      if (!(e instanceof Stop)) throw e;
-      why = `${e.message}. `;
-    }
-    if (!ok)
-      stop(
-        `${why}The backup failed, so the VM still runs, and bills. Fix it and run this again, or run \`node scripts/server.mjs down --no-backup\``,
-      );
-  }
   az('vm', 'deallocate', '--no-wait', '--ids', await vmId());
   say('Deallocating the VM. It stops billing in about a minute.');
-};
-
-// Backups are encrypted to a certificate whose private key never reaches the server, so whoever gets
-// into the server or the bucket cannot read an old one.
-verbs['backup-key'] = async () => {
-  await needUp();
-  const dir = process.env.MOMENTLENS_KEY_DIR ?? join(homedir(), '.momentlens');
-  const [key, cert] = [join(dir, 'backup-key.pem'), join(dir, 'backup-cert.pem')];
-  if (!existsSync(key) || !existsSync(cert)) {
-    if (existsSync(key))
-      stop(`${key} is there and its certificate is not. Move the key aside first`);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const made = spawnSync(
-      'openssl',
-      [
-        ...['req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-days', '3650'],
-        ...['-subj', '/CN=momentlens-backup', '-keyout', key, '-out', cert],
-      ],
-      { encoding: 'utf8' },
-    );
-    if (made.status !== 0) stop(`openssl could not make the key: ${made.stderr ?? made.error}`);
-    chmodSync(key, 0o600);
-  }
-  // A second key would leave the older backups to a key somebody may since have thrown away.
-  const to = '/etc/momentlens/backup-cert.pem';
-  const { ok } = ssh(
-    `sudo sh -c 'cat > ${to}.new && if [ -f ${to} ] && ! cmp -s ${to} ${to}.new; then rm ${to}.new; exit 1; fi; mv ${to}.new ${to}'`,
-    { input: readFileSync(cert, 'utf8') },
-  );
-  if (!ok) stop('the server refused it. It may already have a certificate from another machine');
-  say(`The server encrypts its backups to this machine's key from now on.
-The private key is ${key}. Copy it into a password manager: without it no backup can be opened.`);
 };
 
 verbs.deploy = async (args) => {
@@ -502,8 +450,7 @@ verbs.tunnel = async (args) => {
 const USAGE = `usage: node scripts/server.mjs <command>
   status                                     is it up, healthy, and on which commit
   up                                         start the VM, with the developer's yes, and wait for the API
-  down [--no-backup]                         back up to R2, then deallocate the VM
-  backup-key                                 once: make the key the backups are encrypted to
+  down                                       deallocate the VM
   deploy [<branch>] [--skip-worker]          deploy a branch, main by default
   logs api|worker [--lines <n>] [--since 10m] [--grep <text>]
   worker stop|start                          the server's worker

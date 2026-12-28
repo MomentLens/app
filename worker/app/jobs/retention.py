@@ -8,7 +8,7 @@ startup right after acquiring the queue advisory lock rather than on a fixed-hou
    removing every R2 object under each event's photos, references, and `events/{id}/` folder.
 2. `clean_orphan_objects`: removes unreferenced app objects older than `ORPHAN_GRACE` (1 hour,
    safely past the 15-minute presigned PUT TTL), while preserving live keys, upload keys,
-   `backups/`, `PROBE_KEY`, and any in-flight recent uploads.
+   `PROBE_KEY`, keys that are not the app's, and any in-flight recent uploads.
 3. `enqueue_unpublished_reprocesses`: enqueues one `reprocess` job per live event holding an
    unpublished versioned photo (`p6-account-02`).
 4. `enqueue_unprocessed_covers`: enqueues one `cover_process` job per live event whose cover has
@@ -70,7 +70,7 @@ def purge_expired_events(store: Store, storage: Storage) -> int:
 
 def clean_orphan_objects(store: Store, storage: Storage, *, now: datetime | None = None) -> int:
     """Deletes unreferenced app objects older than ORPHAN_GRACE while preserving live rows,
-    upload keys, `backups/`, `PROBE_KEY`, and recent uploads. Deletes nothing when the database
+    upload keys, `PROBE_KEY`, keys that are not the app's, and recent uploads. Deletes nothing when the database
     names under half of the app's objects."""
     cutoff = (now if now is not None else datetime.now(UTC)) - ORPHAN_GRACE
     referenced = store.referenced_r2_keys()
