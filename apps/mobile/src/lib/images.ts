@@ -1,4 +1,4 @@
-import type { PresignedImage } from '@momentlens/shared-types';
+import type { MediaImage, PresignedImage } from '@momentlens/shared-types';
 import type { ImageSource } from 'expo-image';
 
 import { catalogFlag } from '@/lib/catalog-flag';
@@ -23,4 +23,14 @@ export function presignedSource(image: PresignedImage): PresignedSource {
     if (picture !== null) return picture;
   }
   return { uri: image.url, cacheKey: image.cacheKey };
+}
+
+// The small blurry picture expo-image draws until the photo itself loads (S-55, D-191). The hash
+// comes with the signed image and describes the same version, so take both from one MediaImage:
+// under Do Not Publish another version's hash has another version's faces in it (D-57).
+//
+// Undefined when there is no hash, which leaves the view's own background showing. Pass the same
+// `placeholderContentFit` as `contentFit` beside it, because the default shrinks a placeholder.
+export function thumbhashPlaceholder(image: MediaImage | undefined): ImageSource | undefined {
+  return image?.thumbhash ? { thumbhash: image.thumbhash } : undefined;
 }

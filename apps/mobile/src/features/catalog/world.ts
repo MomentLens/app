@@ -263,6 +263,29 @@ export function sectionCounts() {
   }));
 }
 
+type PhotoName = Extract<PictureName, `photo-${string}`>;
+
+// What the worker's `thumbhash.encode` gives for each bundled photo (S-55). Some pairs are equal,
+// because that photo's pixelated patch is too small to change so coarse a code.
+const THUMBHASHES: Record<PhotoName, string> = {
+  'photo-1': 'sSgKDYRjl4bfaHmFd1l3mTHydAV4',
+  'photo-1-blurred': 'sSgKDYRjl4bfaHmFd1l3mTHydAV4',
+  'photo-2': 'bOgFDQKofhS/h+CZh8Syt8WgDMy5',
+  'photo-2-blurred': 'bOgFDQKofhS/h+CZh8Szt8WgDMy5',
+  'photo-3': 'JykOLYSwi4c2l3l5dYiYiLVgegiH',
+  'photo-3-blurred': 'JykOLYSwi4g2l3l5dYiIiLVgegiH',
+  'photo-4': 'pzkOFQKBmn92OHRYhnh3h6DBYjmP',
+  'photo-4-blurred': 'pzkOFQKBmn92OHRYhnh3h6DBYjmP',
+  'photo-5': '7jgKDwSbcHdMg2ZNdriXiZmYZwcjY2IA',
+  'photo-5-blurred': '7jgKDwSbcHdMg2ZNdriXiZmYZwcjY2IA',
+  'photo-6': 'r/gJDYJppoVfd5aHh3iHeQ4xiIC1',
+  'photo-6-blurred': 'r/gJDYJppoVfd5aHh3iHeQ4xiIC1',
+  'photo-7': 'KzkGLQIQrQWpathZbWa2plMwewjW',
+  'photo-7-blurred': 'KzkGLQIQrQWpathZbWa2plMwewnW',
+  'photo-8': 'pzkKFYKQeph/ZXedVWeHmLagjQqq',
+  'photo-8-blurred': 'pzkKFYKQeph/ZXedVWeHmLagjQq6',
+};
+
 // The file each viewer gets (D-57). Under Do Not Publish the subject gets their own variant,
 // unblurred, with the own-variant flag that draws the self-visible marker (spec §4.11), and every
 // other viewer gets the blurred one. The app never learns who the subject is (D-86).
@@ -270,12 +293,12 @@ export function mediaImage(n: number, size: 'thumbnail' | 'full', state: Catalog
   const photo = PHOTOS.find((p) => p.n === n);
   if (!photo) throw new Error(`The catalog has no photo ${n}.`);
   const blurred = state === 'dnp-other' && photo.showsMe;
-  const picture = `photo-${n}${blurred ? '-blurred' : ''}` as PictureName;
+  const picture = `photo-${n}${blurred ? '-blurred' : ''}` as PhotoName;
   const key = `media/${mediaId(n)}/${size}/v${version(photo, state)}${blurred ? '/blurred' : ''}`;
   return {
     ...image(picture, key, state),
     isOwnVariant: state === 'dnp-subject' && photo.showsMe,
-    thumbhash: null,
+    thumbhash: THUMBHASHES[picture],
   };
 }
 

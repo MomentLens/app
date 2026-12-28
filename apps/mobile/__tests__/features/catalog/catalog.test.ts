@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
-import type { PresignedImage } from '@momentlens/shared-types';
+import { Thumbhash, type PresignedImage } from '@momentlens/shared-types';
 import { dirname } from 'node:path';
 
 import type * as Gate from '@/features/consent/gate';
@@ -213,6 +213,21 @@ describe('the screen catalog', () => {
     expect(world.mediaImage(4, 'full', 'dnp-other')).toMatchObject({ isOwnVariant: false });
     expect(world.mediaImage(5, 'full', 'dnp-subject')).toMatchObject({ isOwnVariant: false });
     expect(world.mediaImage(4, 'full', 'loaded').url).not.toContain('blurred');
+  });
+
+  // The contract turns a malformed hash into null, so a typo in a fixture would only lose the
+  // placeholder and say nothing.
+  it('gives every photo the thumbhash of the version it shows', () => {
+    for (const state of world.CATALOG_STATES)
+      for (let n = 1; n <= 8; n++)
+        expect(Thumbhash.safeParse(world.mediaImage(n, 'thumbnail', state).thumbhash).success).toBe(
+          true,
+        );
+    // Photo 7 shows the viewer and its patch is large enough to change the hash.
+    const own = world.mediaImage(7, 'full', 'dnp-subject');
+    const other = world.mediaImage(7, 'full', 'dnp-other');
+    expect(own.thumbhash).not.toBe(other.thumbhash);
+    expect(world.mediaImage(7, 'thumbnail', 'dnp-other').thumbhash).toBe(other.thumbhash);
   });
 
   it('answers 500 in the error state, with /health still ok', async () => {
