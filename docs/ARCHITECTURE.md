@@ -303,7 +303,6 @@ One bucket is in use, `momentlens-dev-apac`, for development and the demo (D-201
 | Event cover, faces blurred | worker | `event.cover_public_key` | `events/{event_id}/cover_public_v{n}_{attempt}.jpg`, `n` being `cover_version` (D-213) |
 | Profile photo | API | `profile.avatar_key` | `users/{user_id}/avatar_{upload_id}.jpg` |
 | Reference photo | API | `face_reference.photo_key` | `users/{user_id}/events/{event_id}/reference_{upload_id}.jpg` (D-141) |
-| Server backup | `scripts/backup.sh` | nowhere | `backups/day-<dd>.cms`, one for each day of the month, encrypted (§7, D-213) |
 
 - For a photo with no Do Not Publish face and no blur region, `public_key` holds `upload_key` while the worker still cuts and writes `public_thumb_key` at `{media_id}/public_thumb_v{n}_{attempt}.webp` from the hash-verified upload; `upload_thumb_key` is never published or served (spec §4.11, root invariant 13, D-212).
 - Cover, profile and reference keys carry a fresh `upload_id`, so a replacement lands at a new key and no cache keeps the old image. Their completion endpoints check non-zero size (`objectSize`) and delete any 0-byte object before answering `upload_missing` (D-212).
@@ -425,7 +424,7 @@ S-18a's warm-up job, `thumbnail_dims`, set `processed_at` without blurring anyth
 - **Startup sweeps (D-213).** The VM runs only a few hours a day, so the worker does its housekeeping when it starts, in this order, in `worker/app/jobs/retention.py`:
   1. sends `cover_process` for each live event whose cover has no public file yet, covers from before S-41 included
   2. deletes every event deleted more than 14 days ago (D-184), its R2 objects first and then its rows
-  3. deletes every R2 object that is over an hour old, has a key of the app's own shape and is named by no row. It leaves `backups/` alone, and deletes nothing when the database names under half of the bucket's files, because that is a laptop's own database or a standby's before its restore
+  3. deletes every R2 object that is over an hour old, has a key of the app's own shape and is named by no row. It deletes nothing when the database names under half of the bucket's files, because that is a laptop's own database or a standby's before its restore
   4. sends `reprocess` for each live event with a versioned photo that is not published. `reprocess` sets `processed_at` only when it rebuilt the photo's files
 - **Decoding.** A photo is decoded in a separate process and stopped after 15 seconds, so one hostile file cannot hold the queue (D-213).
 
@@ -466,7 +465,7 @@ Plan (S-26, D-173): take 10 photos per team member across at least 2 phones (3 r
 - **Regions, and why they are permanent.** The VM sits in UAE North (Dubai) for lowest latency to the team, `momentlens-dev-apac` carries the `apac` location hint, and the unused `momentlens-stable` carries `weur`. Neither can be corrected in place. R2 honors a location hint only the first time a bucket of that name is created, so moving development to `apac` required creating `momentlens-dev-apac` rather than recreating `momentlens-dev`.
 - **Three users on the server (D-213).** `momentlens` owns the checkout and builds it, `momentlens-api` runs the API and `momentlens-worker` the worker. Each service reads only its own file, `/etc/momentlens/api.env` or `/etc/momentlens/worker.env`. The worker logs in to Postgres as `momentlens_worker`, whose rights `infra/supabase/worker-role.sql` lists. Root runs nothing under `/srv/momentlens`: `provision.sh` and `deploy.sh` take the scripts that run as root from a clone that only root can write. `infra/supabase/close-pg-net.sql` takes `pg_net` away from the API's role.
 - **Deploys (D-213).** `scripts/deploy.sh` fetches the branch, stops before any change if the database lacks one of its migrations or a pinned version differs, builds that exact commit, restarts both services and waits for `/health` on each. When one does not answer it goes back to the last commit whose API and worker both did.
-- **Backups (D-213).** `node scripts/server.mjs down` sends an encrypted dump of Postgres, the env files and Auth's signing keys to R2 before it deallocates the VM, and leaves the VM running if that fails. Only the private key that `server.mjs backup-key` left on Ukasha's machine opens one.
+- **No backups (D-214).** Nothing copies Postgres, the env files or Auth's signing keys off the VM, and Azure holds no snapshot of its disk. A lost disk loses them all.
 - **nginx (D-213).** One address may call Auth 60 times a minute after a burst of 30, token refreshes not counted. nginx compresses JSON. The load test starts one guest a second for this reason.
 - **Demo-week fallback.** The rotated standby (D-79). Its `/etc/momentlens/api.env` and `worker.env` are copies of the development server's, because the demo runs on the development stack (D-201), and the database has to move with it.
 - **No keep-alive.** A self-hosted stack never pauses, so the GitHub Actions keep-alive is retired (D-163). `apps/api/tests/integration/rls.test.ts` checks that `anon` reads no row of `health_check`.
