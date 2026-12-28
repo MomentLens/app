@@ -24,16 +24,16 @@ import logging
 import re
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 from uuid import UUID
 
 import numpy as np
 
-from app import blur, storage
+from app import blur, storage, thumbhash
 from app.ai import matching
 from app.ai.matching import Reference
-from app.db import BlurRegion, DnpSubject, MediaRow
+from app.db import BlurRegion, DnpSubject, Files, MediaRow
 
 log = logging.getLogger("momentlens.worker.jobs")
 
@@ -74,17 +74,6 @@ class Plan:
     # D-212).
     face_subjects: tuple[UUID | None, ...] = ()
     face_shared: tuple[bool, ...] = ()
-
-
-@dataclass(frozen=True)
-class Files:
-    public_key: str
-    public_thumb_key: str
-    subjects: list[DnpSubject]
-    public_display_key: str | None = None
-    # Every object key written during this attempt, so a lost version check deletes only these
-    # and never an upload key or another attempt's files (D-212).
-    written: tuple[str, ...] = ()
 
 
 def plan(faces: Sequence[Face], flagged: Sequence[Reference], threshold: float | None) -> Plan:
@@ -137,7 +126,8 @@ def write(
     regions: Sequence[BlurRegion],
 ) -> Files:
     """Writes the photo's derived files and thumbnails at `version` and a fresh 12-hex attempt
-    token, and returns the keys for the row (arch §3, D-212).
+    token, and returns the keys for the row (arch §3, D-212), with the thumbhash of the public
+    version and of each subject's, each made from the pixels its files were cut from (D-191).
 
     With no face to blur and no region, `public_key` keeps `upload_key`, there are no subjects,
     and the worker still cuts and writes `public_thumb_v{n}_{attempt}.webp` from the hash-verified
@@ -174,6 +164,7 @@ def write(
             upload_key,
             public_thumb_key,
             [],
+            thumbhash.encode(image),
             public_display_key=public_display_key,
             written=tuple(written_clear),
         )
@@ -206,23 +197,28 @@ def write(
     sends = []
     with ThreadPoolExecutor(UPLOADS_AT_ONCE, thread_name_prefix="r2-put") as pool:
 
-        def put(
-            key: str, thumb_key: str, display_key: str | None, blurred: tuple[int, ...]
-        ) -> None:
+        def put(key: str, thumb_key: str, display_key: str | None, blurred: tuple[int, ...]) -> str:
+            """Sends one version's files and returns its thumbhash."""
             out = blur.apply(image, [faces[i] for i in blurred], regions)
             sends.append(pool.submit(writer.put, key, blur.encode_full(out), "image/jpeg"))
             sends.append(pool.submit(writer.put, thumb_key, blur.thumbnail(out), "image/webp"))
             if display_key is not None:
                 sends.append(pool.submit(writer.put, display_key, blur.display(out), "image/jpeg"))
+            return thumbhash.encode(out)
 
-        put(public_key, public_thumb_key, public_display_key, chosen.public)
-        for subject in subjects:
-            put(
-                subject.variant_key,
-                subject.variant_thumb_key,
-                subject.variant_display_key,
-                chosen.subjects[subject.subject_id],
+        public_thumbhash = put(public_key, public_thumb_key, public_display_key, chosen.public)
+        subjects = [
+            replace(
+                subject,
+                variant_thumbhash=put(
+                    subject.variant_key,
+                    subject.variant_thumb_key,
+                    subject.variant_display_key,
+                    chosen.subjects[subject.subject_id],
+                ),
             )
+            for subject in subjects
+        ]
     # Raises the first failure, so the job commits only when every file is in R2 (root invariant 1).
     for send in sends:
         send.result()
@@ -230,6 +226,7 @@ def write(
         public_key,
         public_thumb_key,
         subjects,
+        public_thumbhash,
         public_display_key=public_display_key,
         written=written,
     )

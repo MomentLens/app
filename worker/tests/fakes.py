@@ -27,6 +27,7 @@ from app.db import (
     EventPhoto,
     ExpiredEventRow,
     FaceUpdate,
+    Files,
     LockedMedia,
     MediaRow,
     NewFace,
@@ -103,6 +104,7 @@ class FakeTx:
     def delete_media_rows(self, media_id: UUID) -> tuple[int, int, int]:
         self._store.fault("delete_media_rows")
         state = self._state
+        state.media[media_id]["public_thumbhash"] = None
         return (
             len(state.faces.pop(media_id, [])),
             len(state.subjects.pop(media_id, [])),
@@ -122,6 +124,7 @@ class FakeTx:
         faces: list[NewFace],
         subjects: list[DnpSubject],
         public_display_key: str | None = None,
+        public_thumbhash: str | None = None,
     ) -> bool:
         self._store.fault("finish_face_process")
         row = self._state.media.get(media_id)
@@ -133,6 +136,7 @@ class FakeTx:
             public_key=public_key,
             public_thumb_key=public_thumb_key,
             public_display_key=public_display_key,
+            public_thumbhash=public_thumbhash,
             variant_version=1,
             processed_at="now",
         )
@@ -152,6 +156,7 @@ class FakeTx:
         subjects: list[DnpSubject],
         face_subjects: Any = (),
         public_display_key: str | None = None,
+        public_thumbhash: str | None = None,
     ) -> bool:
         self._store.fault("finish_blur_region")
         row = self._state.media.get(media_id)
@@ -161,6 +166,7 @@ class FakeTx:
             public_key=public_key,
             public_thumb_key=public_thumb_key,
             public_display_key=public_display_key,
+            public_thumbhash=public_thumbhash,
             variant_version=read_version + 1,
             processed_at=row["processed_at"] or "now",
         )
@@ -174,7 +180,7 @@ class FakeTx:
         return True
 
     def finish_reprocess(
-        self, media_id: UUID, read_version: int, files: Any, faces: list[FaceUpdate]
+        self, media_id: UUID, read_version: int, files: Files | None, faces: list[FaceUpdate]
     ) -> bool:
         self._store.fault("finish_reprocess")
         row = self._state.media.get(media_id)
@@ -186,19 +192,15 @@ class FakeTx:
         ):
             return False
         if files is not None:
-            if len(files) == 4:
-                public_key, public_thumb_key, public_display_key, subjects = files
-            else:
-                public_key, public_thumb_key, subjects = files
-                public_display_key = None
             row.update(
-                public_key=public_key,
-                public_thumb_key=public_thumb_key,
-                public_display_key=public_display_key,
+                public_key=files.public_key,
+                public_thumb_key=files.public_thumb_key,
+                public_display_key=files.public_display_key,
+                public_thumbhash=files.public_thumbhash,
                 variant_version=read_version + 1,
                 processed_at=row["processed_at"] or "now",
             )
-            self._state.subjects[media_id] = list(subjects)
+            self._state.subjects[media_id] = list(files.subjects)
         by_id = {f.id: f for f in faces}
         for f in self._state.faces.get(media_id, []):
             new = by_id.get(f["id"])
@@ -311,6 +313,7 @@ class FakeStore:
             "public_key": None,
             "public_thumb_key": None,
             "public_display_key": None,
+            "public_thumbhash": None,
             "variant_version": 0,
             "width": None,
             "height": None,

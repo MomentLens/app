@@ -174,6 +174,23 @@ class DnpSubject:
     variant_key: str
     variant_thumb_key: str
     variant_display_key: str | None = None
+    # The thumbhash of this subject's own file, which shows their face (D-57, D-191).
+    variant_thumbhash: str | None = None
+
+
+@dataclass(frozen=True)
+class Files:
+    """What variants.write put in R2 for one photo, for the rows to point at."""
+
+    public_key: str
+    public_thumb_key: str
+    subjects: list[DnpSubject]
+    # The thumbhash of the public file (D-191). No default, so no caller can leave it out.
+    public_thumbhash: str | None
+    public_display_key: str | None = None
+    # Every object key written during this attempt, so a lost version check deletes only these
+    # and never an upload key or another attempt's files (D-212).
+    written: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -231,7 +248,17 @@ class Tx:
     def delete_media_rows(self, media_id: UUID) -> tuple[int, int, int]:
         """Deletes a deleted photo's face, dnp_subject and manual_blur_region rows, through each
         table's media_id index, and returns how many of each went. The media row stays, with
-        deleted_at and its hash (D-130). photo_flag rows stay too; S-24 filters them (D-177)."""
+        deleted_at and its content_hash (D-130). photo_flag rows stay too; S-24 filters them
+        (D-177).
+
+        It empties public_thumbhash too. delete_media already did, but a job running then writes
+        its own back, and the row stays for good. Only a row that has one is updated, because
+        Realtime sends every update to the event's phones."""
+        self._cur.execute(
+            "update public.media set public_thumbhash = null"
+            " where id = %s and public_thumbhash is not null",
+            (media_id,),
+        )
         counts = []
         for table in ("face", "dnp_subject", "manual_blur_region"):
             # `table` is one of the three literals above, never input.
@@ -297,6 +324,7 @@ class Tx:
         faces: list[NewFace],
         subjects: list[DnpSubject],
         public_display_key: str | None = None,
+        public_thumbhash: str | None = None,
     ) -> bool:
         """Publishes a row no job has written yet with its faces and subjects. False when no row
         matched, and then nothing is written.
@@ -311,7 +339,7 @@ class Tx:
             "update public.media"
             " set width = %(width)s, height = %(height)s,"
             " public_key = %(public)s, public_thumb_key = %(thumb)s,"
-            " public_display_key = %(display)s,"
+            " public_display_key = %(display)s, public_thumbhash = %(thumbhash)s,"
             " variant_version = variant_version + 1, processed_at = now()"
             " where id = %(id)s and variant_version = 0",
             {
@@ -321,6 +349,7 @@ class Tx:
                 "public": public_key,
                 "thumb": public_thumb_key,
                 "display": public_display_key,
+                "thumbhash": public_thumbhash,
             },
         )
         if self._cur.rowcount != 1:
@@ -360,6 +389,7 @@ class Tx:
         subjects: list[DnpSubject],
         face_subjects: Sequence[tuple[UUID, UUID | None, bool]] = (),
         public_display_key: str | None = None,
+        public_thumbhash: str | None = None,
     ) -> bool:
         """Points the row and its subjects at a regeneration's files. False when no row matched,
         and then nothing is written.
@@ -376,7 +406,7 @@ class Tx:
         self._cur.execute(
             "update public.media"
             " set public_key = %(public)s, public_thumb_key = %(thumb)s,"
-            " public_display_key = %(display)s,"
+            " public_display_key = %(display)s, public_thumbhash = %(thumbhash)s,"
             " variant_version = variant_version + 1,"
             " processed_at = coalesce(processed_at, now())"
             " where id = %(id)s and variant_version = %(version)s and variant_version > 0",
@@ -386,6 +416,7 @@ class Tx:
                 "public": public_key,
                 "thumb": public_thumb_key,
                 "display": public_display_key,
+                "thumbhash": public_thumbhash,
             },
         )
         if self._cur.rowcount != 1:
@@ -398,9 +429,7 @@ class Tx:
         self,
         media_id: UUID,
         read_version: int,
-        files: tuple[str, str, list[DnpSubject]]
-        | tuple[str, str, str | None, list[DnpSubject]]
-        | None,
+        files: Files | None,
         faces: Sequence[FaceUpdate],
     ) -> bool:
         """One photo's part of reprocess: its face rows' new matches and, when its blurred faces
@@ -421,20 +450,22 @@ class Tx:
         if self._cur.fetchone() is None:
             return False
         if files is not None:
-            if len(files) == 4:
-                public_key, public_thumb_key, public_display_key, subjects = files
-            else:
-                public_key, public_thumb_key, subjects = files
-                public_display_key = None
             self._cur.execute(
                 "update public.media"
                 " set public_key = %s, public_thumb_key = %s, public_display_key = %s,"
+                " public_thumbhash = %s,"
                 " variant_version = variant_version + 1,"
                 " processed_at = coalesce(processed_at, now())"
                 " where id = %s",
-                (public_key, public_thumb_key, public_display_key, media_id),
+                (
+                    files.public_key,
+                    files.public_thumb_key,
+                    files.public_display_key,
+                    files.public_thumbhash,
+                    media_id,
+                ),
             )
-            self._replace_subjects(media_id, subjects)
+            self._replace_subjects(media_id, files.subjects)
         if faces:
             # One statement per face sets all five columns at once, so face_cluster_check sees
             # a matched face with no cluster rather than a step in between.
@@ -498,8 +529,9 @@ class Tx:
         if subjects:
             self._cur.executemany(
                 "insert into public.dnp_subject"
-                " (media_id, subject_id, variant_key, variant_thumb_key, variant_display_key)"
-                " values (%s, %s, %s, %s, %s)",
+                " (media_id, subject_id, variant_key, variant_thumb_key, variant_display_key,"
+                " variant_thumbhash)"
+                " values (%s, %s, %s, %s, %s, %s)",
                 [
                     (
                         media_id,
@@ -507,6 +539,7 @@ class Tx:
                         s.variant_key,
                         s.variant_thumb_key,
                         s.variant_display_key,
+                        s.variant_thumbhash,
                     )
                     for s in subjects
                 ],
@@ -768,8 +801,9 @@ class Store:
         """The photo's dnp_subject rows, so a regeneration can delete the files they replace."""
         with self._statement() as cur:
             cur.execute(
-                "select subject_id, variant_key, variant_thumb_key, variant_display_key"
-                " from public.dnp_subject where media_id = %s order by subject_id",
+                "select subject_id, variant_key, variant_thumb_key, variant_display_key,"
+                " variant_thumbhash from public.dnp_subject where media_id = %s"
+                " order by subject_id",
                 (media_id,),
             )
             rows = cur.fetchall()
@@ -779,6 +813,7 @@ class Store:
                 variant_key=r[1],
                 variant_thumb_key=r[2],
                 variant_display_key=r[3],
+                variant_thumbhash=r[4],
             )
             for r in rows
         ]

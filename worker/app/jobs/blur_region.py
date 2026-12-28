@@ -110,6 +110,7 @@ def run(ctx: JobContext, message: Message) -> None:
                 )
             ],
             files.public_display_key,
+            files.public_thumbhash,
         )
 
     ctx.commit(write)

@@ -15,6 +15,7 @@ test uses a random key, never the worker's, so a running dev server worker is no
 import os
 import secrets
 import time
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,8 +25,8 @@ import pytest
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from app import config, queue
-from app.db import Archive, DnpSubject, FaceUpdate, NewFace, Store, vector_literal
+from app import config, queue, thumbhash
+from app.db import Archive, DnpSubject, FaceUpdate, Files, NewFace, Store, vector_literal
 from app.jobs.base import JobContext
 from app.loop import LOCK_WAIT_S
 
@@ -1168,10 +1169,11 @@ def test_finish_reprocess_points_at_new_files_rewrites_faces_and_keeps_processed
         assert tx.finish_reprocess(
             media_id,
             1,
-            (
+            Files(
                 f"{media_id}/public_v2_{ATTEMPT}.jpg",
                 f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
                 [subject_row(media_id, subject, 2)],
+                None,
             ),
             # Matched and leaving its cluster in one statement, as face_cluster_check needs.
             [FaceUpdate(stored.id, subject, 0.97, None, subject, True)],
@@ -1858,11 +1860,12 @@ def test_s41_finish_reprocess_republishes_only_when_files_rebuilt_and_stores_dis
         assert tx.finish_reprocess(
             media_id,
             1,
-            (
+            Files(
                 f"{media_id}/public_v2_{ATTEMPT}.jpg",
                 f"{media_id}/public_thumb_v2_{ATTEMPT}.webp",
-                disp_pub,
                 [sub],
+                None,
+                disp_pub,
             ),
             [FaceUpdate(stored.id, subject, 0.99, None, subject, False)],
         )
@@ -1892,3 +1895,113 @@ def test_s41_finish_cover_process_and_event_cover_for_job(conn, store, media_id)
 
     after = store.event_cover_for_job(event_id)
     assert after is not None and after.cover_public_key == blurred and after.processed
+
+
+# --- S-55: each version's thumbhash ---------------------------------------------------------------
+
+
+def code(seed):
+    """A real thumbhash, so these tests also put the encoder's output past the columns' checks."""
+    pixels = np.random.default_rng(seed).integers(0, 256, (6, 8, 3), dtype=np.uint8)
+    return thumbhash.encode(pixels)
+
+
+def thumbhashes(conn, media_id):
+    """The photo's stored hashes, by subject, None for the public one."""
+    public = conn.execute(
+        "select public_thumbhash from public.media where id = %s", (media_id,)
+    ).fetchone()[0]
+    own = conn.execute(
+        "select subject_id, variant_thumbhash from public.dnp_subject where media_id = %s",
+        (media_id,),
+    ).fetchall()
+    return {None: public, **dict(own)}
+
+
+def test_s55_every_finish_write_replaces_the_public_and_each_subjects_thumbhash(
+    conn, store, media_id
+):
+    a, b = new_subject(conn), new_subject(conn)
+
+    def files(version, public, own):
+        return Files(
+            f"{media_id}/public_v{version}_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v{version}_{ATTEMPT}.webp",
+            [replace(subject_row(media_id, s, version), variant_thumbhash=h) for s, h in own],
+            public,
+        )
+
+    first = files(1, code(1), [(a, code(2)), (b, code(3))])
+    with store.transaction() as tx:
+        assert tx.finish_face_process(
+            media_id,
+            640,
+            512,
+            first.public_key,
+            first.public_thumb_key,
+            [],
+            first.subjects,
+            public_thumbhash=first.public_thumbhash,
+        )
+    assert thumbhashes(conn, media_id) == {None: code(1), a: code(2), b: code(3)}
+    assert {s.subject_id: s.variant_thumbhash for s in store.dnp_subjects(media_id)} == {
+        a: code(2),
+        b: code(3),
+    }
+
+    second = files(2, code(4), [(a, code(5))])
+    with store.transaction() as tx:
+        assert tx.finish_blur_region(
+            media_id,
+            1,
+            second.public_key,
+            second.public_thumb_key,
+            second.subjects,
+            public_thumbhash=second.public_thumbhash,
+        )
+    assert thumbhashes(conn, media_id) == {None: code(4), a: code(5)}
+
+    with store.transaction() as tx:
+        assert tx.finish_reprocess(media_id, 2, files(3, code(6), [(b, code(7))]), [])
+    assert thumbhashes(conn, media_id) == {None: code(6), b: code(7)}
+
+    # Only the matches changed, so the files and their hashes stay.
+    with store.transaction() as tx:
+        assert tx.finish_reprocess(media_id, 3, None, [])
+    assert thumbhashes(conn, media_id) == {None: code(6), b: code(7)}
+
+
+def test_s55_delete_media_rows_empties_the_photos_thumbhash_and_no_neighbours(
+    conn, store, media_id
+):
+    neighbour = neighbour_of(conn, media_id)
+    for m in (media_id, neighbour):
+        with store.transaction() as tx:
+            assert tx.finish_face_process(
+                m,
+                640,
+                480,
+                f"{m}/upload.jpg",
+                f"{m}/public_thumb_v1_{ATTEMPT}.webp",
+                [],
+                [],
+                public_thumbhash=code(1),
+            )
+    conn.execute("update public.media set deleted_at = now() where id = %s", (media_id,))
+
+    with store.transaction() as tx:
+        tx.delete_media_rows(media_id)
+
+    assert thumbhashes(conn, media_id) == {None: None}
+    assert thumbhashes(conn, neighbour) == {None: code(1)}
+
+    # A row with no hash is not updated again, so Realtime sends its event's phones nothing.
+    def place():
+        return conn.execute(
+            "select ctid::text from public.media where id = %s", (media_id,)
+        ).fetchone()
+
+    before = place()
+    with store.transaction() as tx:
+        tx.delete_media_rows(media_id)
+    assert place() == before

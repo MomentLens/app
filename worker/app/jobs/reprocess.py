@@ -41,7 +41,7 @@ import sentry_sdk
 from app import images, storage, variants
 from app.ai import matching
 from app.ai.matching import ClusterFace
-from app.db import EventPhoto, FaceUpdate, Store, Tx
+from app.db import EventPhoto, FaceUpdate, Files, Store, Tx
 from app.images import DecodeError
 from app.jobs.base import Job, JobContext, JobMessage
 from app.storage import HashMismatch, ObjectMissing, ObjectTooLarge
@@ -269,7 +269,7 @@ def _photo(ctx: JobContext, change: Change, *, last: bool) -> str:
         ctx,
         row.id,
         row.variant_version,
-        (files.public_key, files.public_thumb_key, files.public_display_key, files.subjects),
+        files,
         change.faces,
         last,
     )
@@ -300,7 +300,7 @@ def _commit(
     ctx: JobContext,
     media_id: UUID,
     read_version: int,
-    files: tuple[str, str, str | None, list] | None,
+    files: Files | None,
     faces: list[FaceUpdate],
     last: bool,
 ) -> bool:
