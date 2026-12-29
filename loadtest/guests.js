@@ -49,7 +49,8 @@ if (events.length <= lastEvent) {
 const activeEvents = lastEvent - firstEvent + 1;
 const uploadsPerMinute = config.uploads ? Math.round(config.uploadsPerMinute * activeEvents) : 0;
 
-const holdEndpoints = ['event', 'sub_events', 'album_page', 'images', 'uploaders'];
+const holdEndpoints = ['event', 'sub_events', 'album_page', 'images'];
+if (config.feed) holdEndpoints.push('changes');
 if (uploadsPerMinute > 0) holdEndpoints.push('preflight', 'complete');
 // Sign-ins happen as guests arrive, during the ramp, so they are judged over the whole run.
 const wholeRunEndpoints = ['sign_in'];
@@ -62,6 +63,8 @@ function thresholds() {
     http_req_failed: [{ threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '60s' }],
     script_errors: ['count<1'],
   };
+  // With the feed, a live update loads no album page (D-216).
+  if (config.feed) rules.herd_refetches = ['count<1'];
   for (const ep of holdEndpoints) {
     rules[`http_req_duration{ep:${ep},phase:hold}`] = ['p(95)<500', 'p(99)<1000'];
     rules[`http_req_failed{ep:${ep},phase:hold}`] = ['rate<0.01'];

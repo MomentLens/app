@@ -12,7 +12,7 @@ export const ROUTES = {
   sub_events: 'GET /events/{eventId}/sub-events',
   album_page: 'GET /events/{eventId}/media',
   images: 'POST /events/{eventId}/media/images',
-  uploaders: 'GET /events/{eventId}/media/uploaders',
+  changes: 'GET /events/{eventId}/changes',
   preflight: 'POST /events/{eventId}/media/preflight',
   complete: 'POST /media/{mediaId}/complete',
   r2_put: 'PUT <R2 presigned URL>',
@@ -25,7 +25,7 @@ export const SERVER_ENDPOINTS = [
   'sub_events',
   'album_page',
   'images',
-  'uploaders',
+  'changes',
   'preflight',
   'complete',
 ];
@@ -127,12 +127,12 @@ export const phoneApi = {
       JSON.stringify({ mediaIds, size: 'thumbnail' }),
       authParams(token, 'images', phase, 'none'),
     ),
-  uploaders: (token, eventId, phase) =>
+  changes: (token, eventId, since, phase) =>
     call(
       'GET',
-      path(eventId, '/media/uploaders'),
+      path(eventId, `/changes?since=${since}`),
       null,
-      authParams(token, 'uploaders', phase, 'none'),
+      authParams(token, 'changes', phase),
     ),
 };
 

@@ -4,9 +4,14 @@
 // What the app does, from apps/mobile. Kept in one place so a change in the app has one place to
 // change here.
 export const APP = {
-  // use-media-realtime.ts: refetch once changes pause for 1 s, and at least every 4 s.
+  // change-feed.ts: ask once wakes pause for 1 s, and at least every 4 s.
   quietMs: 1000,
   maxWaitMs: 4000,
+  // change-feed.ts: ask once more this long after the last wake, because Realtime can drop it.
+  lastAskMs: 30 * 1000,
+  // connection-watch.ts, refetchDelay: the waits after a failed feed request.
+  retryFirstMs: 10 * 1000,
+  retryMaxMs: 60 * 1000,
   // realtime-js 2.116.0, RealtimeClient CONNECTION_TIMEOUTS.HEARTBEAT_INTERVAL.
   heartbeatMs: 25000,
   // realtime-js 2.116.0, RECONNECT_INTERVALS, then 10 s for every later try.
@@ -54,6 +59,8 @@ export const config = {
   foregroundShare: number('FOREGROUND_SHARE', 0.15),
   realtime: flag('REALTIME', true),
   uploads: flag('UPLOADS', true),
+  // Off, the phones load the album again on every change, as the app did before S-57 (D-216).
+  feed: flag('FEED', true),
 };
 
 if (config.thinkMaxSeconds < config.thinkMinSeconds) {

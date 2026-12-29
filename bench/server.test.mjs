@@ -8,7 +8,7 @@ const trend = (med, p95, count) => ({ values: { med, 'p(95)': p95, count } });
 const summary = (extra = {}) => ({
   metrics: {
     ...Object.fromEntries(
-      ['event', 'sub_events', 'album_page', 'images', 'uploaders'].map((ep) => [
+      ['event', 'sub_events', 'album_page', 'images', 'changes'].map((ep) => [
         `http_req_duration{ep:${ep},phase:hold}`,
         trend(40, 120, 1000),
       ]),

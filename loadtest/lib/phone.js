@@ -15,6 +15,8 @@ export const realtimeMetrics = {
   mediaMessages: new Counter('realtime_media_messages'),
   deliveryLag: new Trend('realtime_delivery_lag', true),
 };
+// Loads of the whole album that a live update caused. With the feed there are none, unless the
+// server answers `reset`.
 export const herdRefetches = new Counter('herd_refetches');
 // A bug in this script, not a server failure. Any count fails the run so it is never mistaken
 // for a result.
@@ -32,8 +34,9 @@ function parseTimestamp(text) {
 
 // One guest's phone with one event open, from sign-in to the end of the run. It makes the calls
 // the event shell and Home tab make (src/app/(app)/event/[id]/), holds the Realtime channel from
-// use-media-realtime.ts, and refetches the album on each change the way the app does. Resolves
-// at endAt, in ms. phaseNow names the part of the run each request is counted under.
+// use-media-realtime.ts, and on each change asks the change feed as change-feed.ts does. With FEED=0
+// it loads the album again instead, as the app did before S-57. Resolves at endAt, in ms. phaseNow
+// names the part of the run each request is counted under.
 export function runPhone(options) {
   return new Phone(options).run();
 }
@@ -46,7 +49,8 @@ class Phone {
     this.eventId = event.id;
     this.subEventIds = event.subEventIds;
     this.filter = undefined;
-    // Loaded album pages in order: the cursor each was fetched with and the one it returned.
+    // Loaded album pages in order: each one's photos, the change number it holds, and the place of
+    // its last photo as the server sent it, null for the last page.
     this.pages = [];
     // Media id -> { version, at }, the thumbnails this phone has a signed URL for.
     this.signed = new Map();
@@ -57,11 +61,20 @@ class Phone {
     this.ref = 0;
     this.reconnectTries = 0;
     this.subscribedOnce = false;
-    this.refetchTimer = null;
+    // change-feed.ts's fields, by the same names.
+    this.applied = undefined;
+    this.heard = 0;
+    this.blind = false;
+    this.asking = false;
+    this.failures = 0;
+    this.ranAt = -Infinity;
     this.firstPendingAt = null;
+    this.gatherTimer = null;
+    this.lastAskTimer = null;
+    this.retryTimer = null;
+    // FEED=0 only.
     this.refetching = false;
     this.refetchAgain = false;
-    this.uploadersAt = 0;
     this.topic = `realtime:media:event:${this.eventId}:1`;
   }
 
@@ -75,6 +88,13 @@ class Phone {
       if (!this.stopping) this.guard(fn);
     }, ms);
     this.timers.add(id);
+    return id;
+  }
+
+  cancel(id) {
+    if (id === null) return;
+    clearTimeout(id);
+    this.timers.delete(id);
   }
 
   every(fn, ms) {
@@ -138,10 +158,10 @@ class Phone {
       phoneApi.event(this.token(), this.eventId, phase),
       phoneApi.subEvents(this.token(), this.eventId, phase),
       this.loadPage(undefined),
-      this.loadUploaders(),
     ]);
     if (first) {
       this.pages = [first];
+      this.onAlbum();
       await this.signMissing();
     }
   }
@@ -155,10 +175,12 @@ class Phone {
     );
     if (!ok(res)) return null;
     const body = res.json();
+    const media = body.media.map(photo);
     return {
-      cursor,
       nextCursor: body.nextCursor,
-      media: body.media.map((item) => ({ id: item.id, version: item.variantVersion })),
+      number: body.changeNumber,
+      media,
+      end: body.nextCursor ? media[media.length - 1] : null,
     };
   }
 
@@ -196,22 +218,16 @@ class Phone {
   }
 
   // A return to the app after the phone was locked. The event and sub-event queries refetch on
-  // focus, the album refetches on AppState 'active' (use-media-realtime.ts), and the uploaders
-  // list refetches once its 60 s staleTime has passed.
+  // focus, and the feed is asked what changed meanwhile.
   async foreground() {
     const phase = this.phase();
     const calls = [
       phoneApi.event(this.token(), this.eventId, phase),
       phoneApi.subEvents(this.token(), this.eventId, phase),
-      this.refetchPages().then(() => this.signMissing()),
     ];
-    if (Date.now() - this.uploadersAt >= 60 * 1000) calls.push(this.loadUploaders());
+    if (config.feed) this.catchUp();
+    else calls.push(this.refetchPages().then(() => this.signMissing()));
     await Promise.all(calls);
-  }
-
-  async loadUploaders() {
-    this.uploadersAt = Date.now();
-    await phoneApi.uploaders(this.token(), this.eventId, this.phase());
   }
 
   // One action every THINK_MIN to THINK_MAX seconds: a return to the app, a scroll to the next
@@ -223,10 +239,12 @@ class Phone {
     } else if (last && last.nextCursor) {
       const page = await this.loadPage(last.nextCursor);
       if (page) this.pages.push(page);
+      this.onAlbum();
     } else if (Math.random() < 0.5 && this.subEventIds.length > 0) {
       this.filter = this.filter ? undefined : pick(this.subEventIds);
       const first = await this.loadPage(undefined);
       this.pages = first ? [first] : [];
+      this.onAlbum();
     } else {
       await this.refetchPages();
     }
@@ -248,6 +266,7 @@ class Phone {
       cursor = page.nextCursor;
     }
     if (pages.length) this.pages = pages;
+    this.onAlbum();
   }
 
   async renewImages() {
@@ -275,29 +294,159 @@ class Phone {
     }
   }
 
-  // use-media-realtime.ts refetchAlbum, debounced as the app does: once changes pause for 1 s,
-  // and at least every 4 s while they keep coming.
-  scheduleRefetch() {
-    const now = Date.now();
-    if (this.firstPendingAt === null) this.firstPendingAt = now;
-    if (this.refetchTimer !== null) {
-      clearTimeout(this.refetchTimer);
-      this.timers.delete(this.refetchTimer);
+  // --- The change feed, as change-feed.ts runs it ---------------------------------------------
+
+  // Something changed. With a number, the phone asks only if it is behind it.
+  wake(number) {
+    if (Number.isFinite(number)) this.heard = Math.max(this.heard, number);
+    else this.blind = true;
+    if (config.feed) {
+      this.cancel(this.lastAskTimer);
+      this.lastAskTimer = this.later(() => {
+        this.blind = true;
+        return this.ask();
+      }, APP.lastAskMs);
     }
-    const wait = Math.max(0, Math.min(APP.quietMs, this.firstPendingAt + APP.maxWaitMs - now));
-    const id = setTimeout(() => {
-      this.timers.delete(id);
-      this.refetchTimer = null;
-      this.firstPendingAt = null;
-      if (!this.stopping) this.guard(() => this.refetchAlbum());
-    }, wait);
-    this.refetchTimer = id;
-    this.timers.add(id);
+    this.gather();
   }
 
-  // Invalidating ['album', eventId] and ['uploaders', eventId] refetches the loaded album pages
-  // and the uploaders list, and the thumbnail map then signs the new photos. The Admin's album
-  // status query is not mounted on a Guest's phone, so it is not called.
+  // Changes may have gone by unheard.
+  catchUp() {
+    this.blind = true;
+    this.gather();
+  }
+
+  // A lone change is taken up at once. A burst is taken up once it pauses for 1 s, and at least
+  // every 4 s while it lasts. The app before S-57 waited the same way.
+  gather() {
+    const now = Date.now();
+    if (this.gatherTimer === null && now - this.ranAt >= APP.maxWaitMs) {
+      this.takeUp();
+      return;
+    }
+    if (this.firstPendingAt === null) this.firstPendingAt = now;
+    this.cancel(this.gatherTimer);
+    const wait = Math.max(0, Math.min(APP.quietMs, this.firstPendingAt + APP.maxWaitMs - now));
+    this.gatherTimer = this.later(() => this.takeUp(), wait);
+  }
+
+  takeUp() {
+    this.cancel(this.gatherTimer);
+    this.gatherTimer = null;
+    this.firstPendingAt = null;
+    this.ranAt = Date.now();
+    if (!config.feed) this.guard(() => this.refetchAlbum());
+    else if (this.blind || this.isBehind()) this.guard(() => this.ask());
+  }
+
+  // The number to ask from: the lowest that any loaded page holds.
+  lowest() {
+    const numbers = this.pages.map((page) => page.number);
+    if (this.applied !== undefined) numbers.push(this.applied);
+    return numbers.length ? Math.min(...numbers) : undefined;
+  }
+
+  isBehind() {
+    const lowest = this.lowest();
+    return lowest !== undefined && lowest < this.heard;
+  }
+
+  // A page loaded.
+  onAlbum() {
+    if (!config.feed || !this.pages.length) return;
+    const numbers = this.pages.map((page) => page.number);
+    if (this.applied === undefined) this.applied = Math.min(...numbers);
+    this.heard = Math.max(this.heard, ...numbers);
+    if (this.blind || this.isBehind()) this.gather();
+  }
+
+  async ask() {
+    // A wake during a request is taken up when it ends. The first album page brings the number.
+    const since = this.lowest();
+    if (this.asking || since === undefined) return;
+    this.asking = true;
+    this.blind = false;
+    this.cancel(this.retryTimer);
+    try {
+      const res = await phoneApi.changes(this.token(), this.eventId, since, this.phase());
+      if (this.stopping) return;
+      if (!ok(res)) {
+        this.onRefused(res.status);
+        return;
+      }
+      this.failures = 0;
+      await this.apply(res.json(), since);
+    } finally {
+      this.asking = false;
+    }
+    if (!this.stopping && (this.blind || this.isBehind())) this.gather();
+  }
+
+  // k6 gives status 0 when no answer came.
+  onRefused(status) {
+    if (status === 403 || status === 404) {
+      this.guard(() => phoneApi.event(this.token(), this.eventId, this.phase()));
+      return;
+    }
+    if (status !== 0 && status < 500 && status !== 429) return;
+    this.blind = true;
+    const wait = Math.min(APP.retryMaxMs, APP.retryFirstMs * 2 ** this.failures);
+    this.retryTimer = this.later(() => this.ask(), wait * (1 + Math.random() / 2));
+    this.failures += 1;
+  }
+
+  async apply(answer, since) {
+    if (answer.reset) {
+      this.heard = answer.changeNumber;
+      this.applied = answer.changeNumber;
+      herdRefetches.add(1, { phase: this.phase() });
+      await this.refetchPages();
+    } else {
+      this.heard = Math.max(this.heard, answer.changeNumber);
+      this.patch(answer, since);
+      this.applied = Math.max(this.applied, answer.changeNumber);
+    }
+    await this.signMissing();
+  }
+
+  // applyChanges in album/changes.ts, without the order inside a page, which costs no request. Each
+  // page is judged by its own number, and a new photo past the loaded pages comes with its own page.
+  patch(answer, since) {
+    const open = this.pages.map(
+      (page) => page.number >= since && page.number < answer.changeNumber,
+    );
+    const removed = new Set(answer.removed);
+    const changed = new Map();
+    for (const item of answer.changed) {
+      if (!this.filter || item.subEventId === this.filter) changed.set(item.id, photo(item));
+    }
+    const loaded = new Set();
+    for (const page of this.pages) for (const item of page.media) loaded.add(item.id);
+    this.pages.forEach((page, index) => {
+      if (!open[index]) return;
+      page.media = page.media
+        .filter((item) => !removed.has(item.id))
+        .map((item) => changed.get(item.id) || item);
+      page.number = answer.changeNumber;
+    });
+    for (const item of changed.values()) {
+      if (loaded.has(item.id)) continue;
+      const at = this.pages.findIndex((page) => page.end === null || !this.isAfter(item, page.end));
+      if (at !== -1 && open[at]) this.pages[at].media.push(item);
+    }
+  }
+
+  // Album order: by sub-event in the schedule's order, which is the order the seed lists them in,
+  // then newest capture, then highest id (D-147, D-148).
+  isAfter(a, b) {
+    const section = this.subEventIds.indexOf(a.subEventId) - this.subEventIds.indexOf(b.subEventId);
+    if (section !== 0) return section > 0;
+    if (a.capturedAt !== b.capturedAt) return a.capturedAt < b.capturedAt;
+    return a.id < b.id;
+  }
+
+  // FEED=0, the app before S-57: invalidating ['album', eventId] loads every loaded page again, and
+  // the thumbnail map then signs the new photos.
   async refetchAlbum() {
     if (this.refetching) {
       this.refetchAgain = true;
@@ -306,7 +455,8 @@ class Phone {
     this.refetching = true;
     herdRefetches.add(1, { phase: this.phase() });
     try {
-      await Promise.all([this.refetchPages().then(() => this.signMissing()), this.loadUploaders()]);
+      await this.refetchPages();
+      await this.signMissing();
     } finally {
       this.refetching = false;
     }
@@ -418,9 +568,9 @@ class Phone {
       realtimeMetrics.joinTime.add(Date.now() - this.joinStartedAt, { phase });
       this.joined = true;
       this.reconnectTries = 0;
-      // A rejoin after a dropped connection may have missed changes, so the app refetches.
+      // A rejoin after a dropped connection may have missed changes.
       if (this.subscribedOnce) {
-        this.guard(() => this.refetchAlbum());
+        this.catchUp();
         this.guard(() => phoneApi.event(this.token(), this.eventId, phase));
       }
       this.subscribedOnce = true;
@@ -441,16 +591,34 @@ class Phone {
       return;
     }
     if (event === 'postgres_changes' && payload && payload.data) {
-      const { table, commit_timestamp: committedAt, type } = payload.data;
+      const { table, commit_timestamp: committedAt, type, record } = payload.data;
       if (table === 'media') {
         realtimeMetrics.mediaMessages.add(1, { phase, type: String(type) });
         const lag = Date.now() - parseTimestamp(committedAt);
         if (Number.isFinite(lag)) realtimeMetrics.deliveryLag.add(lag, { phase });
-        this.scheduleRefetch();
+        // A photo still waiting for the worker is in nobody's album. Only its uploader hears of it.
+        const waiting =
+          record &&
+          record.processed_at === null &&
+          !record.deleted_at &&
+          Number(record.variant_version) === 0;
+        if (!waiting) this.wake(record ? Number(record.change_number) : undefined);
       } else if (table === 'event') {
         // recheckEvent: the event query refetches.
         this.guard(() => phoneApi.event(this.token(), this.eventId, phase));
       }
+      return;
     }
+    // Realtime sends no row for a photo that was taken down, so the database says so itself.
+    if (event === 'broadcast' && payload && payload.event === 'photo_unpublished') this.wake();
   }
+}
+
+function photo(item) {
+  return {
+    id: item.id,
+    version: item.variantVersion,
+    subEventId: item.subEventId,
+    capturedAt: Date.parse(item.capturedAt),
+  };
 }
