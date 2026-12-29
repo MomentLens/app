@@ -1843,6 +1843,22 @@ describe('GET /events/{eventId}/media', () => {
     expect(url).toContain(`cursor=cursor-token`);
   });
 
+  it('GETs the change feed from a number, and without one for the number alone', async () => {
+    signIn();
+    const body = { changeNumber: 42, reset: false, changed: [], removed: [], sectionCounts: null };
+    const fetched = answers(200, body);
+    globalThis.fetch = fetched;
+    const api = loadApi(BASE_URL);
+    expect(await api.listChanges(eventId, 0)).toEqual(body);
+    expect(fetched.mock.calls[0]?.[0]).toEqual(
+      expect.stringMatching(/[^/]\/events\/[^/]+\/changes\?since=0$/),
+    );
+    await api.listChanges(eventId);
+    expect(fetched.mock.calls[1]?.[0]).toEqual(
+      expect.stringMatching(/[^/]\/events\/[^/]+\/changes$/),
+    );
+  });
+
   it('throws ApiError with wrong_role on Photographer refusal', async () => {
     signIn();
     globalThis.fetch = answers(403, {

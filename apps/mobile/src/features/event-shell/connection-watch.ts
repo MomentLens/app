@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 // What an open event does while its Realtime channel is down (rc-ux-01 in the December audit). The
 // album is the only place a photo's new version or its deletion is heard of, so without the channel
-// the app asks the API instead. Realtime takes 200 phones at once and refuses the rest for as long
-// as they stay open, so the waits grow and each phone waits a different time.
+// the app asks the change feed on a timer instead. Realtime takes 200 phones at once and refuses the
+// rest for as long as they stay open, so the waits grow and each phone waits a different time.
 
 // A channel often rejoins within a second or two, which nobody needs to hear about.
 const SETTLE_MS = 3_000;

@@ -167,7 +167,7 @@ function lowerCount(
 }
 
 // An album query's data with a deleted photo taken out, and its section's count lowered, so Home
-// and the pager drop it at once rather than after the refetch that follows (D-130). Works on
+// and the pager drop it at once rather than after the change feed's answer (D-130). Works on
 // Home's paged album and on the More sheet's single page alike.
 export function removeFromAlbum(data: AlbumData, mediaId: string): AlbumData {
   if (!data) return data;

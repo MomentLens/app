@@ -1,13 +1,14 @@
+import type { ListChangesResponse } from '@momentlens/shared-types';
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { onlineManager } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import { albumStatusQueryKey } from '@/features/album/use-album-switch';
+import { catchUp, openChangeFeed, wake } from '@/features/event-shell/change-feed';
 import { ConnectionWatch, setReconnecting } from '@/features/event-shell/connection-watch';
 import { recheckEvent } from '@/features/event-shell/use-event';
-import { applyMediaChange, refreshMediaStatus } from '@/features/my-media/status';
-import { reviewQueueKey } from '@/features/review-queue/model';
+import { applyMediaChange, refreshMediaStatus, settleFromFeed } from '@/features/my-media/status';
 import { getMediaStatus } from '@/lib/api';
 import { getQueue } from '@/features/upload-queue/queue';
 import { queryClient } from '@/lib/query-client';
@@ -23,13 +24,9 @@ interface MediaRowPayload {
   deleted_at: string | null;
   // 0 until the worker first publishes the photo.
   variant_version: number;
+  // The event's number for the photo's latest change in the album (D-216).
+  change_number: number;
 }
-
-// A burst of photos arrives as a burst of changes. The album's loaded pages refetch once the
-// changes pause for QUIET_MS, and at least every MAX_WAIT_MS while they keep coming, rather than
-// once per change, each of which would cancel the refetch before it.
-const QUIET_MS = 1000;
-const MAX_WAIT_MS = 4000;
 
 // The topic is fixed, because the database broadcasts to it by name, and realtime-js has one channel per
 // topic: asked again, it hands back the same one, and adding a listener to it throws. So one mount holds
@@ -41,16 +38,17 @@ const held = new Map<string, Promise<void>>();
 // Opens one Realtime channel per open event in the Event shell, carrying a `media` listener filtered
 // on event_id and an `event` listener on the event's own row (D-148, D-161). Removed on unmount and
 // logout.
-// - `media` updates Home's album queries and My Media's queue status badges live (D-145, D-148).
+// - `media` wakes the change feed, which brings Home's album up to date (change-feed.ts, D-216), and
+//   updates My Media's queue status badges from the row itself (D-145, D-148).
 // - `event` refetches GET /events/{eventId} and the Admin's album status, and never writes the
 //   cache itself: only the API's answer releases waiting_album photos (arch §4.3). A soft delete
 //   reaches the phone this way too, and the refetch moves Admin/Guests into the 14-day deleted
 //   state (or Photographers into 404).
-// - `photo_unpublished` is a broadcast from the database and refetches the album. Realtime does not
+// - `photo_unpublished` is a broadcast from the database and wakes the feed. Realtime does not
 //   deliver the `media` change itself, because the policy hides the row from then on (D-213).
-// While the channel is down the album is asked again on a timer (connection-watch.ts).
-// Both refetch on reconnect, and the album's pages on app foreground; the event query refetches on
-// foreground by itself.
+// While the channel is down the feed is asked on a timer (connection-watch.ts), and once when the
+// channel comes back. The feed itself asks on return to the foreground, and the event query refetches
+// then too.
 export function useMediaRealtime(eventId: string) {
   const currentUserId = useAuthStore((state) => state.userId);
 
@@ -58,9 +56,6 @@ export function useMediaRealtime(eventId: string) {
     // The screen catalog shows fixed data, so nothing may change under it (D-198).
     if (!eventId || catalogFlag.active) return;
 
-    let refetchTimer: ReturnType<typeof setTimeout> | undefined;
-    let firstPendingAt: number | null = null;
-    let refetchedAt = -Infinity;
     let active = true;
     let statusFlight: AbortController | undefined;
 
@@ -85,38 +80,35 @@ export function useMediaRealtime(eventId: string) {
       }
     }
 
-    function refetchAlbum() {
-      if (refetchTimer !== undefined) clearTimeout(refetchTimer);
-      refetchTimer = undefined;
-      firstPendingAt = null;
-      refetchedAt = Date.now();
-      void queryClient.invalidateQueries({ queryKey: ['album', eventId] });
-      void queryClient.invalidateQueries({ queryKey: ['uploaders', eventId] });
-      void queryClient.invalidateQueries({ queryKey: albumStatusQueryKey(eventId), exact: true });
-      // The Admin's Review Queue: a delete, an unpublish or a regenerated version changes it
-      // (D-181). Only queries on screen refetch, so a Guest's phone fetches nothing.
-      void queryClient.invalidateQueries({ queryKey: reviewQueueKey(eventId) });
-    }
-
-    function scheduleRefetch() {
-      const now = Date.now();
-      // Nothing changed for a while, so there is nothing to gather: a lone photo shows at once.
-      if (refetchTimer === undefined && now - refetchedAt >= MAX_WAIT_MS) {
-        refetchAlbum();
+    // What Realtime dropped, the feed's answer still names, and the queue settles from it.
+    async function settleQueue(answer: ListChangesResponse) {
+      if (answer.reset) {
+        await reconcileQueue();
         return;
       }
-      firstPendingAt ??= now;
-      if (refetchTimer !== undefined) clearTimeout(refetchTimer);
-      const wait = Math.max(0, Math.min(QUIET_MS, firstPendingAt + MAX_WAIT_MS - now));
-      refetchTimer = setTimeout(refetchAlbum, wait);
+      if (!currentUserId) return;
+      const current = () => active && useAuthStore.getState().userId === currentUserId;
+      try {
+        await settleFromFeed(
+          await getQueue(),
+          currentUserId,
+          eventId,
+          answer,
+          (mediaIds) => getMediaStatus(eventId, { mediaIds }),
+          current,
+        );
+      } catch (error) {
+        if (current()) console.warn('Change feed queue update error', error);
+      }
     }
+    const closeFeed = openChangeFeed(eventId, (answer) => void settleQueue(answer));
 
     async function handleMediaPayload(payload: RealtimePostgresChangesPayload<MediaRowPayload>) {
       const row = payload.eventType === 'DELETE' ? null : payload.new;
       // A photo still waiting for the worker is in nobody's album, and only its uploader hears of
       // it. Version 0 tells it apart from a published photo a failed job took down, which is.
       const waiting = row?.processed_at === null && !row.deleted_at && row.variant_version === 0;
-      if (!waiting) scheduleRefetch();
+      if (!waiting) wake(eventId, row?.change_number);
       // The Admin's upload count takes a photo in before the worker has handled it (D-161).
       else
         void queryClient.invalidateQueries({ queryKey: albumStatusQueryKey(eventId), exact: true });
@@ -156,7 +148,7 @@ export function useMediaRealtime(eventId: string) {
     }
 
     const watch = new ConnectionWatch({
-      refetch: refetchAlbum,
+      refetch: () => catchUp(eventId),
       useful: () => AppState.currentState !== 'background' && onlineManager.isOnline(),
       random: () => Math.random(),
       onReconnecting: (value) => setReconnecting(eventId, value),
@@ -199,7 +191,7 @@ export function useMediaRealtime(eventId: string) {
             );
           },
         )
-        .on('broadcast', { event: 'photo_unpublished' }, scheduleRefetch)
+        .on('broadcast', { event: 'photo_unpublished' }, () => wake(eventId))
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'event', filter: `id=eq.${eventId}` },
@@ -213,7 +205,7 @@ export function useMediaRealtime(eventId: string) {
             watch.connected();
             // After a dropped connection, or after waiting for the topic.
             if (mayHaveMissed) {
-              refetchAlbum();
+              catchUp(eventId);
               refetchEvent();
               void reconcileQueue();
             }
@@ -223,17 +215,11 @@ export function useMediaRealtime(eventId: string) {
     };
     open();
 
-    // Refetch on foreground
-    const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refetchAlbum();
-    });
-
     return () => {
       active = false;
       watch.stop();
       statusFlight?.abort();
-      if (refetchTimer !== undefined) clearTimeout(refetchTimer);
-      appStateSub.remove();
+      closeFeed();
       if (!channel) return;
       void Promise.resolve(supabase.removeChannel(channel)).then(release, release);
     };

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { fullImageQuery, fullImageQueryKey } from '@/features/album/full-image';
 import { blurRegionsQueryKey, removedAfterAll } from '@/features/blur-regions/use-blur-regions';
+import { wake } from '@/features/event-shell/change-feed';
 import {
   lostAccess,
   recheckEvent,
@@ -49,7 +50,7 @@ import {
 } from './model';
 
 // The Review Queue's server state and its four actions (spec §2.5.7, D-181). Both lists live in
-// TanStack Query under one prefix, which Realtime invalidates (use-media-realtime.ts). The actions
+// TanStack Query under one prefix, which the change feed invalidates (change-feed.ts). The actions
 // need a connection and are never queued: a moderation decision made offline and sent later could
 // act on a photo that changed in between.
 
@@ -177,8 +178,7 @@ export async function deleteFlaggedPhoto(eventId: string, mediaId: string): Prom
   queryClient.setQueriesData({ queryKey: ['album', eventId] }, (data) =>
     removeFromAlbum(data as Parameters<typeof removeFromAlbum>[0], mediaId),
   );
-  void queryClient.invalidateQueries({ queryKey: ['album', eventId] });
-  void queryClient.invalidateQueries({ queryKey: ['uploaders', eventId] });
+  wake(eventId);
   void queryClient.invalidateQueries({ queryKey: reviewQueueKey(eventId) });
   return 'done';
 }

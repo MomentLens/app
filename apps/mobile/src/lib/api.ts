@@ -30,6 +30,7 @@ import {
   JoinEventResponse,
   ListAlbumResponse,
   ListBlurRegionsResponse,
+  ListChangesResponse,
   ListEventsResponse,
   ListAttendeesResponse,
   ListInvitesResponse,
@@ -1074,6 +1075,22 @@ export async function listAlbum(
     throw await errorFrom('GET /events/{eventId}/media', response);
   }
   return parseBody('GET /events/{eventId}/media', response, ListAlbumResponse);
+}
+
+// GET /events/{eventId}/changes, for every active role (D-216). What changed in the album after
+// `since`, or with no `since` the event's current change number alone.
+export async function listChanges(
+  eventId: string,
+  since?: number,
+  signal?: AbortSignal,
+): Promise<ListChangesResponse> {
+  const query = since === undefined ? '' : `?since=${since}`;
+  const path = `/events/${encodeURIComponent(eventId)}/changes${query}`;
+  const response = await authenticatedRequest(path, { signal });
+  if (response.status !== 200) {
+    throw await errorFrom('GET /events/{eventId}/changes', response);
+  }
+  return parseBody('GET /events/{eventId}/changes', response, ListChangesResponse);
 }
 
 // POST /events/{eventId}/media/images, for every active role (D-148).
