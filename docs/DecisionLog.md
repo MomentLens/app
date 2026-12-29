@@ -1517,6 +1517,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** S-13's read-back found D-147's single capture-time order unable to page D-137's sections, hb §5.3 forbidding the uuids the album's own filters need, a serving rule that let the uploader through to a row with no public file to sign, and spec §2.5.2 and D-138 ending the cover state at different moments. Spec §2.5.2 also scrolled a chip row whose overflow it had collapsed into a sheet.
 **Rejected.** Newest sub-event first on Home, which reverses D-137. One global capture-time order with a header wherever the sub-event changes, which repeats a section for every photo filed outside its sub-event's hours. A POST search endpoint for the album, which would be the one read in the app with a body. Serving the upload file to its uploader before processing, which adds an unblurred path no screen needs, since My Media shows its local thumbnails (D-145). An Album Closed banner in S-13, which needs the album state D-146 gives S-31.
 **Cost.** A Delay between two page loads can skip or repeat a section until the next refetch. Reading down Home, time runs forward at each header and backward inside a section. The album is empty offline. Nobody can filter to a removed member's photos by name.
+**Amended (see D-216).** On reconnect and on return to the foreground the app asks the change feed instead of loading the album pages again. A fetched schedule whose order changed loads the album again.
 **Reopen if.** Testers read the grid's direction as a bug, or ask to filter to a former member's photos.
 **Amended (see D-192).** The app reads what changed from `GET /events/{id}/changes?since=`, which S-57 builds, and Realtime only wakes it. If the API rewrite merges, its WebSockets replace the Realtime channel.
 
@@ -2035,6 +2036,7 @@ Changed since. These lines override the entry below:
 **Why.** S-31a's read-back found Home's chips and sections and the photo view reading endpoints D-184 left at 404, a deleted event missing from the Events tab (D-110) with nothing left to lead a Guest back to it once the push moved to S-27, an upload queue that would retry a deleted event's photos for 14 days because `GET /events/{eventId}` now answers 200, and no doc saying whether an archive could be undone. S-27 had not started, and the push is the least risky part of S-31a.
 **Rejected.** A plain grid with no sections, chips or filters in a deleted event, which costs a second Home layout. An Unarchive action. Waiting for S-27 before starting S-31a.
 **Cost.** Eight endpoints take the window's check, each with a Photographer test and a day-15 test. `list_my_events` and `EventSummary` gain the deletion time. Nothing hard-deletes on day 15, because no slice builds the retention job (D-44), so the rows and R2 objects stay. An Admin who archives by mistake cannot undo it.
+**Amended (see D-216).** The change feed is a ninth read that stays open to a deleted event's Admin and active Guests for the 14 days.
 **Reopen if.** An Admin needs to unarchive an event during testing.
 
 ### D-186: Push notification rulings from S-27's read-back
@@ -2135,6 +2137,7 @@ Changed since. These lines override the entry below:
 **Why.** The November load run found three limits: R2 requests from the VM, 245 album refetches per published photo, and Realtime dropping changes above 100 deliveries a second. Phase 12's data-layer fixes and S-57 address the first two on any runtime. The rewrite's own claim is speed, and changing one thing at a time gives each change a number the viva can check.
 **Rejected.** Go and Rust, which would move the contract to generated types and put a second language in the backend. Moving routes one by one behind nginx, which Ukasha declined in favour of one switch. Supabase Realtime Broadcast, which keeps the connections in a container the rewrite does not measure.
 **Cost.** Nothing ships until everything passes, so a rewrite that misses its stop date leaves no partial gain. The rewrite's branch is rebased onto every fix that merges meanwhile. The app needs its own reconnect logic, which Supabase's client gave for free.
+**Amended (see D-216).** The 245 calls per published photo were album and uploaders calls together. S-57's feed covers photos only, so an event change stays its own message.
 **Reopen if.** The A/B's winner is less than 20% faster than Express on Node on the five endpoints, or fewer than 70% of the API test files pass on the new server at the start of March 2027.
 
 ### D-193: Video, with the same privacy treatment as photos
@@ -2404,6 +2407,14 @@ Changed since. These lines override the entry below:
 **Rule.** none in the spec or the handbook. The phases, their order and each slice's dependencies are in `docs/WorkSlices.md`.
 **Cost.** The video controls and the player are built with today's components and restyled in Phase 15. Screen findings the December audit routed to S-43, S-45, S-46 and S-50 to S-54 wait until then. On today's dates Phase 14 ends at the 16 May 2027 freeze, which leaves Phases 15 and 16 no weeks until Ukasha sets a start date.
 **Reopen if.** S-71, S-72 or S-75 cannot be built on today's screens without rewriting one, or Phase 14 closes with too little time left for Phase 15 before the freeze.
+
+### D-216: The change feed counts per event, and Realtime only wakes it
+**Decision.** Amends D-148, D-185 and D-192. Every change to an album photo takes the next number from a locked row of its event, and `GET /events/{eventId}/changes?since=` answers under the album's viewer rules. The `media` listener and the `photo_unpublished` broadcast stay until S-66, only to wake the phone. A Photographer may see the event-wide number. Ukasha decided this on 2026-12-29, at S-57's read-back.
+**Why.** Realtime sends no row for a photo that was taken down, so a feed without the broadcast would leave it on open phones. A plain sequence can commit 42 before 41, and a phone that read 42 would never hear of 41.
+**Rejected.** The number as a column on `event`: every photo would wake the `event` listener on every phone, and the worker would lock the photo before the event while a delete locks them the other way round. One public broadcast for every change: it wakes a Photographer for other people's photos, and Broadcast closed all 150 channels in the November load run. A second counter for each Photographer, to hide how busy the album is.
+**Rule.** arch §1 and spec §4.9.
+**Cost.** One published photo still costs each open phone up to one small feed request, and one more 30 seconds after a burst, because Realtime can drop the last message. Changes to one event's photos commit one after another. An album filtered by person, Unknown face or uploader still loads again while it is on screen.
+**Reopen if.** The load test shows the feed's P95 over 300 ms with 150 phones in one event, or S-66 ships.
 
 ## Open items that are not decisions yet
 
