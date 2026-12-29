@@ -14,7 +14,7 @@ Every number the project has measured, in one place, with its date, its device a
 |---|---|---|---|
 | Touch to destination, P90, Redmi Note 10 Pro | 301 ms (2026-12-21) | 200 ms (D-191) | No. Each Phase 15 screen slice has to reach it |
 | Touch acknowledgement, P90, Redmi Note 10 Pro | 53.5 ms (2026-12-21) | One frame (D-191) | No |
-| API P95 with 150 guests | 196 to 458 ms on the reads (2026-12-08) | Under 300 ms at 25,000 users (D-192) | No. The album page and the uploaders list are over it already |
+| API P95 with 150 guests | 51 to 141 ms on the reads (2026-12-30, section 3.4) | Under 300 ms at 25,000 users (D-192) | Not measured at 25,000. The uploaders list was not in this run, and was at 426 ms on 2026-12-08 |
 | Phones with live updates at once | 200 (2026-12-23) | 25,000 (D-192) | No. 200 is Realtime's default limit |
 | Phones the API answered, only 200 of them with live updates | 3,000 (2026-12-23) | 25,000 (D-192) | No. One laptop cannot open more |
 | Median photo through the face models, on the server | 0.552 s (2026-11-18) | 0.86 s or less (D-78) | Yes, with CPU credits |
@@ -126,6 +126,30 @@ Image links are the slowest because the AWS SDK signs each link in JavaScript. O
 | 2026-12-07 | `b7844f2` (v1) | 9,551,136 bytes | 1,062,176 bytes |
 | 2026-12-08 | `7575568`, dirty | 10,268,608 bytes | 1,062,176 bytes |
 | 2026-12-23 | `10f8dff`, from CI's log | 10,269,392 bytes | not noted |
+
+### 3.4 The change feed, before and after, 2026-12-30
+
+`loadtest/guests.js` against the dev server running `4633629`, from one M1 Air: one event, 150 guests, a 5-minute hold, 10 uploads a minute. `FEED=0` reloads the album after a live update, as the app did before S-57. `FEED=1` asks the change feed (D-216). One run each, 20 minutes apart. The event held 200 photos at the start of the first run and 251 at the start of the second.
+
+| | `FEED=0` | `FEED=1` |
+|---|---:|---:|
+| Album reloads caused by a live update, whole run | 7,340 | 0 |
+| Album page requests | 24,398 | 3,133 |
+| Change feed requests | none | 7,820 |
+| Requests a second, all calls | 102.1 | 59.1 |
+| Album page, P50 / P95 | 126 / 256 ms | 60 / 101 ms |
+| Change feed, P50 / P95 | none | 87 / 141 ms |
+| Image links, P50 / P95 | 67 / 145 ms | 97 / 117 ms |
+| Upload complete, P95 / P99 | 349 / 1,058 ms | 376 / 831 ms |
+| Live update delivery, P95 | 535 ms | 545 ms |
+| Live updates received | 7,389 | 7,550 |
+| Connections the server closed | 2 | 0 |
+| Failed album page requests | 24 | 0 |
+| API, average CPU | 12% of a core | 6% of a core |
+| Postgres, average CPU | 18% of a core | 9% of a core |
+| Result | Fail: upload complete P99, closed connections | Pass |
+
+The request counts and times are from the hold unless the row says otherwise. The CPU averages leave out the first third of the samples. The album pages left with `FEED=1` are guests who open the album, scroll or pull to refresh. The cause of the two closed connections is not known.
 
 ## 4. Stress runs
 
@@ -372,7 +396,6 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | Match and Unknown thresholds. The values in arch §6 are provisional and must not be quoted as measured (D-182) | S-26, on the team's photos |
 | Photos a second with the face models running. The 0.54 in section 4.2 is the older worker | `node bench/worker.mjs`, which has no saved result |
 | 25,000 phones | S-82, on the machines S-61 rents |
-| The change feed with 150 phones in one event, before and after (D-216) | S-57, with `FEED=0` and then `FEED=1` (`loadtest/README.md`) |
 | Live updates lost under load | No slice owns it (D-196) |
 | Faces found on photos a person has labelled | No slice owns it |
 | Cold start and frames on a real iPhone | The team has no iPhone |
