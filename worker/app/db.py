@@ -678,9 +678,16 @@ class Store:
         `unpublish` lists more photos to take out of the album in the same transaction: a
         reprocess message names no photo, so the loop passes every photo it found to change and
         had not rebuilt (D-178). A deleted or gone one is passed over.
+
+        Every photo is locked before the first one is unpublished, in id order. Unpublishing
+        takes the event's change number, which holds the event's event_change row until the commit
+        (D-216). delete_media locks its photo and then takes that number, so a photo locked after
+        the first unpublish could deadlock with a delete.
         """
         with self.transaction() as tx:
-            locked = None if media_id is None else tx.lock_media(media_id)
+            named = set(unpublish) if media_id is None else {media_id, *unpublish}
+            rows = {photo: tx.lock_media(photo) for photo in sorted(named)}
+            locked = None if media_id is None else rows[media_id]
             if media_id is not None and gone_is_done and not deletes_media:
                 if locked is None:
                     tx.delete_message(msg_id)
@@ -698,8 +705,9 @@ class Store:
             rejected = reference_id is not None and status == "pending"
             if rejected:
                 tx.fail_reference(reference_id)
-            for other in unpublish:
-                row = tx.lock_media(other)
+            for other, row in rows.items():
+                if other == media_id:
+                    continue
                 if row is not None and row.published and not row.deleted:
                     tx.unpublish(other)
                     published = True
