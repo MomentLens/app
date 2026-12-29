@@ -69,7 +69,11 @@ const events: EventStore = {
 };
 const album: AlbumStore = {
   query: () =>
-    Promise.resolve({ media: rows, sectionCounts: [{ subEventId: SUB_EVENT, count: PAGE }] }),
+    Promise.resolve({
+      media: rows,
+      sectionCounts: [{ subEventId: SUB_EVENT, count: PAGE }],
+      changeNumber: 1,
+    }),
   uploaders: () => Promise.resolve([]),
 };
 
