@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import numpy as np
 import pytest
-from fakes import Crash, FakeStorage, FakeStore, drain, jpeg, make_worker
+from fakes import Crash, FakeStorage, FakeStore, FakeTx, drain, jpeg, make_worker
 
 from app.db import DatabaseUnavailable
 from app.jobs import REGISTRY, blur_region, face_process
@@ -365,6 +365,31 @@ def test_a_final_failure_unpublishes_the_photos_the_job_names():
     assert store.state.media[named]["processed_at"] is None
     assert store.state.media[other]["processed_at"] == "earlier"
     assert len(store.state.archived) == 1
+
+
+def test_a_final_failure_locks_every_photo_in_id_order_before_it_unpublishes_one(monkeypatch):
+    """Unpublishing takes the event's change number and holds its row. A delete holding a photo
+    this archive had not locked yet would wait for that row while the archive waited for the photo
+    (D-216)."""
+    store = FakeStore()
+    low, middle, high = (UUID(int=n) for n in (1, 2, 3))
+    for media_id in (low, middle, high):
+        store.add_media(media_id, variant_version=1, processed_at="earlier")
+    msg_id = store.send({"job": "reprocess"})
+    calls = []
+    for name in ("lock_media", "unpublish"):
+        real = getattr(FakeTx, name)
+
+        def record(tx, media_id, name=name, real=real):
+            calls.append((name, media_id))
+            return real(tx, media_id)
+
+        monkeypatch.setattr(FakeTx, name, record)
+
+    store.archive(msg_id, middle, gone_is_done=True, unpublish=[high, low, middle])
+
+    assert calls[:3] == [("lock_media", low), ("lock_media", middle), ("lock_media", high)]
+    assert sorted(calls[3:]) == [("unpublish", low), ("unpublish", middle), ("unpublish", high)]
 
 
 def test_when_the_job_cannot_list_them_every_photo_with_a_face_in_the_event_is_unpublished():
