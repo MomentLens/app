@@ -48,6 +48,7 @@ import {
   flagPhotoController,
   getMediaDetailController,
   listAlbumController,
+  listChangesController,
   listPeopleController,
   listPhotoFacesController,
   listUploadersController,
@@ -105,6 +106,7 @@ import { venueQrsRouter } from './routes/venue-qrs';
 import type { AlbumStore } from './services/album';
 import type { AttendeeStore } from './services/attendees';
 import type { BlurRegionStore } from './services/blur-regions';
+import type { ChangeStore } from './services/changes';
 import type { EventStore } from './services/events';
 import type { FaceStore } from './services/faces';
 import type { DatabaseCheck } from './services/health';
@@ -148,6 +150,7 @@ export interface AppDeps {
   subEvents: SubEventStore;
   media: MediaStore;
   album: AlbumStore;
+  changes: ChangeStore;
   faces: FaceStore;
   mediaImages: MediaImagesStore;
   photoFlags: PhotoFlagStore;
@@ -269,6 +272,7 @@ export function createApp(deps: AppDeps): Express {
       remove: deleteMediaController(mediaDeps),
       flag: flagPhotoController(deps.photoFlags),
       listAlbum: listAlbumController(deps.events, deps.album),
+      listChanges: listChangesController(deps.events, deps.changes),
       listUploaders: listUploadersController(deps.events, deps.album, deps.presignGet),
       listPeople: listPeopleController(deps.events, deps.faces, deps.presignGet),
       listPhotoFaces: listPhotoFacesController(deps.events, deps.faces),

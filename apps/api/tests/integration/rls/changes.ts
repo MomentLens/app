@@ -5,7 +5,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect } from '@jest/globals';
 import { z } from 'zod';
 
-import { createAlbumStore } from '../../../src/services/album';
+import { createAlbumStore, listAlbum } from '../../../src/services/album';
+import { createChangeStore, listChanges } from '../../../src/services/changes';
 import { createSubEventStore } from '../../../src/services/sub-events';
 import { it } from './harness';
 import type { RlsEventHarness } from './harness';
@@ -32,11 +33,22 @@ const Feed = z.strictObject({
 });
 
 export function registerChangeRlsTests(ctx: RlsEventHarness): void {
-  const { db, owner, admin, anon, createNamedUser, signedInClient, createdEvent, addMember } = ctx;
+  const {
+    db,
+    store,
+    owner,
+    admin,
+    anon,
+    createNamedUser,
+    signedInClient,
+    createdEvent,
+    addMember,
+  } = ctx;
 
   describe('S-57 change feed (D-216)', () => {
     const subEvents = createSubEventStore(db);
     const albumStore = createAlbumStore(db);
+    const changeStore = createChangeStore(db);
     const keys = (id: string, version: number) => ({
       public_key: `${id}/public_v${version}_a1b2c3d4e5f6.jpg`,
       public_thumb_key: `${id}/public_thumb_v${version}_a1b2c3d4e5f6.webp`,
@@ -213,6 +225,47 @@ export function registerChangeRlsTests(ctx: RlsEventHarness): void {
       const guest = await feed(f, f.g.id, 'guest', 0);
       expect(guest.changed.map((m) => m.id)).toEqual([mine, theirs]);
       expect(guest.removed).toEqual([mineGone, theirsGone]);
+    });
+
+    it('answers through the API by the stored membership, and refuses anyone the event no longer admits', async () => {
+      const f = await fixture();
+      const mine = await published(f, f.p.id, 'photographer');
+      const theirs = await published(f, f.g.id);
+      const ask = (userId: string) =>
+        listChanges(store, changeStore, f.eventId, userId, { since: 0 });
+
+      const photographer = await ask(f.p.id);
+      expect(photographer.changed.map((m) => m.id)).toEqual([mine]);
+      expect(photographer).toMatchObject({ changeNumber: 2, reset: false, sectionCounts: null });
+      const guest = await ask(f.g.id);
+      expect(guest.changed.map((m) => m.id)).toEqual([mine, theirs]);
+      expect(guest.sectionCounts).toEqual([{ subEventId: f.subEventId, count: 2 }]);
+      // The feed's item is the album page's item.
+      const page = await listAlbum(store, albumStore, f.eventId, f.g.id, {});
+      expect(page.changeNumber).toBe(2);
+      const byId = (x: { id: string }, y: { id: string }) => x.id.localeCompare(y.id);
+      expect([...guest.changed].sort(byId)).toEqual([...page.media].sort(byId));
+      expect(await listChanges(store, changeStore, f.eventId, f.g.id, {})).toMatchObject({
+        changeNumber: 2,
+        changed: [],
+      });
+
+      const outsider = await createNamedUser('Outsider');
+      await expect(ask(outsider.id)).rejects.toMatchObject({ code: 'not_member' });
+
+      // Deleted an hour ago: the Admin and the Guest keep it, the Photographer does not (D-185).
+      const HOUR = 60 * 60 * 1000;
+      const deletedAgo = async (ms: number) => {
+        const at = new Date(Date.now() - ms).toISOString();
+        const result = await admin.from('event').update({ deleted_at: at }).eq('id', f.eventId);
+        expect(result.error).toBeNull();
+      };
+      await deletedAgo(HOUR);
+      expect((await ask(f.a.id)).changed).toHaveLength(2);
+      expect((await ask(f.g.id)).changed).toHaveLength(2);
+      await expect(ask(f.p.id)).rejects.toMatchObject({ code: 'not_found' });
+      await deletedAgo(14 * 24 * HOUR + HOUR);
+      await expect(ask(f.g.id)).rejects.toMatchObject({ code: 'not_found' });
     });
 
     it('puts a photo the worker has not finished in no answer, its uploader included (root invariant 1)', async () => {
