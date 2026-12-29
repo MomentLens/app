@@ -38,7 +38,7 @@ import { useSelection } from '@/features/album/selection-store';
 import { SubEventChips } from '@/features/album/sub-event-chips';
 import { peopleParams, useEventFilters, type PeopleFilter } from '@/features/album/filter-store';
 import { UploaderSheet } from '@/features/album/uploader-sheet';
-import { useAlbum, usePeople, useUploaders } from '@/features/album/use-album';
+import { loadNextPage, useAlbum, usePeople, useUploaders } from '@/features/album/use-album';
 import { useThumbnailMap } from '@/features/album/use-album-images';
 import { SAVE_LIMIT, SAVE_LIMIT_MESSAGE, canSaveShare } from '@/features/download/model';
 import { useSavePhotos } from '@/features/download/use-download';
@@ -148,10 +148,8 @@ function HomeContent({
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
 
   // Album query
-  const albumQuery = useAlbum(eventId, {
-    subEventId: selectedSubEventId ?? undefined,
-    ...identityFilters,
-  });
+  const albumFilters = { subEventId: selectedSubEventId ?? undefined, ...identityFilters };
+  const albumQuery = useAlbum(eventId, albumFilters);
   // Home needs this list for one avatar, on the pill of an active uploader filter. The filter sheet
   // loads its own, so no open of the album and no live update asks for it otherwise.
   const uploadersQuery = useUploaders(eventId, selectedUploader !== undefined);
@@ -454,11 +452,7 @@ function HomeContent({
             images={thumbnails.images}
             stickyIndices={stickyIndices}
             isFetchingNextPage={albumQuery.isFetchingNextPage}
-            onEndReached={() => {
-              if (albumQuery.hasNextPage && !albumQuery.isFetchingNextPage) {
-                void albumQuery.fetchNextPage();
-              }
-            }}
+            onEndReached={() => loadNextPage(eventId, albumFilters, albumQuery)}
             header={
               <View>
                 {header}
