@@ -13,8 +13,8 @@ import { formatDay, formatTime } from '@/features/events/format';
 // The Review Queue's decisions with no React in them, so tests reach them directly (spec §2.5.7,
 // D-181).
 
-// The change feed invalidates this prefix on any photo change in the event, which refetches both lists
-// and so signs a regenerated photo again under its new `variant_version` (root invariant 2).
+// The change feed invalidates this prefix on any photo change in the event, which refetches both
+// lists and so signs a regenerated photo again under its new `variant_version` (root invariant 2).
 export function reviewQueueKey(eventId: string) {
   return ['review-queue', eventId] as const;
 }
