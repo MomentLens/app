@@ -129,6 +129,8 @@ Image links are the slowest because the AWS SDK signs each link in JavaScript. O
 
 ## 4. Stress runs
 
+In every run below, and in section 3.1, the phones loaded every album page and the uploaders list again after a live update. Since S-57 they ask the change feed instead and never call the uploaders list (D-216). Compare a later run with these only if it used `FEED=0`, and leave the uploaders calls out.
+
 ### 4.1 1,000 and 3,000 phones, 2026-12-23
 
 `loadtest/run-stress.mjs` (D-204) against the dev server, from one M1 Air on home Wi-Fi. 5% of the phones uploaded photos with faces. Each run took 360 s and ran once. The output does not record which commit the server ran.
@@ -370,6 +372,7 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | Match and Unknown thresholds. The values in arch §6 are provisional and must not be quoted as measured (D-182) | S-26, on the team's photos |
 | Photos a second with the face models running. The 0.54 in section 4.2 is the older worker | `node bench/worker.mjs`, which has no saved result |
 | 25,000 phones | S-82, on the machines S-61 rents |
+| The change feed with 150 phones in one event, before and after (D-216) | S-57, with `FEED=0` and then `FEED=1` (`loadtest/README.md`) |
 | Live updates lost under load | No slice owns it (D-196) |
 | Faces found on photos a person has labelled | No slice owns it |
 | Cold start and frames on a real iPhone | The team has no iPhone |

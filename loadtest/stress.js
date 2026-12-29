@@ -92,7 +92,8 @@ const realtimeCounts = [
   'realtime_server_closes',
   'realtime_channel_errors',
 ];
-const parts = ['event', 'sub_events', 'album_page', 'images', 'uploaders'];
+const parts = ['event', 'sub_events', 'album_page', 'images'];
+if (config.feed) parts.push('changes');
 if (share > 0) parts.push('preflight', 'r2_put', 'complete');
 
 export const options = {

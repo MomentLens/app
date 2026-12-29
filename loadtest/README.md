@@ -24,11 +24,11 @@ The scripts change nothing on the server: no setting, no limit, no deploy. Raisi
 
 One k6 virtual user is one phone with one account and one event open. `lib/phone.js` follows the app (`apps/mobile`):
 
-- **Opens the event**, as the event layout and the Home tab do: `GET /events/{eventId}`, `GET /events/{eventId}/sub-events`, `GET /events/{eventId}/media` (the first 50 photos), `GET /events/{eventId}/media/uploaders`, then `POST /events/{eventId}/media/images` for the thumbnails of the loaded photos, 50 ids a call.
+- **Opens the event**, as the event layout and the Home tab do: `GET /events/{eventId}`, `GET /events/{eventId}/sub-events`, `GET /events/{eventId}/media` (the first 50 photos), then `POST /events/{eventId}/media/images` for the thumbnails of the loaded photos, 50 ids a call.
 - **Joins Realtime** as `use-media-realtime.ts` does: one WebSocket to `/realtime/v1/websocket` with protocol version 2.0.0, one channel with `postgres_changes` on `media` filtered by `event_id` and on `event` filtered by `id`, the access token in the join, and a heartbeat every 25 s. The message format comes from realtime-js 2.116.0, the version the app pins.
-- **Browses** every 10 to 30 s (`THINK_MIN`, `THINK_MAX`). It scrolls to the next page and signs its thumbnails. At the end of the album it switches a sub-event filter or pulls to refresh. 15% of these actions (`FOREGROUND_SHARE`) are a return to the app after the phone was locked: the event, sub-events and album refetch, and the uploaders list refetches if its 60 s cache has run out.
-- **Refetches on every Realtime change**, with the app's debounce (1 s after changes stop, at least every 4 s): every loaded album page in order, the uploaders list, and thumbnails for new photos. One published photo makes every phone in its event do this. It is the largest multiplier of HTTP load, so a test without it reports too little.
-- **Reconnects** after the server closes its socket, with realtime-js's waits (1, 2, 5, then 10 s), then refetches the album and the event as the app does after a rejoin.
+- **Browses** every 10 to 30 s (`THINK_MIN`, `THINK_MAX`). It scrolls to the next page and signs its thumbnails. At the end of the album it switches a sub-event filter or pulls to refresh. 15% of these actions (`FOREGROUND_SHARE`) are a return to the app after the phone was locked: the event and sub-events load again, and the phone asks the change feed what it missed.
+- **Asks the change feed on a Realtime change**, `GET /events/{eventId}/changes?since=`, as `change-feed.ts` does (D-216): at once for a lone change, and in a burst once changes pause for 1 s and at least every 4 s. It asks once more 30 s after the last change. It edits its loaded pages from the answer and signs thumbnails for the new photos. One published photo makes every phone in its event do this, so a test without it reports too little. No album page loads, unless the feed answers `reset`.
+- **Reconnects** after the server closes its socket, with realtime-js's waits (1, 2, 5, then 10 s), then asks the feed and loads the event again as the app does after a rejoin.
 - **Refreshes** its access token after 50 minutes and its thumbnail URLs after 45, which matters only in runs longer than that.
 
 **Uploads** run as a separate scenario at a fixed rate, `UPLOADS_PER_MIN` photos a minute in each event (default 10), during the hold only. A random guest of the event runs pre-flight, PUTs `fixtures/photo.jpg` and `fixtures/thumb.webp` straight to R2 with the presigned URLs, then calls completion. Each photo gets its own JPEG comment segment, so its SHA-256 differs and pre-flight never answers `duplicate` (root invariant 7). The server's worker processes the photo, sets `processed_at`, and Realtime sends the change to every phone in the event. Each phone records how long the change took to arrive, from the change's `commit_timestamp` to the moment it arrived.
@@ -37,6 +37,9 @@ What the model leaves out:
 
 - Admin and Photographer phones. There is one Admin per 150 Guests, and the Admin's status card call (`GET /events/{eventId}/album`) is not simulated.
 - Full-size photo views. The app asks for thumbnails only so far.
+- The uploaders list. Home loads it only while an uploader filter is on.
+- The feed requests a phone makes on a timer while its live connection is down (`connection-watch.ts`). A ladder run that passes has no such phone. A stress run above Realtime's 200 connections has many, and reports too few feed requests.
+- An album kept in memory after a sub-event filter changes. The app shows it again with no request, and this model loads its first page.
 - GPS and QR check-ins. The seeder checks every guest in as the Admin (D-157), so pre-flight accepts their uploads.
 - The ladder's fixture photo has no faces, so the worker spends less time on it than on a real wedding photo. The ladder measures the API, Auth and Realtime. The stress mode uploads photos with faces, and `bench/worker.mjs` measures the worker alone.
 - Every guest signs in at the start of each run. Real phones keep a session for weeks, so sign-ins here are more frequent than at a wedding. They are judged over the whole run, apart from the other endpoints.
@@ -121,6 +124,7 @@ A run lasts the ramp (`GUESTS / RAMP_PER_SEC` seconds), then `SETTLE`, then `HOL
 | `UPLOADS` | 1 | 0 turns uploads off |
 | `REALTIME` | 1 | 0 turns the WebSockets off, for an HTTP-only run |
 | `THINK_MIN`, `THINK_MAX` | 10, 30 | Seconds between a guest's actions |
+| `FEED` | 1 | 0 makes the phones load every album page again on each change, as the app did before S-57 |
 | `FOREGROUND_SHARE` | 0.15 | Share of actions that are a return to the app |
 | `RUN_ID` | the start time | Names the result files |
 
@@ -128,15 +132,30 @@ A run lasts the ramp (`GUESTS / RAMP_PER_SEC` seconds), then `SETTLE`, then `HOL
 
 All of these must hold. Numbers marked "hold" count only requests made during the 5-minute hold, so the ramp cannot move them.
 
-- Each endpoint on its own, in the hold: P95 under 500 ms, P99 under 1 s, under 1% errors. That covers the event, sub-events, album page, images and uploaders calls, plus pre-flight and completion when uploads are on. A slow rare write cannot hide inside a fast total.
+- Each endpoint on its own, in the hold: P95 under 500 ms, P99 under 1 s, under 1% errors. That covers the event, sub-events, album page, images and change feed calls, plus pre-flight and completion when uploads are on. A slow rare write cannot hide inside a fast total.
 - Sign-in, over the whole run: the same three limits.
 - Uploads: at least half of the photos the rate asks for complete in the hold, and none fails at any step.
 - Realtime, over the whole run: at least 99% of joins succeed, join replies have P95 under 1 s, the server closes no socket, and no channel reports an error. In the hold, delivery lag P95 stays under 2 s.
+- With the feed on, no live update loads the album again (`herd_refetches`). Before S-57, every one did.
 - No error in the script itself (`script_errors`). Such an error is a bug in this test, never a result.
 
 A run that fails more than 5% of all requests stops itself, checked from its first minute on, so a broken step wastes less server time.
 
 P95 includes the network between the load machine and Dubai. Run a 1-guest step first (`GUESTS=1 UPLOADS=0 HOLD=60`) and record its P95 as the floor.
+
+## Before and after the change feed
+
+`FEED=0` runs the app's behaviour from before S-57 against the same server, so two runs in one VM session show what the feed saves (D-216):
+
+```bash
+k6 run -e GUESTS=150 -e FEED=0 -e RUN_ID=150-before-feed guests.js
+```
+
+```bash
+k6 run -e GUESTS=150 -e RUN_ID=150-after-feed guests.js
+```
+
+Compare the requests to `GET /events/{eventId}/media` and `GET /events/{eventId}/changes`, their P95, and `herd_refetches` in the two `-k6.json` files. Neither run calls the uploaders list, so the feed is not credited with a change Home made on 2026-12-23. D-216 is reopened if the feed's P95 passes 300 ms, which is stricter than the 500 ms limit above.
 
 ## The ladder
 
@@ -223,7 +242,7 @@ node loadtest/cleanup.mjs
 
 **The photos** are from WIDER FACE's validation set (`CUHK-CSE/wider_face` on Hugging Face), which is for research use. They show real people, so they stay out of git, go only to the dev bucket, and are deleted after the run. `face-photos.json` lists each one with its face count and SHA-256.
 
-**Checking the scripts with the VM off.** `mock-server.mjs` answers every call both tests make, and can refuse live connections or slow down above a number you choose:
+**Checking the scripts with the VM off.** `mock-server.mjs` answers every call both tests make, numbers each uploaded photo for the change feed, and can refuse live connections or slow down above a number you choose:
 
 ```bash
 node loadtest/mock-server.mjs --max-sockets 200 --slow-above 300
@@ -249,7 +268,7 @@ SUPABASE_PUBLISHABLE_KEY=mock node loadtest/run-stress.mjs --phones 900 --base-u
 | `lib/plan.mjs` | The stress run's phones, accounts, events and steps |
 | `lib/breaks.mjs` | Reads where each part broke, and writes the result |
 | `lib/api.js` | Every call, tagged with the endpoint's name |
-| `lib/phone.js` | One guest's phone: browsing, Realtime, refetches |
+| `lib/phone.js` | One guest's phone: browsing, Realtime, the change feed |
 | `lib/upload.js` | One upload, and the unique JPEG |
 | `lib/summary.js` | The Markdown summary |
 | `seed.mjs` | Accounts, events, check-ins and photos, in plain Node |

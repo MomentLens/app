@@ -28,15 +28,42 @@ let sockets = 0;
 let second = 0;
 let inSecond = 0;
 
-const page = JSON.stringify({
-  media: Array.from({ length: 50 }, () => ({
-    id: randomUUID(),
-    variantVersion: 1,
-    width: 1024,
-    height: 768,
-  })),
-  nextCursor: null,
+// Every event starts with the same 50 photos and gains the ones the run uploads.
+const photo = (id, capturedAt) => ({
+  id,
+  variantVersion: 1,
+  subEventId: null,
+  capturedAt,
+  width: 1024,
+  height: 768,
 });
+const firstPhotos = Array.from({ length: 50 }, () =>
+  photo(randomUUID(), new Date(Date.now() - 3_600_000).toISOString()),
+);
+// Event id -> the photos published in this run, oldest first. The nth one is change number n, as
+// the server counts them (D-216).
+const published = new Map();
+const photosOf = (eventId) => published.get(eventId) ?? [];
+const MAX_CHANGES = 200;
+
+function albumPage(eventId) {
+  const added = photosOf(eventId);
+  const media = [...added.toReversed(), ...firstPhotos].slice(0, 50);
+  return { media, sectionCounts: [], nextCursor: null, changeNumber: added.length };
+}
+
+function changes(eventId, since) {
+  const added = photosOf(eventId);
+  const reset = since > added.length || added.length - since > MAX_CHANGES;
+  return {
+    changeNumber: added.length,
+    reset,
+    changed: reset ? [] : added.slice(since),
+    removed: [],
+    sectionCounts: reset || since === added.length ? null : [],
+  };
+}
+
 const session = (email) => {
   if (!users.has(email)) users.set(email, randomUUID());
   return { access_token: `mock-${email}`, refresh_token: 'mock', user: { id: users.get(email) } };
@@ -63,7 +90,11 @@ const routes = [
     }),
   ],
   ['POST', /\/force-verify$/, () => ({})],
-  ['GET', /\/media\/uploaders$/, () => ({ uploaders: [] })],
+  [
+    'GET',
+    /^\/events\/([^/]+)\/changes\?since=(\d+)$/,
+    ([, eventId, since]) => changes(eventId, Number(since)),
+  ],
   ['POST', /\/media\/images$/, () => ({ images: [] })],
   [
     'POST',
@@ -78,13 +109,13 @@ const routes = [
       };
     },
   ],
-  ['GET', /\/media(\?|$)/, () => page],
+  ['GET', /^\/events\/([^/]+)\/media(\?|$)/, ([, eventId]) => albumPage(eventId)],
   ['PUT', /^\/r2\//, () => ({})],
   [
     'POST',
     /^\/media\/([^/]+)\/complete$/,
     ([, mediaId]) => {
-      announce(mediaEvent.get(mediaId));
+      publish(mediaEvent.get(mediaId), mediaId);
       return {};
     },
   ],
@@ -108,7 +139,7 @@ const server = createServer((req, res) => {
         res.statusCode =
           body === null ? 404 : /preflight$/.test(req.url) || req.url === '/events' ? 201 : 200;
         res.setHeader('Content-Type', 'application/json');
-        res.end(typeof body === 'string' ? body : JSON.stringify(body ?? {}));
+        res.end(JSON.stringify(body ?? {}));
         return;
       }
       res.statusCode = 501;
@@ -176,8 +207,24 @@ server.on('upgrade', (req, socket) => {
   });
 });
 
-function announce(eventId) {
-  const data = { table: 'media', type: 'UPDATE', commit_timestamp: new Date().toISOString() };
+// The worker's part: the photo joins the album, takes the event's next number, and Realtime sends
+// its row to every phone that joined.
+function publish(eventId, mediaId) {
+  const now = new Date().toISOString();
+  if (!published.has(eventId)) published.set(eventId, []);
+  const number = published.get(eventId).push(photo(mediaId, now));
+  const data = {
+    table: 'media',
+    type: 'UPDATE',
+    commit_timestamp: now,
+    record: {
+      id: mediaId,
+      processed_at: now,
+      deleted_at: null,
+      variant_version: 1,
+      change_number: number,
+    },
+  };
   const topic = `realtime:media:event:${eventId}:1`;
   const text = frame(JSON.stringify([null, null, topic, 'postgres_changes', { data }]));
   for (const socket of topics.get(eventId) ?? []) socket.write(text);

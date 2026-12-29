@@ -24,7 +24,7 @@ import { recordRun, ROOT } from './lib/result.mjs';
 const GUESTS = 150;
 const HOLD_SECONDS = 300;
 // The endpoints guests.js judges in the hold. Its own list, repeated so a renamed one fails here.
-const ENDPOINTS = ['event', 'sub_events', 'album_page', 'images', 'uploaders'];
+const ENDPOINTS = ['event', 'sub_events', 'album_page', 'images', 'changes'];
 // Judged only when uploads are on, which they are at D-196's fixed load.
 const UPLOAD_ENDPOINTS = ['preflight', 'complete'];
 
@@ -148,6 +148,9 @@ async function main() {
           `RUN_ID=${runId}`,
           '-e',
           `BASE_URL=${args['base-url']}`,
+          // Set here so a FEED=0 left in the shell cannot leave the feed out of the result.
+          '-e',
+          'FEED=1',
           'guests.js',
         ],
         { cwd: loadtest, stdio: 'inherit' },
