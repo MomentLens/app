@@ -142,6 +142,10 @@ const NEGATIVE_TESTS: Record<string, [file: string, title: string]> = {
     'integration/sub-events.test.ts',
     "answers an Admin 403 not_member for another event's sub-event",
   ],
+  'GET /events/:eventId/changes': [
+    'integration/changes.test.ts',
+    'refuses the %s caller with 403 not_member',
+  ],
   'GET /events/:eventId/media': ['integration/album.test.ts', 'refuses ${who} with 403 not_member'],
   'GET /events/:eventId/media/uploaders': [
     'integration/album.test.ts',

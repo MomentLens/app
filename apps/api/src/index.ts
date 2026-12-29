@@ -11,6 +11,7 @@ import { createApiServer, stopServer } from './server';
 import { createAlbumStore } from './services/album';
 import { createAttendeeStore } from './services/attendees';
 import { createBlurRegionStore } from './services/blur-regions';
+import { createChangeStore } from './services/changes';
 import { createEventStore } from './services/events';
 import { createFaceStore } from './services/faces';
 import { createDatabaseCheck } from './services/health';
@@ -99,6 +100,7 @@ const app = createApp({
   subEvents: createSubEventStore(sql),
   media: createMediaStore(sql),
   album: createAlbumStore(sql),
+  changes: createChangeStore(sql),
   faces: createFaceStore(sql),
   mediaImages: createMediaImagesStore(sql),
   photoFlags: createPhotoFlagStore(sql),

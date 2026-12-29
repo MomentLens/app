@@ -9,6 +9,7 @@ import { createR2 } from '../../src/lib/r2';
 import { unlimitedRateLimiter } from '../../src/middleware/rate-limit';
 import type { AlbumStore } from '../../src/services/album';
 import type { BlurRegionStore } from '../../src/services/blur-regions';
+import type { ChangeStore } from '../../src/services/changes';
 import type { EventStore } from '../../src/services/events';
 import type { FaceStore } from '../../src/services/faces';
 import type { InviteStore } from '../../src/services/invites';
@@ -78,6 +79,10 @@ const noMedia: MediaStore = {
 const noAlbum: AlbumStore = {
   query: () => Promise.reject(new Error('no album store in this test')),
   uploaders: () => Promise.reject(new Error('no album store in this test')),
+};
+
+const noChanges: ChangeStore = {
+  since: () => Promise.reject(new Error('no change store in this test')),
 };
 
 const noFaces: FaceStore = {
@@ -159,6 +164,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     subEvents: noSubEvents,
     media: noMedia,
     album: noAlbum,
+    changes: noChanges,
     faces: noFaces,
     mediaImages: noMediaImages,
     photoFlags: noPhotoFlags,

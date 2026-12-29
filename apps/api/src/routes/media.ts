@@ -11,6 +11,7 @@ export interface MediaHandlers {
   remove: RequestHandler;
   flag: RequestHandler;
   listAlbum: RequestHandler;
+  listChanges: RequestHandler;
   listUploaders: RequestHandler;
   listPeople: RequestHandler;
   listPhotoFaces: RequestHandler;
@@ -26,6 +27,7 @@ export function mediaRouter(auth: RequestHandler, handlers: MediaHandlers): Rout
   router.get('/events/:eventId/media/people', auth, handlers.listPeople);
   router.get('/events/:eventId/media/:mediaId/faces', auth, handlers.listPhotoFaces);
   router.get('/events/:eventId/media', auth, handlers.listAlbum);
+  router.get('/events/:eventId/changes', auth, handlers.listChanges);
   router.post('/events/:eventId/media/images', auth, jsonBody, handlers.serveImages);
   router.post('/events/:eventId/media/status', auth, jsonBody, handlers.status);
   router.post('/events/:eventId/media/preflight', auth, jsonBody, handlers.preflight);

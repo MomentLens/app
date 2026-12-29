@@ -6,6 +6,8 @@ import {
   FlagPhotoResponse,
   ListAlbumRequest,
   ListAlbumResponse,
+  ListChangesRequest,
+  ListChangesResponse,
   ListPeopleRequest,
   ListPeopleResponse,
   ListPhotoFacesResponse,
@@ -25,6 +27,8 @@ import { authenticatedUser } from '../middleware/auth';
 import { parseInput, PathId } from '../middleware/body';
 import { listAlbum, listUploaders } from '../services/album';
 import type { AlbumStore } from '../services/album';
+import { listChanges } from '../services/changes';
+import type { ChangeStore } from '../services/changes';
 import type { EventStore } from '../services/events';
 import { listPeople, listPhotoFaces } from '../services/faces';
 import type { FaceStore } from '../services/faces';
@@ -87,6 +91,17 @@ export function listAlbumController(events: EventStore, album: AlbumStore) {
     const request = parseInput(ListAlbumRequest, req.query);
     const answer = await listAlbum(events, album, eventId, id, request);
     res.set('Cache-Control', 'no-store').json(ListAlbumResponse.parse(answer));
+  };
+}
+
+// GET /events/{eventId}/changes
+export function listChangesController(events: EventStore, changes: ChangeStore) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const { id } = authenticatedUser(req);
+    const eventId = parseInput(PathId, req.params.eventId);
+    const request = parseInput(ListChangesRequest, req.query);
+    const answer = await listChanges(events, changes, eventId, id, request);
+    res.set('Cache-Control', 'no-store').json(ListChangesResponse.parse(answer));
   };
 }
 

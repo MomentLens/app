@@ -7,6 +7,7 @@ import {
   MembershipRole,
 } from '@momentlens/shared-types';
 import type {
+  AlbumMediaItem,
   ListAlbumRequest,
   ListAlbumResponse,
   ListUploadersRequest,
@@ -56,7 +57,8 @@ export function decodeCursor(token: string): CursorPayload {
   }
 }
 
-export interface AlbumMediaRow {
+// A published photo as list_album and list_changes both return it.
+export interface MediaRow {
   id: string;
   subEventId: string;
   capturedAt: string;
@@ -66,6 +68,9 @@ export interface AlbumMediaRow {
   width: number | null;
   height: number | null;
   variantVersion: number;
+}
+
+export interface AlbumMediaRow extends MediaRow {
   startsAt: string;
 }
 
@@ -112,29 +117,61 @@ export interface AlbumStore {
   uploaders(eventId: string): Promise<UploaderRecord[]>;
 }
 
+// The parts of an answer list_album and list_changes share, read and mapped once so the feed's items
+// always match the album's.
+export const MediaRpcRow = z.object({
+  id: z.uuid(),
+  sub_event_id: z.uuid(),
+  captured_at: PgTimestamp,
+  uploader_user_id: z.uuid(),
+  uploader_name: StoredName,
+  uploader_role: MembershipRole,
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  variant_version: z.number(),
+});
+
+export const SectionCountRpcRow = z.object({
+  sub_event_id: z.uuid(),
+  count: z.number(),
+});
+
+export function toMediaRow(row: z.infer<typeof MediaRpcRow>): MediaRow {
+  return {
+    id: row.id,
+    subEventId: row.sub_event_id,
+    capturedAt: row.captured_at,
+    uploaderUserId: row.uploader_user_id,
+    uploaderName: row.uploader_name,
+    uploaderRole: row.uploader_role,
+    width: row.width,
+    height: row.height,
+    variantVersion: row.variant_version,
+  };
+}
+
+export function toSectionCount(row: z.infer<typeof SectionCountRpcRow>): SectionCount {
+  return { subEventId: row.sub_event_id, count: row.count };
+}
+
+// Names each field, so a column added to a row reaches no phone until the contract has it.
+export function toAlbumItem(row: MediaRow): AlbumMediaItem {
+  return {
+    id: row.id,
+    subEventId: row.subEventId,
+    capturedAt: toTimestamp(row.capturedAt),
+    uploaderUserId: row.uploaderUserId,
+    uploaderName: row.uploaderName,
+    uploaderRole: row.uploaderRole,
+    width: row.width,
+    height: row.height,
+    variantVersion: row.variantVersion,
+  };
+}
+
 const ListAlbumRpcResult = z.object({
-  media: z.array(
-    z.object({
-      id: z.uuid(),
-      sub_event_id: z.uuid(),
-      captured_at: PgTimestamp,
-      uploader_user_id: z.uuid(),
-      uploader_name: StoredName,
-      uploader_role: MembershipRole,
-      width: z.number().nullable(),
-      height: z.number().nullable(),
-      variant_version: z.number(),
-      starts_at: PgTimestamp,
-    }),
-  ),
-  section_counts: z
-    .array(
-      z.object({
-        sub_event_id: z.uuid(),
-        count: z.number(),
-      }),
-    )
-    .nullable(),
+  media: z.array(MediaRpcRow.extend({ starts_at: PgTimestamp })),
+  section_counts: z.array(SectionCountRpcRow).nullable(),
   change_number: z.int().nonnegative(),
 });
 
@@ -170,24 +207,8 @@ export function createAlbumStore(sql: Sql): AlbumStore {
         ) as result`;
       const parsed = ListAlbumRpcResult.parse(row?.result);
       return {
-        media: parsed.media.map((m) => ({
-          id: m.id,
-          subEventId: m.sub_event_id,
-          capturedAt: m.captured_at,
-          uploaderUserId: m.uploader_user_id,
-          uploaderName: m.uploader_name,
-          uploaderRole: m.uploader_role,
-          width: m.width,
-          height: m.height,
-          variantVersion: m.variant_version,
-          startsAt: m.starts_at,
-        })),
-        sectionCounts: parsed.section_counts
-          ? parsed.section_counts.map((sc) => ({
-              subEventId: sc.sub_event_id,
-              count: sc.count,
-            }))
-          : null,
+        media: parsed.media.map((m) => ({ ...toMediaRow(m), startsAt: m.starts_at })),
+        sectionCounts: parsed.section_counts?.map(toSectionCount) ?? null,
         changeNumber: parsed.change_number,
       };
     },
@@ -275,17 +296,7 @@ export async function listAlbum(
   }
 
   return {
-    media: pageItems.map((item) => ({
-      id: item.id,
-      subEventId: item.subEventId,
-      capturedAt: toTimestamp(item.capturedAt),
-      uploaderUserId: item.uploaderUserId,
-      uploaderName: item.uploaderName,
-      uploaderRole: item.uploaderRole,
-      width: item.width,
-      height: item.height,
-      variantVersion: item.variantVersion,
-    })),
+    media: pageItems.map(toAlbumItem),
     sectionCounts: result.sectionCounts,
     nextCursor,
     changeNumber: result.changeNumber,
