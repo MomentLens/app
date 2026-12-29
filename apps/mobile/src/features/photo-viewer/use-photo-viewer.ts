@@ -8,7 +8,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { buildAlbumListItems } from '@/features/album/sections';
-import { useAlbum, type AlbumFilters } from '@/features/album/use-album';
+import { loadNextPage, useAlbum, type AlbumFilters } from '@/features/album/use-album';
 import { fullImageQuery, fullImageQueryKey } from '@/features/album/full-image';
 import { wake } from '@/features/event-shell/change-feed';
 import { recheckEvent, retryUnlessRefused, useEvent } from '@/features/event-shell/use-event';
@@ -109,12 +109,12 @@ export function usePhotoViewer(eventId: string, openedId: string, filters: Album
   const current: AlbumMediaItem | undefined = list[index];
 
   // The next album page, before the pager reaches the end of what loaded (D-179).
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = album;
+  const { hasNextPage, isFetching, fetchNextPage, refetch } = album;
   useEffect(() => {
-    if (shouldLoadMore(index, ids.length) && hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
+    if (shouldLoadMore(index, ids.length)) {
+      loadNextPage(eventId, filters, { hasNextPage, isFetching, fetchNextPage, refetch });
     }
-  }, [index, ids.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [eventId, filters, index, ids.length, hasNextPage, isFetching, fetchNextPage, refetch]);
 
   // The 3-photo window, signed one photo at a time under the Blur screen's key.
   const mounted = useMemo(() => pagerWindow(list, index), [list, index]);

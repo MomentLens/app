@@ -1,10 +1,11 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { albumPage } from '@/features/album/changes';
+import { albumPage, isPatchable } from '@/features/album/changes';
 import { openChangeFeed } from '@/features/event-shell/change-feed';
 import { recheckEvent, retryUnlessRefused } from '@/features/event-shell/use-event';
 import { ApiError, listAlbum, listPeople, listUploaders } from '@/lib/api';
+import { queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 
 // The album's query parameters. `personId` and `clusterId` are exclusive; each stacks with the
@@ -36,8 +37,10 @@ export function peopleQueryKey(eventId: string) {
 // A persisted page holds the variant_version it was loaded with, so offline it would show a
 // pre-blur file from disk cache.
 //
-// A loaded page never goes stale by itself, so a remount, a reconnect or a return to the app loads
-// nothing again. The change feed keeps the pages up to date for as long as this is mounted (D-216).
+// The change feed keeps the pages up to date for as long as this is mounted, so a remount, a
+// reconnect or a return to the app loads nothing again (D-216). An album filtered by a person,
+// Unknown face or an uploader does load again then: a new face match changes no photo's number, so
+// the feed never hears of it.
 export function useAlbum(eventId: string, filters: AlbumFilters = {}) {
   const userId = useAuthStore((state) => state.userId);
   useEffect(() => openChangeFeed(eventId), [eventId, userId]);
@@ -55,9 +58,27 @@ export function useAlbum(eventId: string, filters: AlbumFilters = {}) {
       }
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    staleTime: Infinity,
+    staleTime: isPatchable(filters) ? Infinity : 0,
     retry: retryUnlessRefused,
   });
+}
+
+// Loads the album's next page, for the grid and the photo view. TanStack Query would cancel a reload
+// that is under way, add one page to the old ones and forget that they were out of date. So this
+// waits for a reload, and starts it again when it failed.
+export function loadNextPage(
+  eventId: string,
+  filters: AlbumFilters,
+  album: Pick<
+    ReturnType<typeof useAlbum>,
+    'hasNextPage' | 'isFetching' | 'fetchNextPage' | 'refetch'
+  >,
+): void {
+  if (!album.hasNextPage || album.isFetching) return;
+  const state = queryClient.getQueryState(albumQueryKey(eventId, filters));
+  if (state?.fetchStatus === 'fetching') return;
+  if (state?.isInvalidated) void album.refetch({ cancelRefetch: false });
+  else void album.fetchNextPage({ cancelRefetch: false });
 }
 
 // Every section's count under the identity filters alone, for the More sheet. With a chip active,
@@ -78,7 +99,7 @@ export function useSectionCounts(eventId: string, filters: IdentityFilters, enab
       }
     },
     select: (page) => page.sectionCounts ?? [],
-    staleTime: Infinity,
+    staleTime: isPatchable(filters) ? Infinity : 0,
     retry: retryUnlessRefused,
     enabled,
   });

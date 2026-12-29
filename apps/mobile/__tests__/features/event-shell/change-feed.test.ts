@@ -10,7 +10,12 @@ import { createElement, useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import type { AlbumPage } from '@/features/album/changes';
-import { albumQueryKey, useAlbum, type AlbumFilters } from '@/features/album/use-album';
+import {
+  albumQueryKey,
+  loadNextPage,
+  useAlbum,
+  type AlbumFilters,
+} from '@/features/album/use-album';
 import { catchUp, openChangeFeed, wake } from '@/features/event-shell/change-feed';
 import { eventQueryKey } from '@/features/event-shell/use-event';
 import { subEventsQueryKey, useSubEvents } from '@/features/schedule/use-sub-events';
@@ -344,6 +349,17 @@ describe('when the album has to load again', () => {
     expect(album).toHaveBeenCalledTimes(2);
   });
 
+  // A new match moves no change number, so the feed cannot say that this album is out of date.
+  it('loads a person’s album again each time it is shown', async () => {
+    changes.mockResolvedValue(answer({ changeNumber: 40 }));
+    const filters = { personId: 'someone' };
+    const tree = await show(filters);
+    await renderer.act(async () => tree.unmount());
+    trees = [];
+    await show(filters);
+    expect(album).toHaveBeenCalledTimes(2);
+  });
+
   it('marks a filtered album off screen, and loads it when it is shown again', async () => {
     const filters = { personId: 'someone' };
     const tree = await show(filters);
@@ -371,6 +387,33 @@ describe('when the album has to load again', () => {
     await renderer.act(async () => void setSchedule('13:00', '12:00'));
     await pass(1);
     expect(album).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not cut short by a scroll to the end of the old pages', async () => {
+    album.mockResolvedValue(listed({ media: [photo(2)], nextCursor: 'next' }));
+    await show();
+    let finish!: (page: ListAlbumResponse) => void;
+    album.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await renderer.act(async () => void setSchedule('13:00', '12:00'));
+    await pass(1);
+    await renderer.act(async () => loadNextPage(eventId, {}, current));
+    await pass(1);
+    expect(album).toHaveBeenCalledTimes(2);
+    await renderer.act(async () => finish(listed({ media: [photo(5)] })));
+    await pass(1);
+    expect(shown()).toEqual([[5]]);
+  });
+
+  it('comes before the next page when the reload failed', async () => {
+    album.mockResolvedValue(listed({ media: [photo(2)], nextCursor: 'next' }));
+    await show();
+    album.mockRejectedValue(new ApiError('refused', 400));
+    await renderer.act(async () => void setSchedule('13:00', '12:00'));
+    await pass(1);
+    album.mockResolvedValue(listed({ media: [photo(5)] }));
+    await renderer.act(async () => loadNextPage(eventId, {}, current));
+    await pass(1);
+    expect(shown()).toEqual([[5]]);
   });
 
   it('does so when a start moves and the next page’s cursor carries the old one', async () => {
@@ -512,6 +555,16 @@ describe('without its screen, its network or its account', () => {
     closers.push(openChangeFeed(eventId));
     await pass(5_000);
     expect(sinces()).toStrictEqual([undefined, undefined]);
+  });
+
+  it('starts a Photographer whose role arrives after the feed opens', async () => {
+    queryClient.removeQueries({ queryKey: eventQueryKey(eventId) });
+    closers.push(openChangeFeed(eventId));
+    await pass(5_000);
+    expect(changes).not.toHaveBeenCalled();
+    await renderer.act(async () => void setRole('photographer'));
+    await pass();
+    expect(sinces()).toStrictEqual([undefined]);
   });
 
   it('starts a Photographer from the current number, and tells the listener what moved', async () => {

@@ -210,7 +210,11 @@ class ChangeFeed {
     if (role === undefined || role === this.role) return;
     const changed = this.role !== undefined;
     this.role = role;
-    if (!changed) return;
+    if (!changed) {
+      // They have no album page to bring the number, so the feed asks for it.
+      if (role === 'photographer') this.catchUp();
+      return;
+    }
     this.halt();
     this.applied = undefined;
     this.heard = 0;
