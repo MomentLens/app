@@ -39,6 +39,11 @@ jest.mock('react-native-mmkv', () => ({
   createMMKV: () => ({ getString: () => undefined, set: () => undefined, remove: () => true }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
+const mockWake = jest.fn();
+jest.mock('@/features/event-shell/change-feed', () => ({
+  ...jest.requireActual<object>('@/features/event-shell/change-feed'),
+  wake: (id: string) => mockWake(id),
+}));
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'uuid' }));
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual<object>('@/lib/api'),
@@ -256,7 +261,9 @@ describe('Delete on a flagged photo', () => {
     expect(flagIds()).toEqual([B]);
     expect(regionIds()).toEqual([R2]);
     expect(albumIds()).toEqual([B]);
-    expect(invalidated(albumKey)).toBe(true);
+    // The change feed brings the counts, so no album page loads again (D-216).
+    expect(invalidated(albumKey)).toBe(false);
+    expect(mockWake).toHaveBeenCalledWith(EVENT);
   });
 
   it('counts a 404 as done, since someone already deleted it', async () => {

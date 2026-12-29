@@ -115,8 +115,8 @@ export function albumChangeListener(eventId: string, onChange: () => void) {
   };
 }
 
-// The photo as the album last loaded it. Realtime refetches the album when the worker bumps
-// `variant_version` after a blur_region job (use-media-realtime.ts), and this follows, so the
+// The photo as the album last loaded it. The change feed edits the album when the worker
+// bumps `variant_version` after a blur_region job (change-feed.ts), and this follows, so the
 // screen signs the regenerated file instead of keeping the old one (root invariant 2).
 export function useAlbumItem(eventId: string, mediaId: string): AlbumMediaItem | undefined {
   const client = useQueryClient();
@@ -136,9 +136,9 @@ export function useAlbumItem(eventId: string, mediaId: string): AlbumMediaItem |
   return useSyncExternalStore(subscribe, read, read);
 }
 
-// The photo's newest copy across every cached album query of the event. Realtime's invalidate
-// refetches only the queries on screen, so a filter left earlier keeps an old `variant_version`,
-// and the first copy found could be that one.
+// The photo's newest copy across every cached album query of the event. An album filtered by
+// a person or an uploader loads again only on screen, so one left earlier keeps an old
+// `variant_version`, and the first copy found could be that one.
 export function newestInAlbums(
   albums: readonly AlbumData[],
   mediaId: string,

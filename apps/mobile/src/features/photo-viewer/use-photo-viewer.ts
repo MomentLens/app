@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildAlbumListItems } from '@/features/album/sections';
 import { useAlbum, type AlbumFilters } from '@/features/album/use-album';
 import { fullImageQuery, fullImageQueryKey } from '@/features/album/full-image';
+import { wake } from '@/features/event-shell/change-feed';
 import { recheckEvent, retryUnlessRefused, useEvent } from '@/features/event-shell/use-event';
 import { useSubEvents } from '@/features/schedule/use-sub-events';
 import { ApiError, deleteMedia, flagPhoto, getMediaDetail } from '@/lib/api';
@@ -53,8 +54,8 @@ export type ViewerState = 'loading' | 'ready' | 'gone' | 'closed' | 'error';
 export type ActionResult = 'done' | 'refused' | 'failed';
 
 // The single photo view's data (spec §2.5.6, D-179). The pager pages through exactly what Home's
-// grid shows under the same filters: it reads the same album query, so Home's Realtime channel
-// refreshes both, and a photo whose `variant_version` moves is signed again under its new key
+// grid shows under the same filters: it reads the same album query, so the change feed edits both,
+// and a photo whose `variant_version` moves is signed again under its new key
 // (root invariant 2). It is anchored on the photo's id, never its position, so a photo arriving
 // or leaving elsewhere in the album does not move the view.
 export function usePhotoViewer(eventId: string, openedId: string, filters: AlbumFilters) {
@@ -163,12 +164,12 @@ export function usePhotoViewer(eventId: string, openedId: string, filters: Album
     retry: retryUnlessRefused,
   });
 
-  // A 404 on this photo means it left the album: the album refetches and the pager moves on. Any
-  // 403 or 404 also rechecks the event, which closes the viewer if the person lost the event.
+  // A 404 on this photo means it left the album: the change feed takes it out and the pager moves
+  // on. Any 403 or 404 also rechecks the event, which closes the viewer if the person lost the event.
   function refusedOn(error: unknown): boolean {
     if (!(error instanceof ApiError)) return false;
     if (error.status === 404) {
-      void client.invalidateQueries({ queryKey: ['album', eventId] });
+      wake(eventId);
       recheckEvent(eventId);
       return true;
     }
@@ -223,8 +224,8 @@ export function usePhotoViewer(eventId: string, openedId: string, filters: Album
     client.setQueriesData({ queryKey: ['album', eventId] }, (data) =>
       removeFromAlbum(data as Parameters<typeof removeFromAlbum>[0], target.id),
     );
-    void client.invalidateQueries({ queryKey: ['album', eventId] });
-    void client.invalidateQueries({ queryKey: ['uploaders', eventId] });
+    // The feed brings the section counts, and refreshes the uploader list.
+    wake(eventId);
     setDeleting(false);
     return 'done';
   }

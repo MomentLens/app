@@ -1,7 +1,13 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import type { ListChangesResponse } from '@momentlens/shared-types';
 import type { QueueStore } from '@/features/upload-queue/store';
 import type { QueueItem } from '@/features/upload-queue/types';
-import { applyMediaChange, refreshMediaStatus, type MediaChange } from '@/features/my-media/status';
+import {
+  applyMediaChange,
+  refreshMediaStatus,
+  settleFromFeed,
+  type MediaChange,
+} from '@/features/my-media/status';
 
 // The API's ids are UUIDs, answered in lower case.
 const media = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
@@ -289,5 +295,44 @@ describe('Realtime changes to My Media (D-145, D-148)', () => {
     await applyMediaChange(store, 'A', 'event', { mediaId: media(0), row: row() }, () => false);
     expect(update).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the change feed says about this phone’s photos (D-216)', () => {
+  const none = { changed: [], removed: [] };
+  const item = (i: number, uploaderUserId = 'A') =>
+    ({ id: media(i), uploaderUserId }) as ListChangesResponse['changed'][number];
+  const settle = async (
+    rows: QueueItem[],
+    answer: Pick<ListChangesResponse, 'changed' | 'removed'>,
+    isCurrent = () => true,
+  ) => {
+    const queue = fake(rows);
+    const read = jest.fn(async (_ids: string[]) => ({ statuses: [] }));
+    await settleFromFeed(queue.store, 'A', 'event', answer, read, isCurrent);
+    return { ...queue, asked: read.mock.calls.flatMap(([ids]) => ids) };
+  };
+
+  it('asks about a removed photo and a published one it still shows as processing', async () => {
+    const rows = items(4);
+    rows[0]!.state = 'published';
+    rows[2]!.state = 'published';
+    const { asked } = await settle(rows, { changed: [item(1), item(2)], removed: [media(0)] });
+    expect(asked).toEqual([media(0), media(1)]);
+  });
+
+  it('asks nothing about other people’s photos, and reads the queue for none of them', async () => {
+    const foreign = await settle(items(1), { ...none, changed: [item(0, 'B')] });
+    expect(foreign.asked).toEqual([]);
+    expect(foreign.listForEvent).not.toHaveBeenCalled();
+    expect((await settle(items(1), { ...none, removed: [media(9)] })).asked).toEqual([]);
+  });
+
+  it('never asks about a Local Only photo, nor after the account signed out', async () => {
+    const rows = items(1);
+    rows[0]!.state = 'local_only';
+    expect((await settle(rows, { ...none, removed: [media(0)] })).asked).toEqual([]);
+    const late = await settle(items(1), { ...none, removed: [media(0)] }, () => false);
+    expect(late.asked).toEqual([]);
   });
 });

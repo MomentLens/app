@@ -36,7 +36,21 @@ jest.mock('@/features/album/use-album-switch', () => ({
 jest.mock('@/features/event-shell/use-event', () => ({
   recheckEvent: (id: string) => mockRecheck(id),
 }));
+const mockWake = jest.fn();
+const mockCatchUp = jest.fn();
+const mockCloseFeed = jest.fn();
+let mockAnswer: (answer: unknown) => void;
+jest.mock('@/features/event-shell/change-feed', () => ({
+  wake: (...args: unknown[]) => mockWake(...args),
+  catchUp: (id: string) => mockCatchUp(id),
+  openChangeFeed: (_id: string, listener: (answer: unknown) => void) => {
+    mockAnswer = listener;
+    return mockCloseFeed;
+  },
+}));
+const mockSettle = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('@/features/my-media/status', () => ({
+  settleFromFeed: (...args: unknown[]) => mockSettle(...args),
   applyMediaChange: async () => undefined,
   refreshMediaStatus: (...args: unknown[]) => mockRefresh(...args),
 }));
@@ -90,85 +104,40 @@ it('uses one channel for media and event, and an event change only refetches', (
   expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['album-status', 'event'], exact: true });
 });
 
-it('refreshes the Manage upload count after a media change', async () => {
+const change = (row: object) =>
   mockListeners.get('media')?.({
     eventType: 'UPDATE',
-    new: { id: 'media', uploader_user_id: 'A', processed_at: null, deleted_at: null },
-  });
-  await renderer.act(async () => {
-    jest.advanceTimersByTime(1000);
-  });
-  expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['album-status', 'event'], exact: true });
-});
-
-const albumRefetches = () =>
-  mockInvalidate.mock.calls.filter(
-    ([arg]) => JSON.stringify(arg) === JSON.stringify({ queryKey: ['album', 'event'] }),
-  ).length;
-const published = (id: string) =>
-  mockListeners.get('media')?.({
-    eventType: 'UPDATE',
-    new: {
-      id,
-      uploader_user_id: 'B',
-      processed_at: 'now',
-      deleted_at: null,
-      variant_version: 1,
-    },
+    new: { id: 'media', uploader_user_id: 'A', deleted_at: null, ...row },
   });
 
-it('asks for a lone photo at once, and gathers the ones that follow', async () => {
-  published('one');
-  expect(albumRefetches()).toBe(1);
-  // A burst: one more refetch once it pauses, not one a photo.
-  for (const id of ['two', 'three', 'four']) {
-    await renderer.act(async () => void jest.advanceTimersByTime(300));
-    published(id);
-  }
-  expect(albumRefetches()).toBe(1);
-  await renderer.act(async () => void jest.advanceTimersByTime(1000));
-  expect(albumRefetches()).toBe(2);
+it('wakes the feed with the number on the row, and loads no album itself (D-216)', () => {
+  change({ processed_at: 'now', variant_version: 1, change_number: 41 });
+  expect(mockWake.mock.calls).toEqual([['event', 41]]);
+  expect(mockInvalidate).not.toHaveBeenCalled();
 });
 
-it('refetches at least every four seconds while photos keep coming', async () => {
-  published('first');
-  for (let i = 0; i < 16; i += 1) {
-    await renderer.act(async () => void jest.advanceTimersByTime(500));
-    published(`more-${i}`);
-  }
-  expect(albumRefetches()).toBeGreaterThanOrEqual(2);
-  expect(albumRefetches()).toBeLessThanOrEqual(3);
-});
-
-it('leaves the album alone for a photo the worker has not published, and not for one taken down', () => {
-  const change = (variant_version: number) =>
-    mockListeners.get('media')?.({
-      eventType: 'UPDATE',
-      new: {
-        id: 'media',
-        uploader_user_id: 'A',
-        processed_at: null,
-        deleted_at: null,
-        variant_version,
-      },
-    });
-  change(0);
-  expect(albumRefetches()).toBe(0);
+it('leaves the feed alone for a photo the worker has not published, and not for one taken down', () => {
+  change({ processed_at: null, variant_version: 0, change_number: 0 });
+  expect(mockWake).not.toHaveBeenCalled();
   // The Admin's upload count takes it in all the same.
   expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['album-status', 'event'], exact: true });
-  change(2);
-  expect(albumRefetches()).toBe(1);
+  change({ processed_at: null, variant_version: 2, change_number: 42 });
+  expect(mockWake.mock.calls).toEqual([['event', 42]]);
 });
 
-it('refreshes the Admin’s Review Queue after a media change, so a new version is signed again', async () => {
-  mockListeners.get('media')?.({
-    eventType: 'UPDATE',
-    new: { id: 'media', uploader_user_id: 'B', processed_at: 'now', deleted_at: null },
-  });
-  await renderer.act(async () => {
-    jest.advanceTimersByTime(1000);
-  });
-  expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ['review-queue', 'event'] });
+it('settles this phone’s queue from an answer, and reads every status after a reset', async () => {
+  const answer = { reset: false, changed: [], removed: ['gone'] };
+  await renderer.act(async () => mockAnswer(answer));
+  expect(mockSettle.mock.calls[0]!.slice(1, 4)).toEqual(['A', 'event', answer]);
+  const current = mockSettle.mock.calls[0]![5] as () => boolean;
+  expect(current()).toBe(true);
+  mockUser = 'B';
+  expect(current()).toBe(false);
+  mockUser = 'A';
+  expect(mockRefresh).not.toHaveBeenCalled();
+  await renderer.act(async () => mockAnswer({ reset: true, changed: [], removed: [] }));
+  expect(mockSettle).toHaveBeenCalledTimes(1);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
 });
 
 it('reconciles missed publication, unpublication and deletion on rejoin with a session guard', async () => {
@@ -198,31 +167,32 @@ it('invalidates the prior reconciliation when another rejoin starts', async () =
   expect((mockRefresh.mock.calls[1]![5] as () => boolean)()).toBe(true);
 });
 
-it('asks for the album on a timer while the channel is down, and stops on unmount', async () => {
+it('asks the feed on a timer while the channel is down, and stops on unmount', async () => {
   jest.spyOn(Math, 'random').mockReturnValue(0);
   mockStatus('SUBSCRIBED');
   mockStatus('CHANNEL_ERROR');
   await renderer.act(async () => void jest.advanceTimersByTime(12_999));
-  expect(albumRefetches()).toBe(0);
+  expect(mockCatchUp.mock.calls.length).toBe(0);
   await renderer.act(async () => void jest.advanceTimersByTime(1));
-  expect(albumRefetches()).toBe(1);
+  expect(mockCatchUp.mock.calls.length).toBe(1);
   await renderer.act(async () => tree.unmount());
   // removeChannel reports CLOSED for a channel this screen no longer owns.
   mockStatus('CLOSED');
   await renderer.act(async () => void jest.advanceTimersByTime(600_000));
-  expect(albumRefetches()).toBe(1);
+  expect(mockCatchUp.mock.calls.length).toBe(1);
   jest.mocked(Math.random).mockRestore();
 });
 
-it('refetches the album when the database says a photo was taken down, and gathers a burst', async () => {
+it('wakes the feed with no number when the database says a photo was taken down', () => {
   // The name the trigger in 20261227013000_s41_unpublish_signal.sql sends to.
   expect(mockTopics).toEqual(['media:event:event']);
   mockListeners.get('photo_unpublished')?.({ payload: {} });
-  expect(albumRefetches()).toBe(1);
-  for (let i = 0; i < 5; i += 1) mockListeners.get('photo_unpublished')?.({ payload: {} });
-  expect(albumRefetches()).toBe(1);
-  await renderer.act(async () => void jest.advanceTimersByTime(1000));
-  expect(albumRefetches()).toBe(2);
+  expect(mockWake.mock.calls).toEqual([['event']]);
+});
+
+it('lets go of the feed on unmount', async () => {
+  await renderer.act(async () => tree.unmount());
+  expect(mockCloseFeed).toHaveBeenCalledTimes(1);
 });
 
 it('waits for the last channel on the topic to leave before it opens the next one', async () => {
@@ -236,9 +206,9 @@ it('waits for the last channel on the topic to leave before it opens the next on
   await renderer.act(async () => leave('ok'));
   expect(mockTopics).toHaveLength(2);
   // A photo may have come down while nothing listened.
-  const before = albumRefetches();
+  const before = mockCatchUp.mock.calls.length;
   await renderer.act(async () => mockStatus('SUBSCRIBED'));
-  expect(albumRefetches()).toBe(before + 1);
+  expect(mockCatchUp.mock.calls.length).toBe(before + 1);
 });
 
 it('lets a second shell for the same event wait, and hands it the topic when the first closes', async () => {

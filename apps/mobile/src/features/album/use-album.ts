@@ -1,7 +1,11 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
+import { albumPage } from '@/features/album/changes';
+import { openChangeFeed } from '@/features/event-shell/change-feed';
 import { recheckEvent, retryUnlessRefused } from '@/features/event-shell/use-event';
 import { ApiError, listAlbum, listPeople, listUploaders } from '@/lib/api';
+import { useAuthStore } from '@/stores/auth';
 
 // The album's query parameters. `personId` and `clusterId` are exclusive; each stacks with the
 // other two (spec §2.5.2).
@@ -31,13 +35,18 @@ export function peopleQueryKey(eventId: string) {
 // The album query is NOT persisted across a restart (D-148, root invariant 2).
 // A persisted page holds the variant_version it was loaded with, so offline it would show a
 // pre-blur file from disk cache.
+//
+// A loaded page never goes stale by itself, so a remount, a reconnect or a return to the app loads
+// nothing again. The change feed keeps the pages up to date for as long as this is mounted (D-216).
 export function useAlbum(eventId: string, filters: AlbumFilters = {}) {
+  const userId = useAuthStore((state) => state.userId);
+  useEffect(() => openChangeFeed(eventId), [eventId, userId]);
   return useInfiniteQuery({
     queryKey: albumQueryKey(eventId, filters),
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
       try {
-        return await listAlbum(eventId, { ...filters, cursor: pageParam }, signal);
+        return albumPage(await listAlbum(eventId, { ...filters, cursor: pageParam }, signal));
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
           recheckEvent(eventId);
@@ -46,20 +55,21 @@ export function useAlbum(eventId: string, filters: AlbumFilters = {}) {
       }
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    staleTime: Infinity,
     retry: retryUnlessRefused,
   });
 }
 
 // Every section's count under the identity filters alone, for the More sheet. With a chip active,
 // the album's own counts cover that one sub-event, so the sheet reads the first page of the
-// chip-free album instead. It sits under ['album', eventId], so Realtime refreshes it too, and it
-// is only enabled while the sheet needs it.
+// chip-free album instead. It sits under ['album', eventId], so the change feed edits it too, and
+// it is only enabled while the sheet needs it.
 export function useSectionCounts(eventId: string, filters: IdentityFilters, enabled: boolean) {
   return useQuery({
     queryKey: ['album', eventId, 'section-counts', filters] as const,
     queryFn: async ({ signal }) => {
       try {
-        return await listAlbum(eventId, filters, signal);
+        return albumPage(await listAlbum(eventId, filters, signal));
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
           recheckEvent(eventId);
@@ -68,6 +78,7 @@ export function useSectionCounts(eventId: string, filters: IdentityFilters, enab
       }
     },
     select: (page) => page.sectionCounts ?? [],
+    staleTime: Infinity,
     retry: retryUnlessRefused,
     enabled,
   });
