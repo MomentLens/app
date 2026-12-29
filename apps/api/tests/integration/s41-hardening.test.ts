@@ -677,7 +677,7 @@ describe('S-41 display image serving (2048 px), Admin-only Unknown filter, join 
     const album: AlbumStore = {
       query: () => {
         albumQueryCalls += 1;
-        return Promise.resolve({ media: [], sectionCounts: [] });
+        return Promise.resolve({ media: [], sectionCounts: [], changeNumber: 0 });
       },
       uploaders: () => Promise.resolve(uploadersList),
     };

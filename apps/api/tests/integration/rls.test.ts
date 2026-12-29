@@ -3,6 +3,7 @@
 // and scripts/verify.mjs rls while keeping each domain file manageable.
 import { describe, expect, it as jestIt, jest } from '@jest/globals';
 
+import { registerChangeRlsTests } from './rls/changes';
 import { registerCoreRlsTests } from './rls/core';
 import { registerEventRlsTests } from './rls/events';
 import {
@@ -67,5 +68,6 @@ if (project === null) {
     registerMediaRlsTests(eventHarness);
     registerPrivacyRlsTests(eventHarness);
     registerS41HardeningRlsTests(eventHarness);
+    registerChangeRlsTests(eventHarness);
   });
 }

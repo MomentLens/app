@@ -284,13 +284,67 @@ export type SectionCount = z.infer<typeof SectionCount>;
  *   holds the photo count for every sub-event that has at least one photo under the active
  *   filters. Subsequent pages set it to null so the app does not re-render its counts.
  * - `nextCursor` is null on the last page. The app sends it unchanged to fetch the next.
+ * - `changeNumber` is the event's change number when this page was read, 0 before the first change.
+ *   The page holds every change up to it. The app keeps the lowest number among its loaded pages
+ *   and sends it as `since` to GET /events/{eventId}/changes (D-216).
  */
 export const ListAlbumResponse = z.object({
   media: z.array(AlbumMediaItem).max(MAX_ALBUM_PAGE),
   sectionCounts: z.array(SectionCount).nullable(),
   nextCursor: z.string().min(1).nullable(),
+  changeNumber: z.int().nonnegative(),
 });
 export type ListAlbumResponse = z.infer<typeof ListAlbumResponse>;
+
+/** The most changed photos one feed answer holds, four album pages. Past it the answer is a reset. */
+export const MAX_CHANGES = 200;
+
+/**
+ * GET /events/{eventId}/changes, for every active role (D-216). Query parameters, with no body.
+ *
+ * `since` is the last change number the app applied, in decimal digits. Left out, the answer is the
+ * current number and no changes, which is how a Photographer starts, having no album page.
+ *
+ * Refusals, in order: 401 `no_session`; 400 `invalid_request` for a `since` that is not a whole
+ * number of 0 or more; 404 `not_found` for an unknown event, and for a deleted one outside the
+ * 14 days its Admin and active Guests keep (D-185); 403 `not_member` for a non-active member.
+ */
+export const ListChangesRequest = z.strictObject({
+  since: z
+    .string()
+    .regex(/^[0-9]{1,16}$/)
+    .transform(Number)
+    .pipe(z.int().nonnegative())
+    .optional(),
+});
+export type ListChangesRequest = z.infer<typeof ListChangesRequest>;
+
+/**
+ * GET /events/{eventId}/changes. A 200 with what changed in the album after `since`. Applying the
+ * same answer twice changes nothing.
+ *
+ * - `changeNumber` is the number this answer brings the app up to. It counts every photo in the
+ *   event, for a Photographer too.
+ * - `reset` is true when the app must load the album again: `since` is above the server's number, or
+ *   more than `MAX_CHANGES` photos changed. The lists are then empty and `sectionCounts` null.
+ * - `changed` holds whole items for photos that entered the album or got a new `variantVersion`. A
+ *   Photographer gets their own photos only, here and in `removed` (D-08).
+ * - `removed` holds the ids of photos that left the album, with no reason. It can name a photo the
+ *   app never loaded.
+ * - `sectionCounts` holds the whole album's counts, with no filter applied. It is null when nothing
+ *   changed after `since`, when `since` was left out, and always for a Photographer.
+ *
+ * It carries no key, URL, thumbhash, face or Do Not Publish state, so a subject, another Guest and
+ * the Admin get the same answer (root invariants 3 and 4).
+ */
+export const ListChangesResponse = z.object({
+  changeNumber: z.int().nonnegative(),
+  reset: z.boolean(),
+  changed: z.array(AlbumMediaItem).max(MAX_CHANGES),
+  removed: z.array(z.uuid()).max(MAX_CHANGES),
+  sectionCounts: z.array(SectionCount).nullable(),
+});
+export type ListChangesResponse = z.infer<typeof ListChangesResponse>;
 
 /**
  * POST /events/{eventId}/media/images, for every active role (D-148). The body names 1 to 50

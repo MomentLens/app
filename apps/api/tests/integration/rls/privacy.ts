@@ -1152,7 +1152,7 @@ export function registerPrivacyRlsTests(ctx: RlsEventHarness): void {
       // an id that names nobody, so the answer never says who turned Do Not Publish on (D-176).
       for (const viewer of [f.a.id, f.g.id]) {
         const hidden = await query(viewer, f.s.id);
-        expect(hidden).toEqual({ media: [], sectionCounts: [] });
+        expect(hidden).toEqual({ media: [], sectionCounts: [], changeNumber: expect.any(Number) });
         expect(await query(viewer, f.out.id)).toEqual(hidden);
         expect(await query(viewer, randomUUID())).toEqual(hidden);
         expect(
@@ -1188,7 +1188,11 @@ export function registerPrivacyRlsTests(ctx: RlsEventHarness): void {
           albumStore.query(f.event.id, { viewerId, personId: former.id, limit: 50 });
         // The page an id that names nobody gets, for the Admin and for a Guest.
         for (const viewer of [f.a.id, f.g.id]) {
-          expect(await find(viewer)).toEqual({ media: [], sectionCounts: [] });
+          expect(await find(viewer)).toEqual({
+            media: [],
+            sectionCounts: [],
+            changeNumber: expect.any(Number),
+          });
         }
         expect(ids(await find(former.id))).toEqual([f.m3]);
 
@@ -1281,7 +1285,7 @@ export function registerPrivacyRlsTests(ctx: RlsEventHarness): void {
           clusterId: randomUUID(),
           limit: 50,
         }),
-      ).toEqual({ media: [], sectionCounts: [] });
+      ).toEqual({ media: [], sectionCounts: [], changeNumber: expect.any(Number) });
 
       // Guests cannot filter by Unknown clusters (spec-product-02, D-213).
       for (const viewer of [f.g.id, f.s.id]) {
@@ -1290,7 +1294,11 @@ export function registerPrivacyRlsTests(ctx: RlsEventHarness): void {
           clusterId: f.cluster,
           limit: 50,
         });
-        expect(guestPage).toEqual({ media: [], sectionCounts: [] });
+        expect(guestPage).toEqual({
+          media: [],
+          sectionCounts: [],
+          changeNumber: expect.any(Number),
+        });
       }
       // A matched face cannot carry a cluster, so a cluster never leads to a named person.
       const sSub = IdRow.parse(
@@ -1344,7 +1352,11 @@ export function registerPrivacyRlsTests(ctx: RlsEventHarness): void {
           clusterId: sharedCluster,
           limit: 50,
         });
-        expect(byCluster).toEqual({ media: [], sectionCounts: [] });
+        expect(byCluster).toEqual({
+          media: [],
+          sectionCounts: [],
+          changeNumber: expect.any(Number),
+        });
 
         expect(await faceStore.photoFaces(f.event.id, sharedOnly.id, viewer)).toEqual([]);
         expect(await faceStore.photoFaces(f.event.id, sharedClusterPhoto.id, viewer)).toEqual([]);

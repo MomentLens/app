@@ -72,6 +72,8 @@ export interface AlbumMediaRow {
 export interface AlbumQueryResult {
   media: AlbumMediaRow[];
   sectionCounts: SectionCount[] | null;
+  // The event's change number in the page's own snapshot (D-216).
+  changeNumber: number;
 }
 
 export interface UploaderRecord {
@@ -133,6 +135,7 @@ const ListAlbumRpcResult = z.object({
       }),
     )
     .nullable(),
+  change_number: z.int().nonnegative(),
 });
 
 const ListUploadersRpcResult = z.object({
@@ -185,6 +188,7 @@ export function createAlbumStore(sql: Sql): AlbumStore {
               count: sc.count,
             }))
           : null,
+        changeNumber: parsed.change_number,
       };
     },
 
@@ -284,6 +288,7 @@ export async function listAlbum(
     })),
     sectionCounts: result.sectionCounts,
     nextCursor,
+    changeNumber: result.changeNumber,
   };
 }
 

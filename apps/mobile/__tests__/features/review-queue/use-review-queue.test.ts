@@ -121,7 +121,7 @@ function seed() {
   });
   queryClient.setQueryData<InfiniteData<ListAlbumResponse>>(albumKey, {
     pageParams: [undefined],
-    pages: [{ media: [item(A), item(B)], sectionCounts: null, nextCursor: null }],
+    pages: [{ media: [item(A), item(B)], sectionCounts: null, nextCursor: null, changeNumber: 0 }],
   });
 }
 
