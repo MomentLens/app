@@ -1824,6 +1824,7 @@ describe('GET /events/{eventId}/media', () => {
       ],
       sectionCounts: [{ subEventId, count: 1 }],
       nextCursor: 'next-cursor-token',
+      changeNumber: 41,
     };
     const fetched = answers(200, albumData);
     globalThis.fetch = fetched;

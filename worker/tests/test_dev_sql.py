@@ -2005,3 +2005,39 @@ def test_s55_delete_media_rows_empties_the_photos_thumbhash_and_no_neighbours(
     with store.transaction() as tx:
         tx.delete_media_rows(media_id)
     assert place() == before
+
+
+def test_s57_every_job_that_changes_what_the_album_shows_takes_the_next_number(
+    conn, store, media_id
+):
+    """Without a number the change feed never tells a phone, which keeps the older file (D-216,
+    root invariant 2)."""
+
+    def number():
+        return conn.execute(
+            "select change_number from public.media where id = %s", (media_id,)
+        ).fetchone()[0]
+
+    def keys(version):
+        return (
+            f"{media_id}/public_v{version}_{ATTEMPT}.jpg",
+            f"{media_id}/public_thumb_v{version}_{ATTEMPT}.webp",
+        )
+
+    assert number() == 0
+    with store.transaction() as tx:
+        assert tx.finish_face_process(media_id, 10, 20, *keys(1), [], [])
+    assert number() == 1
+    with store.transaction() as tx:
+        assert tx.finish_blur_region(media_id, 1, *keys(2), [])
+    assert number() == 2
+    with store.transaction() as tx:
+        assert tx.finish_reprocess(media_id, 2, Files(*keys(3), [], None), [])
+    assert number() == 3
+    # New matches with no new file change nothing the album shows.
+    with store.transaction() as tx:
+        assert tx.finish_reprocess(media_id, 3, None, [])
+    assert number() == 3
+    with store.transaction() as tx:
+        tx.unpublish(media_id)
+    assert number() == 4

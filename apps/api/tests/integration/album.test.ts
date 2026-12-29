@@ -100,6 +100,8 @@ class FakeAlbumStore implements AlbumStore {
 
   uploadersList: UploaderRecord[] = [];
 
+  changeNumber = 41;
+
   // The cursor each query received, in order, so a test can read what the API decoded.
   cursors: (AlbumCursor | undefined)[] = [];
 
@@ -159,6 +161,7 @@ class FakeAlbumStore implements AlbumStore {
         startsAt: r.startsAt,
       })),
       sectionCounts,
+      changeNumber: this.changeNumber,
     });
   }
 
@@ -388,6 +391,7 @@ describe('GET /events/:eventId/media (Album)', () => {
     expect(body.media[0]?.uploaderName).toBe('Guest Uploader');
     expect(body.sectionCounts).toEqual([{ subEventId: subEventId1, count: 1 }]);
     expect(body.nextCursor).toBeNull();
+    expect(body.changeNumber).toBe(41);
   });
 
   it('hands the next page the last row exactly as Postgres wrote it, microseconds included', async () => {

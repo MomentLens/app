@@ -183,8 +183,14 @@ describe('removeFromAlbum', () => {
           { subEventId: 'sub-1', count: 3 },
           { subEventId: 'sub-2', count: 1 },
         ],
+        changeNumber: 0,
       },
-      { media: [photo('c'), photo('d', 'sub-2')], sectionCounts: null, nextCursor: null },
+      {
+        media: [photo('c'), photo('d', 'sub-2')],
+        sectionCounts: null,
+        nextCursor: null,
+        changeNumber: 0,
+      },
     ],
   };
 
@@ -215,8 +221,14 @@ describe('removeFromAlbum', () => {
       media: [photo('a')],
       nextCursor: null,
       sectionCounts: [{ subEventId: 'sub-1', count: 1 }],
+      changeNumber: 0,
     };
-    expect(removeFromAlbum(page, 'a')).toEqual({ media: [], nextCursor: null, sectionCounts: [] });
+    expect(removeFromAlbum(page, 'a')).toEqual({
+      media: [],
+      nextCursor: null,
+      sectionCounts: [],
+      changeNumber: 0,
+    });
   });
 });
 

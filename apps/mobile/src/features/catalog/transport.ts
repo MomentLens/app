@@ -133,6 +133,7 @@ function routes(): [Method, RegExp, Handler][] {
           media: empty ? [] : world.albumMedia(state),
           sectionCounts: empty ? [] : world.sectionCounts(),
           nextCursor: null,
+          changeNumber: 0,
         }),
     ],
     [
