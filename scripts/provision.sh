@@ -268,7 +268,7 @@ fi
 # `at` is CLOCK_MONOTONIC, which no clock change moves, and `boot` is /proc/sys/kernel/random/boot_id,
 # because that clock starts again at every boot. The API and the worker use the disk when `boot` is
 # this boot's, `at` is under 10 s old and `accepting` is true, and R2 otherwise. The copier decides
-# `accepting` from the limits in docs/WorkSlices.md, FILES_TO_R2, and FILES_HOLD, a file that
+# `accepting` from the limits in arch §5, FILES_TO_R2, and FILES_HOLD, a file that
 # server.mjs makes while it waits for waiting/ to empty. /run is empty after a boot, and so is the hold.
 log "Setting up the photo space"
 getent group "$FILES_GROUP" >/dev/null || groupadd --system "$FILES_GROUP"
