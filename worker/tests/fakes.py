@@ -9,14 +9,17 @@ method, run over FakeTx, so the tests here exercise its transaction boundary.
 from __future__ import annotations
 
 import copy
+import io
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import numpy as np
+from botocore.exceptions import ClientError, EndpointConnectionError
 
 from app.ai.matching import ClusterFace, Reference
 from app.ai.model import FaceModel
@@ -35,6 +38,7 @@ from app.db import (
     Store,
     StoredFace,
 )
+from app.files import PhotoSpace
 from app.images import cv2
 from app.queue import PRIORITY_JOB, Message
 from app.storage import ObjectMissing, ObjectTooLarge, StoredObject
@@ -777,6 +781,70 @@ class FakeStorage:
     def reachable(self) -> bool:
         self.probes += 1
         return self.probe_answers.pop(0) if self.probe_answers else True
+
+
+class FakeR2:
+    """The boto client's calls that Storage makes, over a dict, for tests of the real Storage."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.modified: dict[str, datetime] = {}
+        self.puts: list[dict[str, Any]] = []
+        self.down = False
+        # Keys whose PUT R2 answers with a 400.
+        self.refuse: set[str] = set()
+        self.before_delete: Any = lambda _key: None
+
+    def _answer(self) -> None:
+        if self.down:
+            raise EndpointConnectionError(endpoint_url="https://r2.example")
+
+    def put_object(self, **request: Any) -> None:
+        self._answer()
+        if request["Key"] in self.refuse:
+            raise ClientError(
+                {"Error": {"Code": "BadDigest"}, "ResponseMetadata": {"HTTPStatusCode": 400}},
+                "PutObject",
+            )
+        self.puts.append(request)
+        self.objects[request["Key"]] = request["Body"]
+
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        self._answer()
+        if Key not in self.objects:
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+                "GetObject",
+            )
+        data = self.objects[Key]
+        return {"Body": io.BytesIO(data), "ContentLength": len(data)}
+
+    def delete_object(self, *, Bucket: str, Key: str) -> None:
+        self._answer()
+        self.before_delete(Key)
+        self.objects.pop(Key, None)
+
+    def list_objects_v2(self, *, Bucket: str, Prefix: str) -> dict[str, Any]:
+        self._answer()
+        return {
+            "IsTruncated": False,
+            "Contents": [
+                {"Key": key, "LastModified": self.modified.get(key)}
+                for key in sorted(self.objects)
+                if key.startswith(Prefix)
+            ],
+        }
+
+
+def photo_space(root: Path) -> PhotoSpace:
+    """An empty photo space with the folders provision.sh makes."""
+    for folder in ("temp", "incoming", "waiting", "kept", "notes", "status"):
+        (root / folder).mkdir()
+    space = PhotoSpace(root, boot="this-boot")
+    # Never the test machine's own disk, which can be nearly full.
+    space.usage = lambda: (0, 100)
+    space.free = lambda: 1 << 40
+    return space
 
 
 class Reports:

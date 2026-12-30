@@ -21,7 +21,7 @@ thumbnail_dims, so a photo is never published before its faces are blurred.
    13, D-212).
 6. One transaction sets the size, the keys, variant_version 1 and processed_at, and inserts the
    face rows, each with `(dnp_subject_id, dnp_shared)` (D-178, D-212), and the dnp_subject rows,
-   with the message's delete. Every file is in R2 before it commits (root invariant 1).
+   with the message's delete. Every file is stored before it commits (root invariant 1).
 """
 
 from __future__ import annotations

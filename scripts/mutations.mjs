@@ -15,6 +15,58 @@ export const SURFACES = ['serving', 'rls', 'queue', 'auth', 'matching'];
 
 export const BUGS = [
   {
+    id: 'worker-disk-not-flushed',
+    inv: [1],
+    what: 'A file on the disk is not flushed before its photo is published',
+    file: 'worker/app/files.py',
+    find: '                os.fsync(file.fileno())\n',
+    put: '',
+  },
+  {
+    id: 'worker-disk-failure-swallowed',
+    inv: [1],
+    what: 'A file the disk could not take is lost, and its photo commits',
+    file: 'worker/app/storage.py',
+    find: `                log.warning("could not write %s to the disk, sending it to R2", key, exc_info=True)
+`,
+    put: `                return
+`,
+  },
+  {
+    id: 'worker-room-from-noted-files',
+    inv: [1],
+    what: 'Making room removes a file whose copy still has a note, and R2 then loses it too',
+    file: 'worker/app/files.py',
+    find: 'if self._note(file.key).exists():',
+    put: 'if False:',
+  },
+  {
+    id: 'worker-copy-of-deleted-file-stays',
+    inv: [6],
+    what: 'A file deleted during its copy, such as one with a face since hidden, stays in R2',
+    file: 'worker/app/copier.py',
+    find: '    if not space.is_kept(key):\n        r2.delete(key)\n',
+    put: '    if not space.is_kept(key):\n',
+  },
+  {
+    id: 'worker-delete-leaves-kept',
+    inv: [6],
+    what: "A replaced file stays in the disk's kept/ folder",
+    file: 'worker/app/files.py',
+    find: `        for folder in (self._waiting, self._kept):
+            path = folder / key`,
+    put: `        for folder in (self._waiting,):
+            path = folder / key`,
+  },
+  {
+    id: 'worker-second-upload-copied',
+    inv: [7],
+    what: 'A second upload of a photo replaces the first one in R2',
+    file: 'worker/app/copier.py',
+    find: '        if space.is_kept(key):',
+    put: '        if False:',
+  },
+  {
     id: 'worker-regions-skip-subject-files',
     inv: [6],
     what: "A subject's own file leaves the hand-drawn blur regions out",

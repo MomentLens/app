@@ -13,7 +13,7 @@ from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 from psycopg.conninfo import conninfo_to_dict
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -38,6 +38,10 @@ class Settings(BaseModel):
     # Unset turns Sentry off. Not SENTRY_DSN, which is the API's, in the same env file (D-123).
     worker_sentry_dsn: str | None = None
     sentry_environment: str | None = None
+    # The photo space on the server's disk (D-209). Unset on a laptop, where every file is in R2.
+    files_dir: Path | None = None
+    # Turns the photo space off. Only the copier reads it, and its status file tells the others.
+    files_to_r2: bool = False
 
 
 def load_env_file(
@@ -77,4 +81,9 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
             " session, so connect to Postgres on 5432, or to the SSH tunnel on 15432 from a"
             " laptop (D-123, D-163)"
         )
-    return Settings(**values)
+    try:
+        return Settings(**values)
+    except ValidationError as error:
+        # The names only: pydantic's text repeats the value, which can be a secret.
+        bad = " ".join(str(item["loc"][0]).upper() for item in error.errors())
+        raise ConfigError(f"not a value the worker can use: {bad}") from None

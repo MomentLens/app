@@ -5,10 +5,11 @@ Because the dev/demo VM stays deallocated most of the day, these sweeps run once
 startup right after acquiring the queue advisory lock rather than on a fixed-hour cron.
 
 1. `purge_expired_events`: hard-deletes soft-deleted events past D-184's 14-day window after
-   removing every R2 object under each event's photos, references, and `events/{id}/` folder.
+   removing every file under each event's photos, references, and `events/{id}/` folder.
 2. `clean_orphan_objects`: removes unreferenced app objects older than `ORPHAN_GRACE` (1 hour,
    safely past the 15-minute presigned PUT TTL), while preserving live keys, upload keys,
    `PROBE_KEY`, keys that are not the app's, and any in-flight recent uploads.
+   On the server this and the purge cover the photo space on the disk as well (D-209).
 3. `enqueue_unpublished_reprocesses`: enqueues one `reprocess` job per live event holding an
    unpublished versioned photo (`p6-account-02`).
 4. `enqueue_unprocessed_covers`: enqueues one `cover_process` job per live event whose cover has
