@@ -39,7 +39,7 @@ AT_ONCE = 4
 STEP_S = 0.25
 STATUS_EVERY_S = 1.0
 
-# New files go straight to R2 past any of these. Starting guesses: S-60's server run sets them.
+# New files go straight to R2 past any of these. S-60's server run kept all three (docs/Benchmarks.md 4.4).
 MAX_WAITING_BYTES = 2 * 1024**3
 MAX_WAITING_S = 60
 MIN_FREE_BYTES = 2 * 1024**3
