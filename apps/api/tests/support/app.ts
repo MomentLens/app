@@ -175,6 +175,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     presignPut: r2.presignPut,
     objectSize: () => Promise.resolve(null),
     deleteObject: () => Promise.reject(new Error('no R2 deletes in this test')),
+    photoSpace: null,
     rateLimiter: unlimitedRateLimiter,
     ...overrides,
   };

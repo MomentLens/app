@@ -2,9 +2,10 @@ import * as Sentry from '@sentry/node';
 import { pino } from 'pino';
 
 import { createApp } from './app';
-import { loadEnv, parseHost, r2Settings } from './config';
+import { filesSettings, loadEnv, parseHost, r2Settings } from './config';
 import { createDatabase } from './db/sql';
 import { createKeyFetcher, createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
+import { createPhotoSpace } from './lib/files';
 import { createR2 } from './lib/r2';
 import { createTokenVerifier } from './middleware/auth';
 import { createApiServer, stopServer } from './server';
@@ -79,6 +80,7 @@ const fetchKeys = createKeyFetcher(config.env.SUPABASE_URL, config.env.SUPABASE_
   timeoutMs: SUPABASE_TIMEOUT_MS,
 });
 const r2 = createR2(r2Settings(config.env));
+const files = filesSettings(config.env);
 const pushes = trackSends(createNotifier({ store: createPushStore(sql), logger }));
 
 const app = createApp({
@@ -111,6 +113,7 @@ const app = createApp({
   presignPut: r2.presignPut,
   objectSize: r2.objectSize,
   deleteObject: r2.deleteObject,
+  photoSpace: files === null ? null : createPhotoSpace(files),
 });
 
 const server = createApiServer(app);

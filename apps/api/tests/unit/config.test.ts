@@ -2,7 +2,7 @@
 // must never pass for it.
 import { describe, expect, it } from '@jest/globals';
 
-import { loadEnv, parseHost } from '../../src/config';
+import { filesSettings, loadEnv, parseHost } from '../../src/config';
 
 function jwt(claims: Record<string, unknown>): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -44,6 +44,42 @@ describe('loadEnv', () => {
 
   it('needs API_DATABASE_URL', () => {
     expect(() => loadEnv({ ...valid, API_DATABASE_URL: undefined })).toThrow('API_DATABASE_URL');
+  });
+});
+
+describe('the photo space (D-209)', () => {
+  const files = {
+    FILES_DIR: '/var/lib/momentlens-files',
+    FILES_URL: 'https://api.example.com/files',
+    FILES_SECRET: 'f'.repeat(64),
+  };
+
+  it('is off when its settings are unset or empty', () => {
+    expect(filesSettings(loadEnv(valid))).toBeNull();
+    const empty = { FILES_DIR: '', FILES_URL: '', FILES_SECRET: '' };
+    expect(filesSettings(loadEnv({ ...valid, ...empty }))).toBeNull();
+  });
+
+  it('takes all three, and drops a slash at the end of the address', () => {
+    const env = loadEnv({ ...valid, ...files, FILES_URL: `${files.FILES_URL}/` });
+    expect(filesSettings(env)).toEqual({
+      dir: files.FILES_DIR,
+      url: files.FILES_URL,
+      secret: files.FILES_SECRET,
+    });
+  });
+
+  it.each(['FILES_DIR', 'FILES_URL', 'FILES_SECRET'])('refuses the others without %s', (name) => {
+    expect(() => loadEnv({ ...valid, ...files, [name]: '' })).toThrow(name);
+  });
+
+  it.each([
+    ['FILES_DIR', 'momentlens-files'],
+    ['FILES_URL', 'api.example.com/files'],
+    ['FILES_URL', 'http://api.example.com/files'],
+    ['FILES_SECRET', 'short'],
+  ])('refuses %s as %s', (name, value) => {
+    expect(() => loadEnv({ ...valid, ...files, [name]: value })).toThrow(name);
   });
 });
 

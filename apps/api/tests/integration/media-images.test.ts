@@ -14,6 +14,7 @@ import type { MediaImagesRecord, MediaImagesStore } from '../../src/services/med
 import { startApp, testDeps } from '../support/app';
 import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
+import { describeDisk, TestSpace } from '../support/photo-space';
 
 const ADMIN = randomUUID();
 const GUEST = randomUUID();
@@ -1093,5 +1094,135 @@ describe('POST /events/:eventId/media/images, S-40 thumbnail guard and attempt t
     });
     expect(otherEventRes.status).toBe(200);
     expect(MediaImagesResponse.parse(await otherEventRes.json()).images).toEqual({});
+  });
+});
+
+// The same check with photos on the server's own disk (D-209): it decides who gets which file, and
+// only then does the link go to one store or the other.
+describeDisk('POST /events/:eventId/media/images, with files on the disk', () => {
+  const disk = new TestSpace();
+  let onDisk: RunningApp;
+
+  beforeAll(async () => {
+    onDisk = await startApp(
+      testDeps({
+        logger,
+        verifyToken,
+        events,
+        mediaImages: mediaImagesStore,
+        presignGet: mockPresignGet,
+        photoSpace: disk.space,
+      }),
+    );
+  });
+  beforeEach(() => disk.reset());
+  afterAll(async () => {
+    await onDisk.close();
+    disk.remove();
+  });
+
+  // A photo by the Admin with OTHER_GUEST as its Do Not Publish subject.
+  function photo(changes: Partial<MediaRow> = {}) {
+    const id = randomUUID();
+    const row: MediaRow = {
+      id,
+      eventId,
+      uploaderUserId: ADMIN,
+      uploadKey: `${id}/upload.jpg`,
+      uploadThumbKey: `${id}/upload_thumb.webp`,
+      publicKey: `${id}/public_v1_0123456789ab.jpg`,
+      publicDisplayKey: `${id}/public_display_v1_0123456789ab.jpg`,
+      publicThumbKey: `${id}/public_thumb_v1_0123456789ab.webp`,
+      variantVersion: 1,
+      processedAt: '2026-12-30T10:00:00.000Z',
+      deletedAt: null,
+      ...changes,
+    };
+    const own = {
+      mediaId: id,
+      userId: OTHER_GUEST,
+      variantKey: `${id}/${OTHER_GUEST}_v1_0123456789ab.jpg`,
+      variantThumbKey: `${id}/${OTHER_GUEST}_thumb_v1_0123456789ab.webp`,
+    };
+    mediaImagesStore.records.push(row);
+    mediaImagesStore.subjects.push(own);
+    return { row, own };
+  }
+
+  const ask = (token: string, id: string, size: string, event = eventId) =>
+    fetch(`${onDisk.baseUrl}/events/${event}/media/images`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [id], size }),
+    });
+  const image = async (token: string, id: string, size: string, event?: string) =>
+    MediaImagesResponse.parse(await (await ask(token, id, size, event)).json()).images[id];
+  const fromDisk = (key: string) => expect.stringContaining(`/files/view/${key}?e=`) as unknown;
+  const fromR2 = (key: string) => `https://r2.test/${key}?signed=true`;
+
+  it('gives a subject and another viewer each their own file, whichever store each is on', async () => {
+    const { row, own } = photo();
+    const publicKey = row.publicKey ?? '';
+    for (const waiting of [[], [publicKey], [own.variantKey], [publicKey, own.variantKey]]) {
+      disk.reset();
+      for (const key of waiting) disk.put('waiting', key, 'x');
+      const link = (key: string) => (waiting.includes(key) ? fromDisk(key) : fromR2(key));
+      expect(await image('token-other-guest', row.id, 'full')).toEqual({
+        url: link(own.variantKey),
+        cacheKey: `${own.variantKey}#v1`,
+        isOwnVariant: true,
+        thumbhash: null,
+      });
+      expect(await image('token-guest', row.id, 'full')).toEqual({
+        url: link(publicKey),
+        cacheKey: `${publicKey}#v1`,
+        isOwnVariant: false,
+        thumbhash: null,
+      });
+    }
+  });
+
+  it('gives a copied thumbnail from the disk, and a copied photo or display file from R2', async () => {
+    const { row } = photo();
+    const { publicKey, publicDisplayKey, publicThumbKey } = row;
+    for (const key of [publicKey, publicDisplayKey, publicThumbKey])
+      disk.put('kept', key ?? '', 'x');
+    expect((await image('token-guest', row.id, 'thumbnail'))?.url).toEqual(
+      fromDisk(publicThumbKey ?? ''),
+    );
+    expect((await image('token-guest', row.id, 'full'))?.url).toBe(fromR2(publicKey ?? ''));
+    expect((await image('token-guest', row.id, 'display'))?.url).toBe(
+      fromR2(publicDisplayKey ?? ''),
+    );
+  });
+
+  it('gives no link to a file on the disk to anyone who may not see the photo', async () => {
+    const { row } = photo();
+    const unpublished = photo({ processedAt: null }).row;
+    for (const { publicKey, publicThumbKey } of [row, unpublished])
+      for (const key of [publicKey, publicThumbKey]) disk.put('waiting', key ?? '', 'x');
+
+    for (const [, token] of NOT_MEMBERS)
+      expect((await ask(token, row.id, 'thumbnail')).status).toBe(403);
+    // Someone else's photo, for a Photographer.
+    expect(await image('token-photographer', row.id, 'thumbnail')).toBeUndefined();
+    expect(await image('token-guest', unpublished.id, 'thumbnail')).toBeUndefined();
+    events.events.set(otherEventId, {
+      deleted: false,
+      albumOpen: true,
+      members: new Map([[GUEST, { role: 'guest', status: 'active' }]]),
+    });
+    expect(await image('token-guest', row.id, 'thumbnail', otherEventId)).toBeUndefined();
+  });
+
+  it('never links to the client thumbnail on the disk (root invariant 13)', async () => {
+    const id = randomUUID();
+    const { row } = photo({
+      id,
+      uploadThumbKey: `${id}/upload_thumb.webp`,
+      publicThumbKey: `${id}/upload_thumb.webp`,
+    });
+    disk.put('waiting', row.uploadThumbKey, 'x');
+    expect(await image('token-guest', id, 'thumbnail')).toBeUndefined();
   });
 });

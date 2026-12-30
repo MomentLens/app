@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { MediaImage, MediaImagesRequest, MediaImagesResponse } from '@momentlens/shared-types';
 
 import type { Sql } from '../db/sql';
-import type { PresignGet } from '../lib/r2';
+import type { PhotoStore } from '../lib/files';
 import { requireReadableMember } from './events';
 import type { EventStore } from './events';
 
@@ -102,7 +102,7 @@ export function createMediaImagesStore(sql: Sql): MediaImagesStore {
 export interface ServeImagesDeps {
   events: EventStore;
   mediaImages: MediaImagesStore;
-  presignGet: PresignGet;
+  presignView: PhotoStore['presignView'];
 }
 
 // POST /events/{eventId}/media/images (D-57, D-60, D-86, D-148, arch §1, arch §3).
@@ -126,6 +126,7 @@ export async function serveMediaImages(
   const rows = await deps.mediaImages.findForServing(eventId, request.mediaIds, userId);
 
   const images: Record<string, MediaImage> = {};
+  const links: Promise<void>[] = [];
 
   for (const row of rows) {
     if (row.processedAt === null || row.deletedAt !== null) {
@@ -164,9 +165,8 @@ export async function serveMediaImages(
       continue;
     }
 
-    const url = await deps.presignGet(key);
     // The signed key plus variant_version, so a regeneration reaches phones as a new cache entry
-    // (root invariant 2, D-86, D-148).
+    // (root invariant 2, D-86, D-148). It is the same whichever store the link is to.
     const cacheKey = `${key}#v${row.variantVersion}`;
 
     // The hash of the version signed above, the same for every size. A version with no hash gives
@@ -174,8 +174,14 @@ export async function serveMediaImages(
     // (D-57, D-191).
     const thumbhash = (isOwnVariant ? row.variantThumbhash : row.publicThumbhash) ?? null;
 
-    images[row.id] = { url, cacheKey, isOwnVariant, thumbhash };
+    links.push(
+      deps.presignView(key, request.size).then((url) => {
+        images[row.id] = { url, cacheKey, isOwnVariant, thumbhash };
+      }),
+    );
   }
+
+  await Promise.all(links);
 
   return { images };
 }

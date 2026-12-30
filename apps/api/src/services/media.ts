@@ -24,7 +24,7 @@ import type {
 
 import type { Sql } from '../db/sql';
 import { uploadKeys } from '../lib/keys';
-import type { DeleteObject, ObjectSize, PresignPut } from '../lib/r2';
+import type { PhotoStore } from '../lib/files';
 import { ApiError } from '../middleware/errors';
 import { requireActiveMember, requireMember, toTimestamp } from './events';
 import type { EventStore } from './events';
@@ -142,9 +142,9 @@ export interface MediaStore {
 export interface MediaDeps {
   events: EventStore;
   media: MediaStore;
-  presignPut: PresignPut;
-  objectSize: ObjectSize;
-  deleteObject: DeleteObject;
+  presignPut: PhotoStore['presignPut'];
+  claimUpload: PhotoStore['claimUpload'];
+  deleteObject: PhotoStore['deleteObject'];
   logger: Logger;
 }
 
@@ -585,7 +585,7 @@ async function deleteObjects(deps: MediaDeps, upload: UploadRecord): Promise<voi
     if (result.status === 'rejected') {
       deps.logger.error(
         { err: result.reason as unknown, mediaId: upload.id, key: keys[index] },
-        'could not delete a duplicate upload from R2',
+        'could not delete a duplicate upload',
       );
     }
   });
@@ -594,7 +594,8 @@ async function deleteObjects(deps: MediaDeps, upload: UploadRecord): Promise<voi
 const DUPLICATE_MESSAGE = 'Another finished photo in this event has these bytes';
 
 // POST /media/{mediaId}/complete, by the photo's uploader. The checks run in arch §4's order, all
-// before R2 is asked anything (D-122). Then the two HEADs, then complete_upload, which marks the row
+// before either store is touched (D-122). Then each file is claimed on the server's disk, or else
+// looked up in R2 with a HEAD (D-209), then complete_upload, which marks the row
 // uploaded and enqueues its job in one transaction (D-95). The row's processed_at stays null; the
 // worker sets it last (root invariant 1).
 export async function completeUpload(
@@ -618,8 +619,8 @@ export async function completeUpload(
   }
 
   const [photoSize, thumbnailSize] = await Promise.all([
-    deps.objectSize(upload.uploadKey),
-    deps.objectSize(upload.uploadThumbKey),
+    deps.claimUpload(upload.uploadKey),
+    deps.claimUpload(upload.uploadThumbKey),
   ]);
   // An empty object is a PUT that sent nothing. Delete any 0-byte object before answering
   // upload_missing so retries do not loop on R2's 412 (D-212), propagating a delete error as 500.
