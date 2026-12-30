@@ -161,7 +161,7 @@ export function registerMediaRlsTests(ctx: RlsEventHarness): void {
         media,
         logger: silent,
         presignPut: () => Promise.resolve('https://uploads.invalid/signed'),
-        objectSize: () => Promise.resolve(null),
+        claimUpload: () => Promise.resolve(null),
         deleteObject: () => Promise.resolve(),
       });
 
@@ -535,7 +535,7 @@ export function registerMediaRlsTests(ctx: RlsEventHarness): void {
         media: mediaStore,
         logger: silent,
         presignPut: () => Promise.resolve('https://uploads.invalid/signed'),
-        objectSize: () => Promise.resolve(null),
+        claimUpload: () => Promise.resolve(null),
         deleteObject: () => Promise.resolve(),
       });
 

@@ -44,6 +44,7 @@ import { startApp, testDeps } from '../support/app';
 import { fakeReadable } from '../support/deleted-window';
 import type { RunningApp } from '../support/app';
 import { fakeSql } from '../support/fake-sql';
+import { describeDisk, TestSpace } from '../support/photo-space';
 
 const ADMIN = randomUUID();
 const OTHER_ADMIN = randomUUID();
@@ -415,7 +416,7 @@ function serviceDeps(): MediaDeps {
     events,
     media,
     presignPut,
-    objectSize: bucket.objectSize,
+    claimUpload: bucket.objectSize,
     deleteObject: bucket.deleteObject,
     logger,
   };
@@ -1443,6 +1444,136 @@ describe('POST /media/{mediaId}/complete', () => {
 });
 
 // Status reads return metadata for the authenticated uploader, never image keys or URLs (D-145).
+// The server's own disk in front of R2 (D-209). The bucket is the same fake as above.
+describeDisk('uploads through the photo space', () => {
+  const disk = new TestSpace();
+  let onDisk: RunningApp;
+
+  beforeAll(async () => {
+    onDisk = await startApp(
+      testDeps({
+        logger,
+        verifyToken,
+        events,
+        media,
+        objectSize: bucket.objectSize,
+        deleteObject: bucket.deleteObject,
+        presignGet: bucket.presignGet,
+        presignPut,
+        photoSpace: disk.space,
+      }),
+    );
+  });
+  beforeEach(() => disk.reset());
+  afterAll(async () => {
+    await onDisk.close();
+    disk.remove();
+  });
+
+  const post = (path: string, token: string, body?: unknown) =>
+    fetch(`${onDisk.baseUrl}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  // A row whose two files nginx has stored, and R2 has neither.
+  function received(userId: string, photo = 'photo', thumbnail = 'thumb'): UploadRecord {
+    const row = seedUpload(userId, { photo: false, thumbnail: false });
+    disk.put('incoming', row.uploadKey, photo);
+    disk.put('incoming', row.uploadThumbKey, thumbnail);
+    return row;
+  }
+
+  it('sends the phone to the disk, and to R2 once the copier refuses', async () => {
+    const answer = await post(preflightPath(), 'token-guest', preflightBody());
+    const upload = PreflightUploadResponse.parse(await answer.json());
+    const keys = uploadKeys(upload.mediaId);
+    expect(upload.photoUploadUrl).toContain(`/files/up/${keys.photo}?e=`);
+    expect(upload.thumbnailUploadUrl).toContain(`/files/up/${keys.thumbnail}?e=`);
+    expect(puts).toEqual([]);
+
+    disk.status({ accepting: false });
+    const next = await post(preflightPath(), 'token-guest', preflightBody());
+    const toR2 = PreflightUploadResponse.parse(await next.json());
+    expectPut(toR2.photoUploadUrl, uploadKeys(toR2.mediaId).photo);
+    expectPut(toR2.thumbnailUploadUrl, uploadKeys(toR2.mediaId).thumbnail);
+  });
+
+  it('completes from the disk without asking R2', async () => {
+    const row = received(GUEST);
+    expect((await post(completePath(row.id), 'token-guest')).status).toBe(200);
+    expect(media.completes).toEqual([{ mediaId: row.id, userId: GUEST, sizeBytes: 5 }]);
+    expect(disk.read('waiting', row.uploadKey)).toBe('photo');
+    expect(disk.read('waiting', row.uploadThumbKey)).toBe('thumb');
+    expect(bucket.heads).toEqual([]);
+  });
+
+  it('completes with one file on the disk and the other in R2, after a retry changed stores', async () => {
+    const row = received(GUEST);
+    disk.reset();
+    disk.put('incoming', row.uploadKey, 'photo');
+    bucket.objects.set(row.uploadThumbKey, 99);
+    expect((await post(completePath(row.id), 'token-guest')).status).toBe(200);
+    expect(bucket.heads).toEqual([row.uploadThumbKey]);
+  });
+
+  it.each([
+    ['another Guest', 'token-second-guest', 403],
+    ["another event's Admin", 'token-other-admin', 403],
+    ['the Admin of this event', 'token-admin', 403],
+  ])('claims nothing for %s', async (_who, token, status) => {
+    const row = received(GUEST);
+    const response = await post(completePath(row.id), token);
+    expect(response.status).toBe(status);
+    await expect(errorCode(response)).resolves.toBe('not_uploader');
+    expect(disk.photos('waiting')).toEqual([]);
+    expect(disk.read('incoming', row.uploadKey)).toBe('photo');
+  });
+
+  it('claims nothing for an uploader who was removed', async () => {
+    const row = received(REMOVED);
+    const response = await post(completePath(row.id), 'token-removed');
+    expect(response.status).toBe(403);
+    await expect(errorCode(response)).resolves.toBe('not_member');
+    expect(disk.photos('waiting')).toEqual([]);
+  });
+
+  it('claims nothing for a photo that is finished, so a late second upload stays unread', async () => {
+    const row = received(GUEST);
+    row.uploaded = true;
+    expect((await post(completePath(row.id), 'token-guest')).status).toBe(200);
+    expect(disk.photos('waiting')).toEqual([]);
+  });
+
+  it('answers 409 upload_missing for a file on neither store', async () => {
+    const row = received(GUEST);
+    disk.reset();
+    const response = await post(completePath(row.id), 'token-guest');
+    await expect(errorCode(response)).resolves.toBe('upload_missing');
+    expect(media.completes).toEqual([]);
+  });
+
+  it('removes an empty photo from both stores, so the next try is a new upload', async () => {
+    const row = received(GUEST, '');
+    const response = await post(completePath(row.id), 'token-guest');
+    await expect(errorCode(response)).resolves.toBe('upload_missing');
+    expect(disk.read('waiting', row.uploadKey)).toBeNull();
+    expect(bucket.deletes).toEqual([row.uploadKey]);
+    disk.put('incoming', row.uploadKey, 'photo');
+    expect((await post(completePath(row.id), 'token-guest')).status).toBe(200);
+  });
+
+  it("removes a duplicate's two files from both stores", async () => {
+    const row = received(GUEST);
+    media.completeAnswer = { outcome: 'duplicate' };
+    const response = await post(completePath(row.id), 'token-guest');
+    await expect(errorCode(response)).resolves.toBe('duplicate');
+    expect(disk.photos('waiting')).toEqual([]);
+    expect(bucket.deletes.sort()).toEqual([row.uploadKey, row.uploadThumbKey].sort());
+  });
+});
+
 describe('POST /events/{eventId}/media/status', () => {
   it.each(UPLOADERS.map(([name, token]) => [name, token] as const))(
     'returns %s their processing and published rows in a closed album',

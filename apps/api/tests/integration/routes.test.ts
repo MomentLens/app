@@ -13,8 +13,17 @@ import type { RunningApp } from '../support/app';
 // Open to anyone: /health for the uptime probe, and an invite's preview before sign-up (D-115).
 const PUBLIC = ['GET /health', 'POST /invites/resolve'];
 
+// Called by nginx alone, which refuses them from outside. A signed link is the permission, not a
+// session (D-209).
+const NGINX_ONLY = ['GET /internal/files/check', 'GET /internal/files/moved'];
+
 // The file under tests/ and a piece of the negative test's title.
 const NEGATIVE_TESTS: Record<string, [file: string, title: string]> = {
+  'GET /internal/files/check': ['unit/files.test.ts', 'is refused with %s'],
+  'GET /internal/files/moved': [
+    'integration/files-nginx.test.ts',
+    'gives no R2 link to a caller with a bad signature',
+  ],
   'GET /profiles/me': ['integration/profiles.test.ts', "never returns A's row to B"],
   'PATCH /profiles/me': ['integration/profiles.test.ts', 'updates only the caller row'],
   'POST /profiles/me/consent': [
@@ -266,10 +275,18 @@ it.each(Object.entries(NEGATIVE_TESTS))(
 );
 
 describe('a caller with no session', () => {
-  it.each(ROUTES.filter((route) => !PUBLIC.includes(route)))('gets 401 from %s', async (route) => {
-    const [method = '', path = ''] = route.split(' ');
-    const url = path.replace(/:\w+/g, '2f1c7a36-8a51-4c43-9b7c-6f2a1d0e5b11');
-    const response = await fetch(`${app.baseUrl}${url}`, { method });
-    expect(response.status).toBe(401);
+  it.each(ROUTES.filter((route) => ![...PUBLIC, ...NGINX_ONLY].includes(route)))(
+    'gets 401 from %s',
+    async (route) => {
+      const [method = '', path = ''] = route.split(' ');
+      const url = path.replace(/:\w+/g, '2f1c7a36-8a51-4c43-9b7c-6f2a1d0e5b11');
+      const response = await fetch(`${app.baseUrl}${url}`, { method });
+      expect(response.status).toBe(401);
+    },
+  );
+
+  it.each(NGINX_ONLY)('gets 403 from %s with no signed link', async (route) => {
+    const response = await fetch(`${app.baseUrl}${route.split(' ')[1]}`, { redirect: 'manual' });
+    expect(response.status).toBe(403);
   });
 });

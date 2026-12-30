@@ -29,6 +29,7 @@ import {
   listBlurRegionsController,
   removeBlurRegionController,
 } from './controllers/blur-regions';
+import { checkFileLinkController, movedFileController } from './controllers/files';
 import { healthController } from './controllers/health';
 import {
   blockRequestController,
@@ -84,6 +85,8 @@ import {
   updateSubEventController,
 } from './controllers/sub-events';
 import { listVenueQrsController, regenerateVenueQrController } from './controllers/venue-qrs';
+import { createPhotoStore } from './lib/files';
+import type { PhotoSpace } from './lib/files';
 import type { DeleteObject, ObjectSize, PresignGet, PresignPut } from './lib/r2';
 import { optionalAuth, requireAuth } from './middleware/auth';
 import type { VerifyToken } from './middleware/auth';
@@ -94,6 +97,7 @@ import { requestLog } from './middleware/request-log';
 import { attendeesRouter } from './routes/attendees';
 import { blurRegionsRouter } from './routes/blur-regions';
 import { eventsRouter } from './routes/events';
+import { filesRouter } from './routes/files';
 import { healthRouter } from './routes/health';
 import { invitesRouter } from './routes/invites';
 import { joinRequestsRouter } from './routes/join-requests';
@@ -161,6 +165,9 @@ export interface AppDeps {
   presignPut: PresignPut;
   objectSize: ObjectSize;
   deleteObject: DeleteObject;
+  // The server's own disk, where photos land first (D-209). Null on a machine without one, where
+  // every file goes to R2.
+  photoSpace: PhotoSpace | null;
   rateLimiter?: RateLimiter;
 }
 
@@ -250,18 +257,25 @@ export function createApp(deps: AppDeps): Express {
       block: blockRequestController(deps.events, deps.joinRequests),
     }),
   );
+  const photos = createPhotoStore(deps, deps.photoSpace, deps.logger);
+  app.use(
+    filesRouter({
+      check: checkFileLinkController(deps.photoSpace),
+      moved: movedFileController(deps.photoSpace, deps.presignGet),
+    }),
+  );
   const mediaDeps = {
     events: deps.events,
     media: deps.media,
-    presignPut: deps.presignPut,
-    objectSize: deps.objectSize,
-    deleteObject: deps.deleteObject,
+    presignPut: photos.presignPut,
+    claimUpload: photos.claimUpload,
+    deleteObject: photos.deleteObject,
     logger: deps.logger,
   };
   const serveImagesDeps = {
     events: deps.events,
     mediaImages: deps.mediaImages,
-    presignGet: deps.presignGet,
+    presignView: photos.presignView,
   };
   app.use(
     mediaRouter(auth, {

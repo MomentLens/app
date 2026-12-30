@@ -3,8 +3,8 @@ import { DeleteObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/clien
 import { createPresigner } from './presign';
 
 // A presigned GET URL lives one hour, and a presigned PUT URL 15 minutes (arch §3, D-105).
-const GET_URL_SECONDS = 3600;
-const PUT_URL_SECONDS = 900;
+export const GET_URL_SECONDS = 3600;
+export const PUT_URL_SECONDS = 900;
 
 // How long one HEAD or DELETE may take, the SDK's own retries included. The phone gives up after
 // 10 s, so a stalled request fails here first. A connection that has not opened after a second is
@@ -21,8 +21,9 @@ export interface R2Settings {
 }
 
 // Signs a GET for one object key. It checks nothing about who asked; the caller has already
-// decided the requester may have this file (root invariant 3).
-export type PresignGet = (key: string) => Promise<string>;
+// decided the requester may have this file (root invariant 3). It lives an hour unless `seconds`
+// says less.
+export type PresignGet = (key: string, seconds?: number) => Promise<string>;
 
 // Signs a single-use PUT of one object key with this content type and If-None-Match: * (D-212).
 // The caller has already decided the requester may upload it, and built the key in lib/keys.ts
@@ -87,8 +88,8 @@ export function createR2(settings: R2Settings): R2 {
   };
 
   return {
-    presignGet: (key) =>
-      Promise.resolve(presign({ method: 'GET', key, expiresIn: GET_URL_SECONDS })),
+    presignGet: (key, seconds = GET_URL_SECONDS) =>
+      Promise.resolve(presign({ method: 'GET', key, expiresIn: seconds })),
     // Content-Type and If-None-Match: * go in the signature, so the upload must be sent with this
     // type and R2 refuses overwriting an existing object with 412 (D-212). Unsigned, a client
     // could store an HTML page under a .jpg key or swap bytes after publishing.
