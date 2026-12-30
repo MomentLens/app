@@ -587,7 +587,7 @@ The dev Supabase project and the dev server are shared, so every command here ch
 
 1. Run each native build to the end, one at a time, and check that it installed: `node scripts/phone.mjs list` names the builds on each phone and simulator.
 2. Only then ask to start the VM. On a yes, `node scripts/server.mjs up` starts it, calls `/health` every 15 seconds for up to 3 minutes, and says what the server runs. It refuses while a native build runs. If the API never answers, say so and stop; never start the VM again.
-3. Back it up and deallocate it, `node scripts/server.mjs down`, in the reply that reports the last result that needed it, and whenever the next step that needs it is more than 10 minutes away. Deallocating needs no ask.
+3. Deallocate it, `node scripts/server.mjs down`, in the reply that reports the last result that needed it, and whenever the next step that needs it is more than 10 minutes away. Deallocating needs no ask.
 
 A command an agent expects to take longer than 10 minutes on the developer's machine, such as a native Release build or a Maestro bench round, is the developer's to run. The agent writes `HANDOFF.md`, gives each command in its own block and ends the session. A command of 2 to 10 minutes runs in the background, and the agent waits for its one completion notice without polling.
 
