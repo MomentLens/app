@@ -331,13 +331,12 @@ Two slices that later phases build on, taken out of the redesign so that the ser
 
 # Phase 12: backend
 
-From about 16 January 2027 (tentative), with the fall finals (25 January to 7 February) and Eid (8 to 14 March) inside it. Only S-66 waits on Phase 10 (D-215). D-192 holds the target, the A/B order, the parity gate and the stop date, two weeks before the Phase III submission and 1 April on today's dates. The rewrite stays on one branch until its gate passes, rebased onto every fix that merges meanwhile. Benchmarks run on servers rented by the hour, at most $30 a month (D-194).
+From about 16 January 2027 (tentative), with the fall finals (25 January to 7 February) and Eid (8 to 14 March) inside it. Only S-66 waits on Phase 10 (D-215). D-192 holds the target, the A/B order, the parity gate and the stop date, two weeks before the Phase III submission and 1 April on today's dates. The rewrite stays on one branch until its gate passes, rebased onto every fix that merges meanwhile. No slice here rents a server: S-62 and S-66 measure on the dev server, and S-61 and S-82 repeat the comparison on rented machines from 5 May 2027 (D-218).
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-60 | **Data-layer fixes**: photos uploaded to the server's own disk first and sent on to R2 by a copier, with uploads going straight to R2 when the disk fills or the copier falls behind or stops, the worker's photos a second under load (0.54 in November), and the slowest queries S-32 measures | D-209, D-192, arch §3, arch §5, arch §7, HB §7, HB §16 | U | S-41 |
-| S-61 | **Benchmark rig**: a script that rents and tears down the 8-core API server, the Postgres machine and 2 to 4 load generators, the k6 scenarios for the five endpoints and for D-192's 25,000-user mix, and a spend log against the cap | D-192, D-194 | C | S-32 |
-| S-62 | **A/B benchmark**: D-192's steps in order, one change at a time: Express on Node against Express on Bun, then Express, Hono and Elysia on each runtime, then the drivers on the winning pair, with each step's numbers in `bench/results/` and the report | D-192 | C | S-61 |
+| S-62 | **A/B benchmark**: the k6 scenarios for D-192's five endpoints, then D-192's steps in order on the dev server, one change at a time: Express on Node against Express on Bun, then Express, Hono and Elysia on each runtime, then the drivers on the winning pair, with each step's numbers in `bench/results/` and the report | D-192, D-218 | C | S-32 |
 | S-65 | **The rewrite**: the whole API on the winning stack, keeping the `startApp(deps)` the API tests start it through, with the service layer carried across, and Bun in `provision.sh`, `deploy.sh`, `verify.mjs`, `doctor.mjs` and CI | D-192, D-164, D-73, arch §1, HB §13 | U | S-62 |
 | S-66 | **Live sockets**: WebSocket pub/sub with an album topic per event and an own-uploads topic per Photographer, the membership and role check on subscribe, the socket closed on removal, block, role change and event deletion, LISTEN/NOTIFY carrying ids and change numbers only, the app woken to S-57's feed and catching up from its last number after a reconnect, and A/B step 4 against Supabase Realtime | D-192, D-73, §4.9, §4.10, arch §1 | U | S-65, S-57 |
 | S-67 | **Parity gate and cutover**: the 40 API test files, the RLS suite and the negative tests against the new server, a week of dev GET requests replayed against both servers by a script that ignores signatures and timestamps, with no other difference in responses, the switch, and the migration that drops the two SELECT policies with the Realtime container | D-192, D-73, arch §1, HB §13.4 | U | S-66 |
@@ -361,6 +360,8 @@ From about 16 January 2027 (tentative), with the fall finals (25 January to 7 Fe
 **S-60 rewrites root invariant 1** in `AGENTS.md` in the same PR, to "after every variant is safely stored, on the server's disk or in R2".
 
 **S-60 keeps the disk store only if all three hold** on the server, in one run of about 40 minutes: one photo is at least 1 s faster than through R2, on the same phone in the same hour with the copier running; no finished photo is lost or damaged; and the API's p95 stays under 300 ms. The run is the Pixel comparison, then 10 minutes at 2 photos a second of 1 MB with faces, then 300 photos as fast as one machine sends them, then the copier stopped for 2 minutes, a VM restart during uploads and a full disk space, then every finished photo's hash in R2 compared with what was sent. A failure drops the work (D-209).
+
+**S-62 keeps every version it measures**, each as a commit on GitHub that S-61's machines can check out in May, with the command that starts it (D-218). The Express version to compare with is `2e61ebb`, `main` on 2026-12-31.
 
 **S-66's subscribe check is a human-read surface**, as the RLS policies it replaces were (D-68, D-192). It gets a negative test for another user, another event, a removed member whose socket was open, and a Photographer on the album topic.
 
@@ -406,11 +407,10 @@ From the end of April to the 16 May freeze (tentative). D-194 holds the rules. R
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
 | S-78 | **Remote tasks**: the task a remote machine computes (presigned R2 URLs, references and regions in; tracks and thumbhashes out, with anything large written to R2), the HTTPS task endpoint with a token per machine, rate limits, a 2 s heartbeat and a 6 s lease, and the server's worker holding a job while its task is out | D-194, arch §5, arch §7, HB §13.3 | U | S-77, S-55 |
-| S-79 | **Job routing**: the 5 s heartbeat wait for video, starting the cloud GPU S-68 picked, the CPU takeover after 5 minutes, the schedule start for live sub-events, the photo spillover at 10 s and the backlog start at 30 s | D-194, §4.6, arch §5 | U | S-78 |
+| S-79 | **Job routing**: the 5 s heartbeat wait for video, starting the cloud GPU S-68 picked, the CPU takeover after 5 minutes, the schedule start for live sub-events, the photo spillover at 10 s and the backlog start at 30 s, both tuned on the dev server | D-194, D-218, §4.6, arch §5 | U | S-78 |
 | S-80 | **Cloud GPU worker**: the container image or install script for the provider S-68 picked, holding no database or R2 credentials, sending heartbeats, and stopping after 10 idle minutes | D-194, D-193 | C | S-79, S-68 |
 | S-81 | **The demo laptop as a worker**: taking tasks from S-78's endpoint, and a lid close that hands its task back within 6 s and leaves the server running | D-194 | C | S-79 |
 | S-81a | **Projector view**: a read-only page for the defense room, behind a token: queue depth, each worker and remote machine with its GPU flag, the time per stage from upload to live update, and live connections | D-194, §9 | B | S-79 |
-| S-82 | **The 25,000-user load test**: D-192's mix on rented servers with Colab workers paid from Colab's units, 50,000 as the stretch, S-79's thresholds tuned from it, and the charts | D-192, D-194 | C | S-61, S-67, S-80, S-81, S-81a |
 
 ---
 
@@ -463,9 +463,13 @@ This is the buffer hb §14.7 describes, which older entries call Phase 7. The fr
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|
-| S-83 | **Audit 2**: S-39's run over everything since v1 | D-188, HB §18.8 | C | S-59, S-82 |
+| S-61 | **Benchmark rig**: a script that rents and tears down the 8-core API server, the Postgres machine and 2 to 4 load generators, the k6 scenario for D-192's 25,000-user mix, a spend log against the cap, and S-62's comparison run again on these machines from the commits it kept | D-192, D-194, D-218 | C | S-62, S-66 |
+| S-82 | **The 25,000-user load test**: D-192's mix on rented servers with Colab workers paid from Colab's units, 50,000 as the stretch, S-79's thresholds checked against it, and the charts | D-192, D-194, D-218 | C | S-61, S-67, S-80, S-81, S-81a |
+| S-83 | **Audit 2**: S-39's run over everything since v1 | D-188, HB §18.8 | C | S-59 |
 | S-84 | **Final fixes and test pass 2**: S-83's findings, then every checklist run again on all three devices, then the freeze, after which the dev server takes only these fixes (D-201) | D-189, §5 | U | S-83 |
 | S-85 | **Demo dataset and rehearsal**: the dataset loaded through the real upload path with video in it, the amended script rehearsed, the standby rehearsal, judge devices a week ahead, the offline recording, and the checklist for installing on the borrowed iPhone | §9, D-44, D-61, D-62, D-79, D-189, HB §14.7 | B | S-84 |
+
+**S-61 and S-82 rent servers, so neither starts before 5 May 2027**, one month before the demo's tentative date (D-218). If the demo moves, that date moves with it. No other slice waits on them: S-83, S-84 and the freeze go ahead without their numbers.
 
 **S-85's dataset goes through the real upload path** so that `face_process` blurs it. A script that inserts rows with `processed_at` already set publishes unblurred photos (root invariant 1).
 
@@ -538,7 +542,7 @@ Ranked by impact, highest first. Nobody had started any of these on 2026-12-25. 
     - After one failed read of the queue's database, nothing tries again while the app stays open. The photos wait until the person leaves and comes back, or adds another. Fix: the 15-second recheck a closed network already gets.
 11. **Use a stronger blur.** Change D-171's 8 cells to 4, and rebuild the photos already blurred. The numbers and the reason are in `.slices/audit-2026-12-24/report-2.md` and stay out of this file until the fix has merged. (S-40)
 12. **Build S-60's part 2 and S-86, and S-86 before S-26.** Ukasha put S-60 first on 2026-12-30, so its 10-minute load step may need a repeat after S-86. The largest speed gains measured: eight crowd photos went from 23.2 s to 9.8 s, faces found on 17 wedding photos from 65.3% to 84.4%, and one photo from shutter to album from 7.3 s to 3.2 s. S-86 also closes issue 306. After S-26, the thresholds would be calibrated twice. (S-86, S-60)
-13. **Decide whether to keep the API rewrite.** Recommended: drop S-62, S-65 and S-67, and keep S-61 and S-66. D-192 reopens the choice under a 20% gain, and Bun measured 17%. 45 slices are open, with about 14 usable weeks before the freeze on 16 May. S-67 also holds the cutover S-66 needs, so S-66 would need its own. (Ukasha)
+13. **Decide whether to keep the API rewrite.** Answered on 2026-12-31: Ukasha keeps it, with every other slice planned for speed (D-218).
 14. **Start the lists nobody has started**: issues 309 (database), 310 (docs), 311 (server), 313 (tooling) and 314 (worker), highest severity first. PRs 334 to 336 also leave these, each with its reason in the PR: (S-41)
     - Issues 300 and 301 are fixed and still open on GitHub. Close each after its phone check.
     - The slow shutter. Android still encodes each shot twice until `skipProcessing` is checked on both phones.
