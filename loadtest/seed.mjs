@@ -145,6 +145,10 @@ async function pool(items, limit, task) {
   await Promise.all(workers);
 }
 
+// R2 answers a stored file with 200, or 412 when it already has it. The server's own disk answers 201,
+// or 204 over an earlier try (D-209, D-212).
+const STORED = [200, 201, 204, 412];
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // One HTTP call, retried on a network failure, a 429 or a 5xx. Returns { status, body }. A PUT to
@@ -155,7 +159,7 @@ async function call(method, path, { token, body, auth = false, raw, contentType 
   if (auth) headers.apikey = publishableKey;
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  // Only a presigned PUT to R2 sends raw bytes. Its URL signs both headers (D-212).
+  // Only an upload to a signed link sends raw bytes. A link to R2 signs both headers (D-212).
   if (raw !== undefined) {
     headers['Content-Type'] = contentType;
     headers['If-None-Match'] = '*';
@@ -467,13 +471,13 @@ async function prefillPhotos() {
         );
         expect(
           await call('PUT', pre.photoUploadUrl, { raw: bytes, contentType: 'image/jpeg' }),
-          [200, 412],
-          'R2 PUT',
+          STORED,
+          'Photo PUT',
         );
         expect(
           await call('PUT', pre.thumbnailUploadUrl, { raw: thumbnail, contentType: 'image/webp' }),
-          [200, 412],
-          'R2 PUT',
+          STORED,
+          'Thumbnail PUT',
         );
         expect(
           await call('POST', `/media/${pre.mediaId}/complete`, { token: admin.token }),

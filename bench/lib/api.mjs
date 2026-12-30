@@ -3,6 +3,10 @@
 // few it needs are repeated here.
 import { createHash, randomUUID } from 'node:crypto';
 
+// R2 answers a stored file with 200, or 412 when it already has it. The server's own disk answers 201,
+// or 204 over an earlier try (D-209, D-212).
+const STORED = [200, 201, 204, 412];
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createApi({ baseUrl, publishableKey }) {
@@ -16,7 +20,7 @@ export function createApi({ baseUrl, publishableKey }) {
     if (auth) headers.apikey = publishableKey;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    // Only a presigned PUT to R2 sends raw bytes. Its URL signs both headers (D-212).
+    // Only an upload to a signed link sends raw bytes. A link to R2 signs both headers (D-212).
     if (raw !== undefined) {
       headers['Content-Type'] = contentType;
       headers['If-None-Match'] = '*';
@@ -87,7 +91,7 @@ export function createApi({ baseUrl, publishableKey }) {
     throw new Error(`Sign-up for ${email} returned no session. Is email autoconfirm off?`);
   }
 
-  // Pre-flight, both PUTs straight to R2, then completion: the app's path for one photo
+  // Pre-flight, both PUTs to the links it names, then completion: the app's path for one photo
   // (spec §4.8). Returns the media id. The presigned URLs stay inside this function.
   async function upload(token, eventId, subEventId, bytes, thumbnail) {
     const pre = expect(
@@ -100,13 +104,13 @@ export function createApi({ baseUrl, publishableKey }) {
     );
     expect(
       await call('PUT', pre.photoUploadUrl, { raw: bytes, contentType: 'image/jpeg' }),
-      [200, 412],
-      'Photo PUT to R2',
+      STORED,
+      'Photo PUT',
     );
     expect(
       await call('PUT', pre.thumbnailUploadUrl, { raw: thumbnail, contentType: 'image/webp' }),
-      [200, 412],
-      'Thumbnail PUT to R2',
+      STORED,
+      'Thumbnail PUT',
     );
     expect(await call('POST', `/media/${pre.mediaId}/complete`, { token }), [200], 'Completion');
     return pre.mediaId;
