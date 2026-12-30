@@ -1,15 +1,20 @@
-"""R2 for the worker: read, write, list and delete objects, build the worker's keys, and tell a
+"""Storage for the worker: read, write, list and delete objects, build the worker's keys, and tell a
 missing file apart from an outage.
 
-The loop treats the two differently. A missing upload is archived on its first try, because a
-retry cannot bring it back (D-123). An outage costs the try in flight, and the loop then waits
-for R2 to answer before it reads the next message, so an outage costs one try, not three. R2
-refusing the worker's key or bucket counts as an outage, so a wrong R2_* value holds the queue
-instead of archiving every message it reaches (D-123).
+On the server a photo's files go to the server's own disk first (app/files.py), and app/copier.py
+sends them on to R2. `Storage` hides which of the two holds a file, so no job asks. Without a photo
+space, on a laptop, everything is in R2 (D-209).
+
+The loop treats a missing file and an outage differently. A missing upload is archived on its first
+try, because a retry cannot bring it back (D-123). An outage costs the try in flight, and the loop
+then waits for R2 to answer before it reads the next message, so an outage costs one try, not
+three. R2 refusing the worker's key or bucket counts as an outage, so a wrong R2_* value holds the
+queue instead of archiving every message it reaches (D-123).
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import logging
@@ -17,7 +22,7 @@ import secrets
 from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -34,6 +39,7 @@ from botocore.exceptions import (
 )
 
 from app.config import Settings
+from app.files import PhotoSpace
 
 log = logging.getLogger("momentlens.worker.storage")
 
@@ -147,15 +153,27 @@ class StoredObject:
 
 
 class Storage:
-    def __init__(self, client: Any, bucket: str) -> None:
+    def __init__(self, client: Any, bucket: str, space: PhotoSpace | None = None) -> None:
         self._client = client
         self._bucket = bucket
+        self._space = space
         # Uploads being fetched ahead of their job, by key.
         self._ahead: dict[str, Future[bytes]] = {}
         self._ahead_pool = ThreadPoolExecutor(READ_AHEAD + 1, thread_name_prefix="r2-ahead")
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Storage:
+        """The worker's: the server's disk, when it has a photo space, and R2."""
+        space = PhotoSpace(settings.files_dir) if settings.files_dir else None
+        return cls._connect(settings, space)
+
+    @classmethod
+    def for_r2(cls, settings: Settings) -> Storage:
+        """R2 alone, for the copier."""
+        return cls._connect(settings, None)
+
+    @classmethod
+    def _connect(cls, settings: Settings, space: PhotoSpace | None) -> Storage:
         client = boto3.client(
             "s3",
             endpoint_url=f"https://{settings.r2_account_id}.r2.cloudflarestorage.com",
@@ -177,7 +195,7 @@ class Storage:
                 read_timeout=10,
             ),
         )
-        return cls(client, settings.r2_bucket)
+        return cls(client, settings.r2_bucket, space)
 
     def read_ahead(self, keys: Sequence[str], *, max_bytes: int | None = MAX_PHOTO_BYTES) -> None:
         """Starts fetching this photo's upload and the next ones', and forgets any fetched earlier
@@ -208,7 +226,30 @@ class Storage:
                 log.debug("fetching %s ahead failed, reading it again", key, exc_info=True)
         return self._fetch(key, max_bytes=max_bytes)
 
+    def _on_disk(self, key: str) -> PhotoSpace | None:
+        """The photo space, for a key whose file belongs there."""
+        return self._space if self._space is not None and self._space.holds(key) else None
+
     def _fetch(self, key: str, *, max_bytes: int | None = None) -> bytes:
+        space = self._on_disk(key)
+        if space is None:
+            return self._fetch_r2(key, max_bytes=max_bytes)
+        data = space.read(key, max_bytes=max_bytes)
+        if data is not None:
+            if max_bytes is not None and len(data) > max_bytes:
+                raise ObjectTooLarge(f"{key} is over the {max_bytes}-byte cap")
+            return data
+        try:
+            return self._fetch_r2(key, max_bytes=max_bytes)
+        except ObjectMissing:
+            if space.mounted():
+                raise
+            # It may be waiting on the disk that is not there, so nobody can say it is missing.
+            raise StorageUnavailable(
+                f"R2 has no {key}, and the photo space is not mounted (hb §13.3.3)"
+            ) from None
+
+    def _fetch_r2(self, key: str, *, max_bytes: int | None = None) -> bytes:
         try:
             response = self._client.get_object(Bucket=self._bucket, Key=key)
             content_length = response.get("ContentLength")
@@ -240,26 +281,58 @@ class Storage:
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, key) from error
 
-    def put(self, key: str, data: bytes, content_type: str) -> None:
-        """Writes the object. Raises StorageUnavailable, or boto's error."""
+    def put(self, key: str, data: bytes, content_type: str, *, checked: bool = False) -> None:
+        """Writes the object, to the server's disk while the copier accepts files there, and to R2
+        otherwise. It is stored safely when this returns. `checked` makes R2 compare the bytes it
+        got with their MD5. Raises StorageUnavailable, or boto's error."""
+        space = self._on_disk(key)
+        if space is not None and space.accepting():
+            try:
+                return space.write(key, data)
+            except OSError:
+                log.warning("could not write %s to the disk, sending it to R2", key, exc_info=True)
+        extra: dict[str, str] = {}
+        if checked:
+            digest = hashlib.md5(data, usedforsecurity=False).digest()
+            extra["ContentMD5"] = base64.b64encode(digest).decode()
         try:
             self._client.put_object(
-                Bucket=self._bucket, Key=key, Body=data, ContentType=content_type
+                Bucket=self._bucket, Key=key, Body=data, ContentType=content_type, **extra
             )
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, key) from error
 
     def delete(self, key: str) -> None:
-        """Deletes the object. R2 answers a missing key as deleted. Raises StorageUnavailable, or
-        boto's error."""
+        """Deletes the object everywhere. R2 answers a missing key as deleted. Raises
+        StorageUnavailable, or boto's error.
+
+        The disk goes first. The copier, when it finds the file gone, deletes what it just sent, so
+        a file deleted during its copy comes back on neither store (D-209)."""
+        space = self._on_disk(key)
+        if space is not None:
+            space.delete(key)
         try:
             self._client.delete_object(Bucket=self._bucket, Key=key)
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, key) from error
 
     def list_objects(self, prefix: str) -> list[StoredObject]:
-        """Every object under `prefix` with its LastModified timestamp, following every page R2
-        returns (at most 1,000 per page). Raises StorageUnavailable, or boto's error. A truncated
+        """Every object under `prefix`, once each, on the disk or in R2, with the time its newest
+        copy was stored. The disk is read first, so a file the copier moves meanwhile is not missed.
+        Raises StorageUnavailable, or boto's error."""
+        on_disk = self._space.objects(prefix) if self._space is not None else []
+        found = {
+            f.key: StoredObject(f.key, datetime.fromtimestamp(f.entered, UTC)) for f in on_disk
+        }
+        for obj in self._list_r2(prefix):
+            here = found.get(obj.key)
+            if here is None or (obj.last_modified and obj.last_modified > here.last_modified):
+                found[obj.key] = obj
+        return list(found.values())
+
+    def _list_r2(self, prefix: str) -> list[StoredObject]:
+        """Every object under `prefix` in R2, following every page it returns (at most 1,000 per
+        page). Raises StorageUnavailable, or boto's error. A truncated
         page with no token raises RuntimeError so callers never act on a partial listing."""
         objects: list[StoredObject] = []
         request: dict[str, str] = {"Bucket": self._bucket, "Prefix": prefix}
@@ -280,7 +353,7 @@ class Storage:
             raise _classify(error, prefix) from error
 
     def list(self, prefix: str) -> list[str]:
-        """Every key under `prefix`, following each page R2 returns."""
+        """Every key under `prefix`, on the disk or in R2."""
         return [obj.key for obj in self.list_objects(prefix)]
 
     def reachable(self) -> bool:

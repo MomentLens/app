@@ -1,5 +1,7 @@
 """Settings from the environment, and the root .env for local runs."""
 
+from pathlib import Path
+
 import pytest
 
 from app import config
@@ -76,3 +78,18 @@ def test_a_missing_env_file_is_fine(tmp_path):
     environ = {}
     config.load_env_file(tmp_path / "absent", environ)
     assert environ == {}
+
+
+def test_a_laptop_has_no_photo_space():
+    settings = config.load(COMPLETE | {"FILES_DIR": "", "FILES_TO_R2": ""})
+    assert settings.files_dir is None and settings.files_to_r2 is False
+
+
+def test_reads_the_photo_space():
+    settings = config.load(COMPLETE | {"FILES_DIR": "/var/lib/files", "FILES_TO_R2": "1"})
+    assert settings.files_dir == Path("/var/lib/files") and settings.files_to_r2 is True
+
+
+def test_a_switch_that_is_neither_on_nor_off_is_named():
+    with pytest.raises(ConfigError, match="FILES_TO_R2"):
+        config.load(COMPLETE | {"FILES_TO_R2": "perhaps"})

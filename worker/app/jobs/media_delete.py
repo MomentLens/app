@@ -1,13 +1,15 @@
-"""media_delete: empty a deleted photo's R2 prefix and delete its rows (arch §5, D-130, D-177).
+"""media_delete: empty a deleted photo's prefix, on the disk and in R2, and delete its
+rows (arch §5, D-130, D-177, D-209).
 
 S-22's delete_media sets the row's deleted_at and sends this message in one transaction. The job
 runs after any message for the photo already in the queue, so files an earlier job wrote go too.
 
 - Row deleted: every object under `{media_id}/`, the upload keys included (arch §3), then the
-  photo's face, dnp_subject and manual_blur_region rows with the message's delete. R2 goes first,
-  so a try that fails between the two leaves only rows, and the retry lists an empty prefix and
-  finishes them (D-123). The media row stays, with deleted_at and its content_hash (D-130), and
-  without its thumbhash, which a job running during the deletion can write back (D-191).
+  photo's face, dnp_subject and manual_blur_region rows with the message's delete. The files
+  go first, so a try that fails between the two leaves only rows, and the retry lists an empty
+  prefix and finishes them (D-123). The media row stays, with deleted_at and its content_hash
+  (D-130), and without its thumbhash, which a job running during the deletion can write back
+  (D-191).
 - Row gone, after an event's hard delete: every object under the prefix, then the message is
   done. The cascade already took the rows (D-177).
 - Row live, with no deleted_at: a bug or a hand-sent message. Nothing is deleted, and the loop

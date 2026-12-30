@@ -37,8 +37,8 @@ from app.db import BlurRegion, DnpSubject, Files, MediaRow
 
 log = logging.getLogger("momentlens.worker.jobs")
 
-# How many of one photo's files go to R2 at the same time. A request costs up to a second or more
-# from the server, whatever its size, and a photo with one subject writes up to six files.
+# How many of one photo's files are stored at the same time. A request to R2 costs up to a second or
+# more from the server, whatever its size, and a photo with one subject writes up to six files.
 UPLOADS_AT_ONCE = 4
 
 _VERSION_RE = re.compile(r"_v([1-9][0-9]*)(?:_[0-9a-f]{12})?\.(?:jpg|webp)$")
@@ -219,7 +219,8 @@ def write(
             )
             for subject in subjects
         ]
-    # Raises the first failure, so the job commits only when every file is in R2 (root invariant 1).
+    # Raises the first failure, so the job commits only when every file is stored, on the
+    # server's disk or in R2 (root invariant 1).
     for send in sends:
         send.result()
     return Files(
