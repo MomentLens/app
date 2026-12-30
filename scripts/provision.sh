@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Sets up a fresh Ubuntu 24.04 server for MomentLens end to end: system packages, the
 # Node, pnpm and Python versions the repo pins, the three users, the repo checkout and API build,
-# Docker and the self-hosted Supabase stack (infra/supabase/setup.sh), both systemd units, nginx,
-# the firewall and TLS.
+# Docker and the self-hosted Supabase stack (infra/supabase/setup.sh), the disk space photos land
+# on, the systemd units, nginx, the firewall and TLS.
 # Handbook §13 explains each step. Every step checks before it acts, so running the
 # script again is safe, and running it again is also how the server picks up a new pin.
 #
 # It does not deploy later code changes (Handbook §13, "Deploying an update"), and it
-# never writes secrets. Fill in /etc/momentlens/api.env and worker.env yourself.
+# writes no secret but the key that signs links to this server's own files (FILES_SECRET), which it
+# makes once. Fill in the rest of /etc/momentlens/api.env and worker.env yourself.
 #
 # Three users, so that a hole in one service stays in it (D-213). momentlens owns the checkout and
 # builds it, and runs no service. momentlens-api and momentlens-worker each run one service, can
@@ -52,6 +53,14 @@ API_ENV="$CONF_DIR/api.env"
 WORKER_ENV="$CONF_DIR/worker.env"
 # The one file both services read before D-213. Its values are carried over once.
 OLD_ENV="$APP_DIR/.env"
+# Where photos land first (D-209), a disk space of its own, and the one file that holds it.
+FILES_DIR="/var/lib/momentlens-files"
+FILES_IMAGE="$FILES_DIR.img"
+FILES_GROUP="momentlens-files"
+# What the photo space leaves free for Postgres, Docker's images, builds and logs, and the least it
+# is worth having: uploads go to R2 once 2 GB wait or under 2 GB is free.
+FILES_LEAVE_GB=16
+FILES_LEAST_GB=8
 API_KEYS="PORT SUPABASE_URL SUPABASE_PUBLISHABLE_KEY API_DATABASE_URL R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET SENTRY_DSN SENTRY_ENVIRONMENT"
 WORKER_KEYS="DATABASE_URL R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET WORKER_SENTRY_DSN SENTRY_ENVIRONMENT"
 
@@ -135,7 +144,7 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
 apt-get update
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
-packages=(ca-certificates curl git xz-utils build-essential nginx python3 certbot python3-certbot-nginx)
+packages=(ca-certificates curl openssl git xz-utils build-essential nginx python3 certbot python3-certbot-nginx)
 if [ "$ORACLE_IMAGE" -eq 1 ]; then
   echo 'iptables-persistent iptables-persistent/autosave_v4 boolean true' | debconf-set-selections
   echo 'iptables-persistent iptables-persistent/autosave_v6 boolean true' | debconf-set-selections
@@ -236,6 +245,85 @@ else
   die "$APP_DIR is not empty and is not a git checkout. Move its contents aside and run again."
 fi
 
+# --- The photo space -----------------------------------------------------------------
+
+# One file, FILES_IMAGE, holds a file system of its own, so photos can never use up the space
+# Postgres needs, and Postgres can never use up theirs. The whole size is taken at once. To change
+# the size, wait until `server.mjs status` shows nothing waiting, stop the services, delete the file
+# and run this again: everything in it is in R2 by then.
+#
+#   temp/      nginx's half-sent uploads
+#   incoming/  finished uploads that nobody has claimed yet
+#   waiting/   files that are not in R2 yet. Completion links an upload in here, and the worker
+#              writes here
+#   kept/      files that are in R2 too. The oldest go first when space runs low
+#   notes/     the copier's own notes of copies it has started
+#   status/    copier.json, which the copier writes every second
+#
+# A file's path inside incoming/, waiting/ and kept/ is its object key. The folder is the only
+# record of where a file is.
+#
+# status/copier.json is the one place that says whether new files go to this disk:
+#   {"boot": "<boot id>", "at": <seconds>, "accepting": true}
+# `at` is CLOCK_MONOTONIC, which no clock change moves, and `boot` is /proc/sys/kernel/random/boot_id,
+# because that clock starts again at every boot. The API and the worker use the disk when `boot` is
+# this boot's, `at` is under 10 s old and `accepting` is true, and R2 otherwise. The copier decides
+# `accepting` from the limits in docs/WorkSlices.md, FILES_TO_R2, and FILES_HOLD, a file that
+# server.mjs makes while it waits for waiting/ to empty. /run is empty after a boot, and so is the hold.
+log "Setting up the photo space"
+getent group "$FILES_GROUP" >/dev/null || groupadd --system "$FILES_GROUP"
+usermod -aG "$FILES_GROUP" www-data # nginx takes and serves the files
+install -d -m 755 "$FILES_DIR"
+if [ ! -f "$FILES_IMAGE" ]; then
+  free_gb="$(df --output=avail -BG "${FILES_IMAGE%/*}" | tail -n 1 | tr -dc '0-9')"
+  size_gb=$((free_gb - FILES_LEAVE_GB))
+  [ "$size_gb" -ge "$FILES_LEAST_GB" ] ||
+    die "The disk has $free_gb GB free. The photo space needs $((FILES_LEAST_GB + FILES_LEAVE_GB))."
+  note "$free_gb GB are free, so photos get $size_gb GB."
+  rm -f "$FILES_IMAGE.new"
+  (umask 077 && fallocate -l "${size_gb}G" "$FILES_IMAGE.new")
+  # nodiscard, because a discard gives the space back to the disk it was taken from. The inode
+  # tables are written now, and not in the background of the first uploads.
+  mkfs.ext4 -q -m 0 -i 65536 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 "$FILES_IMAGE.new"
+  mv "$FILES_IMAGE.new" "$FILES_IMAGE"
+fi
+cat >/usr/local/sbin/momentlens-files-mount <<EOF
+#!/bin/sh
+# Written by scripts/provision.sh. Mounts the photo space, after the repairs a crash can leave.
+set -eu
+mountpoint -q $FILES_DIR && exit 0
+e2fsck -p $FILES_IMAGE || [ \$? -le 1 ]
+# Direct, so a photo is not held in memory twice.
+mount -o noatime,nodev,nosuid,noexec "\$(losetup --find --show --nooverlap --direct-io=on $FILES_IMAGE)" $FILES_DIR
+EOF
+chmod 755 /usr/local/sbin/momentlens-files-mount
+# When it cannot be mounted, the folders and the status file are missing, and the API and the worker
+# go on with R2 alone. So they want this unit and do not require it.
+cat >/etc/systemd/system/momentlens-files.service <<EOF
+[Unit]
+Description=MomentLens photo space
+Before=nginx.service
+RequiresMountsFor=$FILES_IMAGE
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/momentlens-files-mount
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable momentlens-files
+systemctl restart momentlens-files # does nothing when it is mounted already
+mountpoint -q "$FILES_DIR" || die "$FILES_DIR is not mounted. Read: journalctl -u momentlens-files"
+# 2770: whatever is made in here belongs to the group, whichever service made it.
+chown "root:$FILES_GROUP" "$FILES_DIR"
+chmod 750 "$FILES_DIR"
+install -d -o root -g "$FILES_GROUP" -m 2770 "$FILES_DIR"/{incoming,waiting,kept}
+install -d -o www-data -g "$FILES_GROUP" -m 2770 "$FILES_DIR/temp"
+install -d -o momentlens-worker -g "$FILES_GROUP" -m 2750 "$FILES_DIR"/{notes,status}
+
 # --- Pinned toolchain ----------------------------------------------------------------
 
 # Node is pinned in package.json's devEngines.runtime, which pnpm 12 reads on a developer's
@@ -329,6 +417,18 @@ if [ -f "$OLD_ENV" ] && [ "$ENV_CREATED" -eq 1 ]; then
 fi
 chown root:root "$API_ENV" "$WORKER_ENV"
 chmod 600 "$API_ENV" "$WORKER_ENV"
+# The photo space's settings, for each file that lacks them. A value already there stays.
+add_env() {
+  grep -q "^$2=" "$1" || printf '%s=%s\n' "$2" "$3" >>"$1"
+}
+# A last line with no newline would take the first of them onto itself.
+# shellcheck disable=SC1003
+sed -i -e '$a\' "$API_ENV" "$WORKER_ENV"
+add_env "$API_ENV" FILES_DIR "$FILES_DIR"
+add_env "$API_ENV" FILES_URL "https://$DOMAIN/files"
+add_env "$API_ENV" FILES_SECRET "$(openssl rand -hex 32)"
+add_env "$WORKER_ENV" FILES_DIR "$FILES_DIR"
+add_env "$WORKER_ENV" FILES_TO_R2 ""
 API_PORT="$(sed -n 's/^PORT=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$API_ENV" | tail -n 1)"
 API_PORT="${API_PORT:-3000}" # apps/api falls back to 3000 when PORT is empty
 
@@ -343,9 +443,11 @@ if [ ! -x "$venv_py" ]; then
   as_app /usr/local/bin/uv venv --no-config --python "$PYTHON_BIN" "$APP_DIR/worker/.venv"
 fi
 WORKER_READY=0
+COPIER_READY=0
 if [ -f "$APP_DIR/worker/requirements.txt" ]; then
   as_app /usr/local/bin/uv pip install --no-config --python "$venv_py" --no-deps --requirement "$APP_DIR/worker/requirements.txt"
   [ -f "$APP_DIR/worker/app/main.py" ] && WORKER_READY=1
+  [ -f "$APP_DIR/worker/app/copier.py" ] && COPIER_READY=1
   # buffalo_l into $APP_HOME/.insightface/models, checked against worker/models.sha256. The
   # worker never downloads it and exits at start without it (D-169).
   if [ -f "$APP_DIR/worker/app/ai/fetch_model.py" ]; then
@@ -378,7 +480,8 @@ fi
 # --- systemd -------------------------------------------------------------------------
 
 log "Writing systemd units"
-# Both services see the whole disk read-only, cannot gain rights and cannot reach the hardware.
+# Every service sees the disk read-only but for the photo space, cannot gain rights and cannot reach
+# the hardware.
 # There is no MemoryDenyWriteExecute, because Node and ONNX Runtime compile code as they run.
 hardening="NoNewPrivileges=yes
 ProtectSystem=strict
@@ -391,6 +494,10 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 CapabilityBoundingSet="
+# The group and the umask let each service move and delete what another one wrote there.
+files="SupplementaryGroups=$FILES_GROUP
+UMask=0007
+ReadWritePaths=$FILES_DIR"
 
 # CPUWeight: the default is 100, which Docker's containers have. When everything wants the 2 cores,
 # the API comes first and the worker last. MemoryMax: a service over it is killed and restarted
@@ -401,8 +508,8 @@ cat >/etc/systemd/system/momentlens-api.service <<EOF
 Description=MomentLens Express API
 # Supabase runs in Docker on this machine. Restart=always covers the seconds before Postgres
 # accepts connections after a boot.
-After=network-online.target docker.service
-Wants=network-online.target
+After=network-online.target docker.service momentlens-files.service
+Wants=network-online.target momentlens-files.service
 
 [Service]
 Type=simple
@@ -416,6 +523,7 @@ RestartSec=5
 CPUWeight=200
 MemoryMax=1G
 $hardening
+$files
 
 [Install]
 WantedBy=multi-user.target
@@ -424,8 +532,8 @@ EOF
 cat >/etc/systemd/system/momentlens-worker.service <<EOF
 [Unit]
 Description=MomentLens AI Worker
-After=network-online.target docker.service
-Wants=network-online.target
+After=network-online.target docker.service momentlens-files.service
+Wants=network-online.target momentlens-files.service
 
 [Service]
 Type=simple
@@ -440,9 +548,48 @@ RestartSec=10
 CPUWeight=50
 MemoryMax=3G
 $hardening
+$files
 
 [Install]
 WantedBy=multi-user.target
+EOF
+
+# Sends what is in waiting/ to R2 (D-209). A service of its own, so a worker that restarts or is
+# killed over its memory does not stop the copies. It runs as the worker's user, with its settings.
+cat >/etc/systemd/system/momentlens-copier.service <<EOF
+[Unit]
+Description=MomentLens copier, from the photo space to R2
+After=network-online.target momentlens-files.service
+Wants=network-online.target
+Requires=momentlens-files.service
+# Not after a deploy of a version from before it.
+ConditionPathExists=$APP_DIR/worker/app/copier.py
+# It never gives up: photos wait on this disk alone until it runs.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=momentlens-worker
+WorkingDirectory=$APP_DIR/worker
+EnvironmentFile=$WORKER_ENV
+ExecStart=$APP_DIR/worker/.venv/bin/python -m app.copier
+Restart=always
+RestartSec=2
+CPUWeight=50
+MemoryMax=512M
+$hardening
+$files
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# nginx makes its folder for half-sent uploads as it starts, so the space has to be there first.
+install -d -m 755 /etc/systemd/system/nginx.service.d
+cat >/etc/systemd/system/nginx.service.d/momentlens.conf <<'EOF'
+[Unit]
+After=momentlens-files.service
+Wants=momentlens-files.service
 EOF
 
 systemctl daemon-reload
@@ -453,6 +600,12 @@ if [ "$WORKER_READY" -eq 1 ]; then
   systemctl restart momentlens-worker
 else
   note "The worker unit is written but not started, because worker/app/main.py or worker/requirements.txt does not exist yet."
+fi
+if [ "$COPIER_READY" -eq 1 ]; then
+  systemctl enable momentlens-copier
+  systemctl restart momentlens-copier
+else
+  note "This branch has no copier, so photos go to R2 alone."
 fi
 # Nothing reads the old file now. Moved and not deleted, in case a value in it was missed.
 if [ -f "$OLD_ENV" ]; then
@@ -498,6 +651,25 @@ write_site() {
 }
 "
   fi
+  # What the API's two internal addresses are told about a link.
+  # shellcheck disable=SC2016 # nginx's variables, not the shell's
+  local asked='        proxy_set_header Host $host;
+        proxy_set_header X-File-Method $file_method;
+        proxy_set_header X-File-Key $file_key;
+        proxy_set_header X-File-Expires $file_expires;
+        proxy_set_header X-File-Signature $file_signature;'
+  # $arg_e and $arg_s are read here, because the check is a request of its own with no query.
+  # shellcheck disable=SC2016
+  local upload='            if ($request_method != PUT) { return 405; }
+            set $file_method PUT;
+            set $file_expires $arg_e;
+            set $file_signature $arg_s;
+            rewrite ^ /incoming/$file_key break;
+            client_body_temp_path '"$FILES_DIR"'/temp;
+            client_body_buffer_size 512k;
+            dav_methods PUT;
+            create_full_put_path on;
+            dav_access user:rw group:rw;'
   cat >"$site" <<EOF
 # Written by scripts/provision.sh. Change it there: an edit made here is lost on its next run.
 
@@ -513,9 +685,10 @@ limit_req_zone \$auth_caller zone=momentlens_auth:10m rate=60r/m;
 ${redirect}server {
 $listen
     server_name $DOMAIN;
-    client_max_body_size 1m;   # media goes to R2, not here. Keep this small
-                               # on purpose: it's a guardrail against anyone
-                               # accidentally adding a route that proxies files.
+    client_max_body_size 1m;   # photos go to /files/ below or to R2, never to
+                               # the API. Keep this small on purpose: it's a
+                               # guardrail against anyone accidentally adding a
+                               # route that proxies files.
 
     # nginx compresses HTML alone unless told otherwise. An album page goes from 15.2 to 2.6 KB.
     gzip on;
@@ -532,6 +705,75 @@ $listen
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    # Two addresses of the API's that only nginx calls, below. Any case, because Express ignores it.
+    location ~* ^/internal(/|\$) {
+        return 404;
+    }
+
+    # Photos on this server's own disk (D-209). nginx takes and gives the bytes itself, once the API
+    # has checked the link, so none pass through Express (root invariant 5). A link is
+    #   https://$DOMAIN/files/up/{key}?e={expiry}&s={signature}     to PUT
+    #   https://$DOMAIN/files/view/{key}?e={expiry}&s={signature}   to GET
+    # with the expiry in Unix seconds, and as its signature the HMAC-SHA256 in hex, under
+    # FILES_SECRET, of four lines joined by \\n: the method, the key, the expiry, and the content
+    # type of a PUT or nothing for a GET. No log here: a link is a key to a photo until it expires,
+    # and nginx writes the whole link into its error log too.
+    location /files/ {
+        access_log off;
+        error_log /dev/null;
+        root $FILES_DIR;
+        types { image/jpeg jpg; image/webp webp; }
+        auth_request /files/check;
+
+        # 40 MB and 1 MB are MAX_PHOTO_BYTES and MAX_THUMB_BYTES in packages/shared-types. nginx
+        # writes to temp/ and renames, so a half-sent photo never has a name. It replaces a file that
+        # is there already and ignores If-None-Match, so nothing reads incoming/: completion links the
+        # file into waiting/ (D-212).
+        location ~ "^/files/up/(?<file_key>[0-9a-f-]{36}/upload\.jpg)\$" {
+            client_max_body_size 40m;
+$upload
+        }
+        location ~ "^/files/up/(?<file_key>[0-9a-f-]{36}/upload_thumb\.webp)\$" {
+            client_max_body_size 1m;
+$upload
+        }
+
+        # The client thumbnail is unblurred and never published (root invariant 13), so no link
+        # shows it, whoever signed it.
+        location ~ "^/files/view/(?<file_key>[0-9a-f-]{36}/(?!upload_thumb\.)[A-Za-z0-9_-]+\.(jpg|webp))\$" {
+            if (\$request_method !~ ^(GET|HEAD)\$) { return 405; }
+            set \$file_method GET;
+            set \$file_expires \$arg_e;
+            set \$file_signature \$arg_s;
+            try_files /waiting/\$file_key /kept/\$file_key @files_moved;
+            # The copier can move the file between the look and the read.
+            error_page 404 = @files_moved;
+        }
+
+        return 404;
+    }
+    # The API answers 204 for a good link and 403 for any other. It gets no body.
+    location = /files/check {
+        internal;
+        access_log off;
+        error_log /dev/null;
+        proxy_pass http://127.0.0.1:$API_PORT/internal/files/check;
+        # The cap was checked before this. nginx checks the length again here, and the 1m above would
+        # refuse every photo over it.
+        client_max_body_size 0;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+$asked
+    }
+    # Reached only with a good link whose file has left this disk. The API redirects to R2.
+    location @files_moved {
+        access_log off;
+        error_log /dev/null;
+        rewrite ^ /internal/files/moved? break;
+        proxy_pass http://127.0.0.1:$API_PORT;
+$asked
     }
 
     # Self-hosted Supabase, through the loopback server on 54321 below, which routes to Auth and
@@ -682,7 +924,7 @@ fi
 
 log "Done"
 if [ "$ENV_CREATED" -eq 1 ]; then
-  note "Fill in any empty value in $API_ENV and $WORKER_ENV, then run: systemctl restart momentlens-api momentlens-worker"
+  note "Fill in any empty value in $API_ENV and $WORKER_ENV, then run: systemctl restart momentlens-api momentlens-worker momentlens-copier"
 fi
 if [ -f /var/run/reboot-required ]; then
   note "The package upgrade needs a reboot. Run: reboot"

@@ -1,8 +1,19 @@
 // The nginx sites provision.sh writes, run by a real nginx in front of stand-ins for the API and
-// Auth. CI's machine has nginx; a machine without it skips. Nothing here needs root or the network.
+// Auth. CI's machine has nginx, and fails here if it ever loses it; any other machine without nginx
+// skips. Nothing here needs root or the network.
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,7 +31,7 @@ const between = (from, to) => {
 const missing = spawnSync('nginx', ['-v']).error || spawnSync('openssl', ['version']).error;
 const skip =
   (process.platform === 'win32' && 'provision.sh runs on the server only') ||
-  (missing && 'needs nginx and openssl');
+  (missing && !process.env.CI && 'needs nginx and openssl');
 const run = promisify(execFile);
 
 // Listens on a free port and answers with the headers it was sent.
@@ -33,6 +44,43 @@ const echo = async (t) => {
   t.after(() => (server.closeAllConnections(), server.close()));
   return server.address().port;
 };
+// The link format provision.sh describes above its nginx rules, checked as the API will check it.
+const SECRET = 'test-secret';
+const PHOTO = '7f3c1a52-0000-4000-8000-000000000001';
+const sign = (method, key, expires, type = '') =>
+  createHmac('sha256', SECRET).update([method, key, expires, type].join('\n')).digest('hex');
+const soon = () => Math.floor(Date.now() / 1000) + 60;
+const link = (method, key, { type, expires = soon() } = {}) =>
+  `/files/${method === 'PUT' ? 'up' : 'view'}/${key}?e=${expires}&s=${sign(method, key, expires, type)}`;
+
+// The API: it echoes any request, and answers the two addresses that only nginx may call.
+const fakeApi = async (t) => {
+  const asked = [];
+  const server = createServer(async (req, res) => {
+    if (!req.url.startsWith('/internal/')) {
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ url: req.url, headers: req.headers, pad: 'x'.repeat(4000) }));
+    }
+    let bytes = 0;
+    for await (const chunk of req) bytes += chunk.length;
+    const h = req.headers;
+    asked.push({ url: req.url, bytes });
+    const type = h['x-file-method'] === 'PUT' ? h['content-type'] : '';
+    const good =
+      Number(h['x-file-expires']) > Date.now() / 1000 &&
+      h['x-file-signature'] ===
+        sign(h['x-file-method'], h['x-file-key'], h['x-file-expires'], type);
+    if (req.url === '/internal/files/check') res.statusCode = good ? 204 : 403;
+    else {
+      res.statusCode = 302;
+      res.setHeader('location', `https://r2.example/${h['x-file-key']}`);
+    }
+    res.end();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  return { port: server.address().port, asked };
+};
 const freePort = async () => {
   const server = createServer();
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -43,7 +91,10 @@ const freePort = async () => {
 
 const start = async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'provision-test-'));
-  const [api, auth] = [await echo(t), await echo(t)];
+  const [{ port: api, asked }, auth] = [await fakeApi(t), await echo(t)];
+  const files = join(dir, 'files');
+  for (const name of ['incoming', 'waiting', 'kept', 'temp'])
+    mkdirSync(join(files, name), { recursive: true });
   const [http, https, loop] = [await freePort(), await freePort(), await freePort()];
   const live = join(dir, 'live/api.example.com');
   mkdirSync(live, { recursive: true });
@@ -59,7 +110,7 @@ const start = async (t) => {
     'bash',
     [
       '-euc',
-      `DOMAIN=api.example.com API_PORT=${api} site='${site}'\n${between('write_site() {', '\nEOF\n}').replace('/etc/letsencrypt/live', join(dir, 'live'))}\nwrite_site`,
+      `DOMAIN=api.example.com API_PORT=${api} FILES_DIR='${files}' site='${site}'\n${between('write_site() {', '\nEOF\n}').replace('/etc/letsencrypt/live', join(dir, 'live'))}\nwrite_site`,
     ],
     { encoding: 'utf8' },
   );
@@ -83,7 +134,7 @@ const start = async (t) => {
     .join(' ');
   writeFileSync(
     join(dir, 'nginx.conf'),
-    `daemon off; pid ${dir}/pid; error_log ${dir}/error.log;\nevents {}\nhttp { access_log off; ${temp} include ${site}; include ${dir}/loop.conf; }\n`,
+    `daemon off; pid ${dir}/pid; error_log ${dir}/error.log;\nevents {}\nhttp { access_log ${dir}/access.log; ${temp} include ${site}; include ${dir}/loop.conf; }\n`,
   );
   const nginx = spawn('nginx', [
     '-p',
@@ -120,7 +171,33 @@ const start = async (t) => {
     const [status, version, encoding] = stdout.slice(cut + 1).split(' ');
     return { status, version, encoding, body: JSON.parse(stdout.slice(0, cut) || 'null') };
   };
-  return { curl, http };
+  // Status, Location, content type and body of a request for a file.
+  const file = async (path, ...args) => {
+    const out = join(dir, 'answer');
+    rmSync(out, { force: true });
+    const { stdout } = await run('curl', [
+      ...['-sk', '--path-as-is', '-o', out, '-w', '%{http_code}|%{redirect_url}|%{content_type}'],
+      ...args,
+      `https://127.0.0.1:${https}${path}`,
+    ]);
+    const [status, to, type] = stdout.split('|');
+    return { status, to, type, body: existsSync(out) ? readFileSync(out, 'utf8') : '' };
+  };
+  // Sends `size` bytes, or a text.
+  const send = (path, body, type = 'image/jpeg') => {
+    const from = join(dir, 'sent');
+    writeFileSync(from, body);
+    return file(path, '-T', from, '-H', `Content-Type: ${type}`);
+  };
+  const store = (where, key, body) => {
+    mkdirSync(join(files, where, key, '..'), { recursive: true });
+    writeFileSync(join(files, where, key), body);
+  };
+  const stored = (where, key) =>
+    existsSync(join(files, where, key)) ? readFileSync(join(files, where, key), 'utf8') : null;
+  const logs = () =>
+    ['access.log', 'error.log'].map((name) => readFileSync(join(dir, name), 'utf8')).join('');
+  return { curl, http, https, dir, files, asked, file, send, store, stored, logs };
 };
 const REFRESH = '/auth/v1/token?grant_type=refresh_token';
 
@@ -191,3 +268,192 @@ test(
     assert.deepEqual(new Set(refreshes.map((r) => r.status)), new Set(['200']));
   },
 );
+
+const UPLOAD = `${PHOTO}/upload.jpg`;
+const THUMB = `${PHOTO}/public_thumb_v1_0123456789ab.webp`;
+
+test(
+  'a signed upload lands in incoming/, and the API never sees its bytes',
+  { skip },
+  async (t) => {
+    const w = await start(t);
+    const put = link('PUT', UPLOAD, { type: 'image/jpeg' });
+    assert.equal((await w.send(put, 'one')).status, '201');
+    assert.equal(w.stored('incoming', UPLOAD), 'one');
+    assert.deepEqual(w.asked, [{ url: '/internal/files/check', bytes: 0 }]);
+    const thumb = `${PHOTO}/upload_thumb.webp`;
+    const small = link('PUT', thumb, { type: 'image/webp' });
+    assert.equal((await w.send(small, 'small', 'image/webp')).status, '201');
+    assert.equal(w.stored('incoming', thumb), 'small');
+
+    // Completion claims the file with a hard link and removes the name in incoming/. A second PUT on
+    // the same link then changes a file nothing reads (D-212).
+    mkdirSync(join(w.files, 'waiting', PHOTO));
+    renameSync(join(w.files, 'incoming', UPLOAD), join(w.files, 'waiting', UPLOAD));
+    assert.equal((await w.send(put, 'two')).status, '201');
+    assert.equal(w.stored('waiting', UPLOAD), 'one');
+    assert.deepEqual(readdirSync(join(w.files, 'temp')), []);
+  },
+);
+
+test('an upload still being sent has no name anyone can read or claim', { skip }, async (t) => {
+  const w = await start(t);
+  const from = join(w.dir, 'slow');
+  writeFileSync(from, 'x'.repeat(1_500_000));
+  const sending = run('curl', [
+    ...['-sk', '--limit-rate', '750k', '-o', '/dev/null', '-w', '%{http_code}', '-T', from],
+    ...['-H', 'Content-Type: image/jpeg'],
+    `https://127.0.0.1:${w.https}${link('PUT', UPLOAD, { type: 'image/jpeg' })}`,
+  ]);
+  for (let i = 0; !readdirSync(join(w.files, 'temp')).length; i++) {
+    assert.ok(i < 100, 'the upload never started');
+    await wait(20);
+  }
+  assert.equal(w.stored('incoming', UPLOAD), null);
+  assert.equal((await sending).stdout, '201');
+  assert.equal(w.stored('incoming', UPLOAD).length, 1_500_000);
+});
+
+test('an upload link that was changed in any way stores nothing', { skip }, async (t) => {
+  const w = await start(t);
+  const type = 'image/jpeg';
+  const good = link('PUT', UPLOAD, { type });
+  const other = `${PHOTO.replace(/1$/, '2')}/upload.jpg`;
+  for (const [why, path, sent = type] of [
+    ['no signature', good.replace(/&s=.*/, '')],
+    ['no query at all', good.replace(/\?.*/, '')],
+    ['expired', link('PUT', UPLOAD, { type, expires: soon() - 120 })],
+    ['a later expiry', good.replace(/e=\d+/, `e=${soon() + 999}`)],
+    ['another photo', good.replace(UPLOAD, other)],
+    ['the client thumbnail', good.replace('upload.jpg', 'upload_thumb.webp')],
+    ['another content type', good, 'text/html'],
+    ['a view link', link('GET', UPLOAD).replace('/view/', '/up/')],
+  ]) {
+    assert.equal((await w.send(path, 'bad', sent)).status, '403', why);
+    assert.deepEqual(readdirSync(join(w.files, 'incoming')), [], why);
+  }
+  assert.equal((await w.send(link('GET', UPLOAD), 'bad')).status, '405');
+  // Only the two names the API gives an upload, whoever signed the link.
+  for (const key of [
+    THUMB,
+    `${PHOTO}/x/upload.jpg`,
+    `../waiting/${UPLOAD}`,
+    `${PHOTO}/../${UPLOAD}/..`,
+    `${PHOTO}/%2e%2e/upload.jpg`,
+  ])
+    assert.match((await w.send(link('PUT', key, { type }), 'bad')).status, /^40[04]$/, key);
+  assert.deepEqual(readdirSync(join(w.files, 'incoming')), []);
+  assert.deepEqual(readdirSync(join(w.files, 'waiting')), []);
+});
+
+test('a photo over 40 MB and a client thumbnail over 1 MB are refused', { skip }, async (t) => {
+  const w = await start(t);
+  const MB = 1024 * 1024;
+  const thumb = `${PHOTO}/upload_thumb.webp`;
+  const photo = link('PUT', UPLOAD, { type: 'image/jpeg' });
+  const small = link('PUT', thumb, { type: 'image/webp' });
+  assert.equal((await w.send(photo, Buffer.alloc(40 * MB + 1))).status, '413');
+  assert.equal((await w.send(small, Buffer.alloc(MB + 1), 'image/webp')).status, '413');
+  // With no length given, so nginx finds out only as the bytes arrive.
+  const { stdout } = await run('sh', [
+    ...['-c', 'head -c 1100000 /dev/zero | curl "$@"', 'sh', '-sk', '-o', '/dev/null'],
+    ...['-w', '%{http_code}', '-T', '-', '-H', 'Content-Type: image/webp'],
+    `https://127.0.0.1:${w.https}${small}`,
+  ]);
+  assert.equal(stdout, '413');
+  assert.deepEqual(readdirSync(join(w.files, 'incoming')), []);
+  assert.equal((await w.send(photo, Buffer.alloc(40 * MB))).status, '201');
+  assert.equal((await w.send(small, Buffer.alloc(MB), 'image/webp')).status, '201');
+});
+
+test('a view link gives the file from waiting/ or kept/, or sends to R2', { skip }, async (t) => {
+  const w = await start(t);
+  const see = link('GET', THUMB);
+  assert.deepEqual(await w.file(see), {
+    ...{ status: '302', to: `https://r2.example/${THUMB}`, type: '', body: '' },
+  });
+  w.store('kept', THUMB, 'kept');
+  assert.deepEqual(await w.file(see), {
+    ...{ status: '200', to: '', type: 'image/webp', body: 'kept' },
+  });
+  w.store('waiting', THUMB, 'waiting');
+  assert.equal((await w.file(see)).body, 'waiting');
+  // A photo with no hidden face is published as the file that was uploaded.
+  w.store('waiting', UPLOAD, 'photo');
+  const photo = await w.file(link('GET', UPLOAD));
+  assert.deepEqual([photo.status, photo.type, photo.body], ['200', 'image/jpeg', 'photo']);
+});
+
+test('a view link that was changed in any way shows nothing', { skip }, async (t) => {
+  const w = await start(t);
+  const thumb = `${PHOTO}/upload_thumb.webp`;
+  const secret = `${PHOTO}/public_v1_0123456789ab.jpg`;
+  for (const key of [THUMB, UPLOAD, secret, thumb]) w.store('waiting', key, 'secret');
+  w.store('incoming', UPLOAD, 'secret');
+  const good = link('GET', THUMB);
+  for (const [why, path] of [
+    ['no signature', good.replace(/&s=.*/, '')],
+    ['expired', link('GET', THUMB, { expires: soon() - 120 })],
+    ['another file', good.replace(THUMB, secret)],
+    ['an upload link', link('PUT', THUMB, { type: '' }).replace('/up/', '/view/')],
+    // Not even for a file that has gone, which would tell a stranger what R2 holds.
+    ['a file that is not there', `/files/view/${PHOTO}/gone.jpg?e=${soon()}&s=00`],
+  ]) {
+    const { status, body, to } = await w.file(path);
+    assert.deepEqual([status, to], ['403', ''], why);
+    assert.doesNotMatch(body, /secret/, why);
+  }
+  // Signed by us or not, these are never served: the client thumbnail is unblurred (root
+  // invariant 13), and nothing outside the two folders is a photo.
+  for (const path of [
+    link('GET', thumb),
+    link('GET', `../incoming/${UPLOAD}`),
+    link('GET', `${PHOTO}/../../incoming/${UPLOAD}`),
+    link('GET', `${PHOTO}/%2e%2e/%2e%2e/incoming/${UPLOAD}`),
+    `/files/waiting/${THUMB}`,
+    '/files/',
+  ]) {
+    const { status, body } = await w.file(path);
+    assert.match(status, /^40[04]$/, path);
+    assert.doesNotMatch(body, /secret/, path);
+  }
+  // nginx reads this one as a path outside /files/, which is the API's.
+  assert.doesNotMatch((await w.file(`/files/../waiting/${THUMB}`)).body, /secret/);
+  assert.equal((await w.file(link('PUT', UPLOAD, { type: '' }))).status, '405');
+  assert.equal((await w.file(good, '-X', 'DELETE')).status, '405');
+  assert.equal(w.stored('waiting', THUMB), 'secret');
+});
+
+test("nobody outside reaches the API's internal addresses", { skip }, async (t) => {
+  const w = await start(t);
+  for (const path of [
+    '/internal/files/check',
+    '/internal/files/moved',
+    '/internal',
+    // Express ignores the case of a path, and nginx does not.
+    '/Internal/files/check',
+    '/%69nternal/files/check',
+    '//internal/files/check',
+    '/x/../internal/files/check',
+    '/files/check',
+  ]) {
+    const { status } = await w.file(path, '-H', `X-File-Key: ${UPLOAD}`);
+    assert.equal(status, '404', path);
+  }
+  assert.deepEqual(w.asked, []);
+});
+
+test('no signed link is written to a log', { skip }, async (t) => {
+  const w = await start(t);
+  w.store('kept', THUMB, 'kept');
+  await w.file(link('GET', THUMB));
+  await w.file(link('GET', UPLOAD));
+  await w.file(link('GET', THUMB, { expires: soon() - 120 }));
+  await w.send(link('PUT', UPLOAD, { type: 'image/jpeg' }), 'one');
+  // nginx reports this one as an error, with the whole request.
+  const big = link('PUT', `${PHOTO}/upload_thumb.webp`, { type: 'image/webp' });
+  assert.equal((await w.send(big, Buffer.alloc(2e6), 'image/webp')).status, '413');
+  await w.file('/events');
+  assert.match(w.logs(), /GET \/events/);
+  assert.doesNotMatch(w.logs(), /s=[0-9a-f]{8}|\/files\//);
+});

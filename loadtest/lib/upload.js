@@ -34,8 +34,11 @@ function code(res) {
   }
 }
 
-// One photo the way the upload queue sends it: pre-flight with the hash, both PUTs straight to R2
-// with the presigned URLs, then completion. The server's worker then processes it and sets
+// R2 answers a stored file with 200, and the server's own disk with 201, or 204 over an earlier try.
+const stored = (res) => [200, 201, 204].includes(res.status);
+
+// One photo the way the upload queue sends it: pre-flight with the hash, both PUTs to the signed
+// addresses it names, on the server's disk or in R2 (D-209), then completion. The server's worker then processes it and sets
 // processed_at, and Realtime tells every phone in the event. Resolves to true when it completed.
 // `onMedia` gets the photo's id as soon as its row exists, so a run can record what to delete.
 export async function uploadOne({
@@ -62,12 +65,12 @@ export async function uploadOne({
   const { mediaId, photoUploadUrl, thumbnailUploadUrl } = pre.json();
   if (onMedia) onMedia(mediaId);
   const photoPut = await uploadApi.put(photoUploadUrl, bytes, 'image/jpeg', phase);
-  if (photoPut.status !== 200) {
+  if (!stored(photoPut)) {
     uploadFailures.add(1, { phase, step: 'r2_photo', code: String(photoPut.status) });
     return false;
   }
   const thumbPut = await uploadApi.put(thumbnailUploadUrl, thumbnail, 'image/webp', phase);
-  if (thumbPut.status !== 200) {
+  if (!stored(thumbPut)) {
     uploadFailures.add(1, { phase, step: 'r2_thumbnail', code: String(thumbPut.status) });
     return false;
   }

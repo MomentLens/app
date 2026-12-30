@@ -38,6 +38,7 @@ const world = (t) => {
     '/var/lib/momentlens-deploy': at('state'),
     '/etc/systemd/system': at('units'),
     '/usr/local/bin/node': at('bin/node'),
+    '/var/lib/momentlens-files': at('files'),
   }).reduce((s, [from, to]) => {
     assert.ok(s.includes(from), `deploy.sh no longer names ${from}`);
     return s.replaceAll(from, to);
@@ -87,7 +88,11 @@ const world = (t) => {
   bin('id', 'echo 0');
   bin('node', 'echo v26.1.0');
   bin('sleep', ':');
-  bin('systemctl', says('$*'));
+  bin(
+    'systemctl',
+    `${says('$*')}
+if [ "$*" = 'restart momentlens-copier' ] && ! ${broken} copier ]; then touch '${at('files/status/copier.json')}'; fi`,
+  );
   bin(
     'curl',
     `case "$*" in *:8000/*) part=worker ;; *) part=api ;; esac
@@ -242,6 +247,33 @@ echo v26.1.0
       assert.equal(after.code, 0, after.text);
       assert.equal(w.head(), fixed);
     });
+
+  test('a copier that writes no status fails the deploy like the worker', posix, async (t) => {
+    const w = world(t);
+    w.put(w.at('files/status/copier.json'), 'from the copier that ran before');
+    // A version with no copier, then a server with no photo space: neither is an error.
+    assert.doesNotMatch((await w.deploy('--branch', 'main')).calls, /copier/);
+    const good = w.commit({ 'worker/app/copier.py': '' });
+    const bare = await w.deploy('--branch', 'main');
+    assert.equal(bare.code, 0, bare.text);
+    assert.match(bare.text, /no photo space/);
+    assert.doesNotMatch(bare.calls, /copier/);
+
+    w.put(w.at('units/momentlens-copier.service'), '');
+    const { code, text, calls } = await w.deploy('--branch', 'main');
+    assert.equal(code, 0, text);
+    assert.match(
+      calls,
+      /restart momentlens-worker\nenable momentlens-copier\nrestart momentlens-copier/,
+    );
+    assert.doesNotMatch((await w.deploy('--skip-worker')).calls, /copier/);
+
+    w.commit({ broken: 'copier' });
+    const bad = await w.deploy('--branch', 'main');
+    assert.equal(bad.code, 1);
+    assert.match(bad.text, /The copier wrote no status within 30 s/);
+    assert.equal(w.head(), good);
+  });
 
   test('with nothing to go back to, it says so and stops', posix, async (t) => {
     const w = world(t);
