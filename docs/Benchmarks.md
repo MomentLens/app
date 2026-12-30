@@ -426,7 +426,7 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | What | Who measures it |
 |---|---|
 | Match and Unknown thresholds. The values in arch §6 are provisional and must not be quoted as measured (D-182) | S-26, on the team's photos |
-| 25,000 phones | S-82, on the machines S-61 rents |
+| 25,000 phones | S-82, on the machines S-61 rents from 5 May 2027 (D-218) |
 | Live updates lost under load | No slice owns it (D-196) |
 | Faces found on photos a person has labelled | No slice owns it |
 | Cold start and frames on a real iPhone | The team has no iPhone |

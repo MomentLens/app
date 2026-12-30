@@ -2139,6 +2139,7 @@ Changed since. These lines override the entry below:
 **Rejected.** Go and Rust, which would move the contract to generated types and put a second language in the backend. Moving routes one by one behind nginx, which Ukasha declined in favour of one switch. Supabase Realtime Broadcast, which keeps the connections in a container the rewrite does not measure.
 **Cost.** Nothing ships until everything passes, so a rewrite that misses its stop date leaves no partial gain. The rewrite's branch is rebased onto every fix that merges meanwhile. The app needs its own reconnect logic, which Supabase's client gave for free.
 **Amended (see D-216).** The 245 calls per published photo were album and uploaders calls together. S-57's feed covers photos only, so an event change stays its own message.
+**Amended (see D-218).** S-62 and A/B step 4 run on the dev server, and the 8-core comparison and the 25,000-user target are measured from 5 May 2027. A winner less than 20% faster no longer reopens the rewrite. The 1 April stop date and the parity gate stay.
 **Reopen if.** The A/B's winner is less than 20% faster than Express on Node on the five endpoints, or fewer than 70% of the API test files pass on the new server at the start of March 2027.
 
 ### D-193: Video, with the same privacy treatment as photos
@@ -2173,6 +2174,7 @@ Changed since. These lines override the entry below:
 **Why.** Video needs a GPU, which the VM does not have. A remote worker holding its own database connection keeps its row locks until Postgres notices the connection is dead, which took 480 s through the SSH tunnel after a lid close in November, and it needs Postgres on the internet. A machine that only computes can vanish at any moment and costs one lease. Modal starts faster and needs a card; Colab's units are already paid for. S-68's measurement decides between them.
 **Rejected.** Remote workers connecting to Postgres directly over TLS with their own roles, which this entry chose on 2026-12-04: it opened the database holding face embeddings to the internet. A lease API inside the Express API, which moves every commit into the API. Every worker taking every job at all times, which spends GPU time on load the VM handles.
 **Cost.** The server's worker must run while any task is out. The task endpoint is a new surface to harden. A remote GPU sees each clip and the event's reference embeddings for the length of a task. Modal needs a payment card. Whether `colab --auth=adc` stays signed in on a headless server is unknown until S-68.
+**Amended (see D-218).** Servers are rented from 5 May 2027 at the earliest, still at most $30 a month. S-79 tunes its thresholds on the dev server, and S-82 checks them. The cloud GPU is not a rented server here: S-68 still tries Modal inside its free $30 monthly credit, and Colab is used if Modal turns out to cost money.
 **Reopen if.** S-68 finds that neither provider reliably starts a GPU within 5 minutes, or a task's round trip costs more than its encode.
 
 ### D-195: A slice one developer owns ships as one PR, and CI runs the RLS and worker SQL suites
@@ -2313,6 +2315,7 @@ Changed since. These lines override the entry below:
 **Why.** The old `android:test` and `ios:test` deleted the generated folder and compiled everything on every run, 10 to 20 minutes, even when only JavaScript had changed, which a development build loads from Metro anyway. On the M1 on 2026-12-22, `android:test` in a new worktree took 4 min 33 s with an empty ccache and 35 s with a full one, and 1.3 s when the saved build matched.
 **Rejected.** Expo's `buildCacheProvider`, which does the same lookup but runs only after the native folder has been generated, and whose fingerprint does not see a pnpm patch. Reusing a saved `bench` build with new JavaScript put into it, which would measure an app no build made.
 **Cost.** Up to 12 saved builds on disk. A native input that the hash does not know about would install an old build; `--rebuild` is the way out.
+**Amended (see D-218).** S-61's machines for the 25,000-phone run exist from 5 May 2027 at the earliest.
 **Reopen if.** A saved build is installed after a native change.
 
 ### D-205: Scripts do a slice's routine steps, and its two agents go
@@ -2424,6 +2427,14 @@ Changed since. These lines override the entry below:
 **Rule.** arch §7 and hb §13.3.2.
 **Cost.** Azure's public list price in UAE North on 2026-12-30 is US$11.14 a month for a P6 disk against US$2.88 for the old E4, charged while the VM is off too. Whether the student subscription gives it free is not confirmed. Azure cannot shrink a disk, so going back means a 64 GiB Standard SSD (E6, US$5.76 a month) or a new 32 GiB disk with the server set up again or its data moved.
 **Reopen if.** The subscription's cost page shows the disk using credits.
+
+### D-218: No rented server until a month before the demo
+**Decision.** Amends D-192, D-194 and D-204. Nobody rents a server before 5 May 2027, one month before the demo's tentative date, and no other slice waits on one. The rewrite and every other slice planned for speed stay. S-62 picks the stack on the dev server and keeps each version it measures as a commit. S-61 and S-82 move to Phase 17, where rented machines run those commits and `2e61ebb`, today's Express API, side by side. Ukasha decided this on 2026-12-31, at S-61's read-back.
+**Why.** Rented servers cost real money, and the student subscription cannot supply them: it allows 6 cores in a region, and the dev server holds 4 of Dubai's. An old commit runs the same in May as today, so its numbers can wait.
+**Rejected.** Dropping S-62, S-65 and S-67 because Bun measured 17%, under D-192's 20%. Ukasha keeps the rewrite. Renting now, inside D-194's $30 a month.
+**Rule.** none in the spec or the handbook. The phases and each slice's dependencies are in `docs/WorkSlices.md`.
+**Cost.** The dev server has 4 burstable cores shared with Postgres, so S-62 can pick a stack that an 8-core server would rank lower, and nobody learns that until the rewrite has merged. The Phase III document, due on 15 April, has no 8-core or 25,000-user number. S-61 and S-82 have 11 days before the 16 May freeze.
+**Reopen if.** The demo's date moves, or the May comparison shows the new API slower than `2e61ebb`.
 
 ## Open items that are not decisions yet
 
