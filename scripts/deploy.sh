@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys a branch onto a server that scripts/provision.sh already set up: checks, pull, install,
-# build the API, and restart the API and worker. When the new version does not build or does not
+# build the API, and restart the API, the worker and the copier. When the new version does not build or does not
 # answer /health, it goes back to the last version that did and exits 1.
 #
 # It installs no system packages, writes no secrets, and leaves nginx and TLS alone. It stops before
@@ -17,7 +17,7 @@
 #   sudo momentlens-deploy [--branch NAME] [--skip-worker]
 #
 #   --branch        branch to deploy (default: the one already checked out)
-#   --skip-worker   leave the worker alone
+#   --skip-worker   leave the worker and the copier alone
 
 set -euo pipefail
 umask 022
@@ -30,6 +30,8 @@ ENV_FILE="/etc/momentlens/api.env"
 STATE_DIR="/var/lib/momentlens-deploy"
 ROOT_REPO="$STATE_DIR/repo.git"
 GOOD_FILE="$STATE_DIR/good"
+# The copier writes this every second (provision.sh describes it).
+COPIER_STATUS="/var/lib/momentlens-files/status/copier.json"
 BRANCH=""
 SKIP_WORKER=0
 ARGS=("$@") # kept for the run of the branch's own copy, since the loop below shifts them away
@@ -171,7 +173,7 @@ release() {
   note "The API's /health answered HTTP 200."
 
   if [ "$SKIP_WORKER" -eq 1 ]; then
-    note "Left the worker alone because --skip-worker was passed."
+    note "Left the worker and the copier alone because --skip-worker was passed."
     return 0
   fi
   if ! { [ -f "$APP_DIR/worker/requirements.txt" ] && [ -f "$APP_DIR/worker/app/main.py" ] &&
@@ -204,6 +206,25 @@ release() {
   answers http://127.0.0.1:8000/health 60 ||
     die "The worker's /health did not answer within 60 s. Read its log with: journalctl -u momentlens-worker -n 50"
   note "The worker's /health answered HTTP 200."
+
+  # An older version has no copier, and reads R2 alone. server.mjs empties the disk before a deploy.
+  [ -f "$APP_DIR/worker/app/copier.py" ] || return 0
+  if [ ! -f /etc/systemd/system/momentlens-copier.service ]; then
+    note "This server has no photo space, so photos go to R2 alone. Run scripts/provision.sh to add it."
+    return 0
+  fi
+  log "Restarting momentlens-copier"
+  systemctl enable momentlens-copier
+  # Until the new one writes it again, uploads go to R2.
+  rm -f "$COPIER_STATUS"
+  systemctl restart momentlens-copier
+  for _ in $(seq 1 30); do
+    [ ! -f "$COPIER_STATUS" ] || break
+    sleep 1
+  done
+  [ -f "$COPIER_STATUS" ] ||
+    die "The copier wrote no status within 30 s. Read its log with: journalctl -u momentlens-copier -n 50"
+  note "The copier runs."
 }
 
 # Runs `release` and leaves its exit code in RESULT. Always a plain command, never in an `if` or
