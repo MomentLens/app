@@ -1780,6 +1780,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** `Standard_B4pls_v2`: Ampere Altra has the Neoverse-N1 core of the Oracle A1 instance D-78 measured, which took 3.5 times as long as the M1. `Standard_B4s_v2` (16 GB, 40% base) at a third more per hour, US$0.193 against US$0.145 on 2026-11-04, for memory D-78's sizing does not need. AWS in `me-central-1` now: its new-account credits expire 6 months after the account opens, before the June 2027 demo, so AWS stays with the standby (D-79). DigitalOcean, which left the GitHub Student Pack in August 2026 and charges while a droplet is off. Hetzner, which is paid only and has no region in the UAE or India. GCP, which rejects the team's cards. A 64 GiB disk: the server holds about 10 GB, because media lives in R2.
 **Cost.** The worker's speed depends on credits, so a long batch of uploads slows it to 1.2 vCPUs until the VM idles again. Two physical cores do less than four. Nobody has measured InsightFace on these CPUs, and D-78's estimate for AMD v7 cores does not carry over.
 **Amended (see D-213).** Full credit balance (1,728 credits at 2.8 vCPU over base) lasts about 10.3 hours rather than 7, and demo warmup starts 30 hours early (hb §13.3.2).
+**Amended (see D-217).** The disk is a 64 GiB Premium SSD (P6) since 2026-12-30, on trial. The 64 GiB size this entry rejected is in use.
 **Reopen if.** The benchmark with credits misses D-78's bar (a median photo over 0.86s or a 40-face photo over 4.0s), the credits run out during an ordinary development session, or 8 GB runs out.
 **Amended (see D-166).** The run with credits is judged at the faster of two and four threads, and the run without starts once CPU Credits Remaining reads 0, reached with `stress-ng --cpu 4`.
 **Measured, 2026-11-18.** Azure provisioned `Standard_B4als_v2` (AMD EPYC 7763, 2 physical cores with 2 threads each, 8 GB RAM) rather than Intel `Standard_B4ls_v2`. InsightFace `buffalo_l` detection and recognition on the 17 photos resized to at most 4096px (D-166):
@@ -2415,6 +2416,14 @@ Changed since. These lines override the entry below:
 **Rule.** arch §1 and spec §4.9.
 **Cost.** One published photo still costs each open phone up to one small feed request, and one more 30 seconds after a burst, because Realtime can drop the last message. Changes to one event's photos commit one after another. An album filtered by person, Unknown face or uploader still loads again while it is on screen.
 **Reopen if.** The load test shows the feed's P95 over 300 ms with 150 phones in one event, or S-66 ships.
+
+### D-217: The server's disk is a 64 GiB Premium SSD, on trial
+**Decision.** Amends D-165. Ukasha changed the VM's disk on 2026-12-30 from a 32 GiB Standard SSD to a 64 GiB Premium SSD, tier P6, and goes back if it uses student credits. S-60's build chooses how much of it photos may use, for speed. No limit set for the 32 GiB disk binds it.
+**Why.** S-60 puts every photo on this disk first (D-209), so its speed and size now matter. D-165 sized the disk for a server whose media lived in R2 alone.
+**Rejected.** Fixing the size of the photo space now, before anyone has measured the free space on the new disk.
+**Rule.** arch §7 and hb §13.3.2.
+**Cost.** Azure's public list price in UAE North on 2026-12-30 is US$11.14 a month for a P6 disk against US$2.88 for the old E4, charged while the VM is off too. Whether the student subscription gives it free is not confirmed. Azure cannot shrink a disk, so going back means a 64 GiB Standard SSD (E6, US$5.76 a month) or a new 32 GiB disk with the server set up again or its data moved.
+**Reopen if.** The subscription's cost page shows the disk using credits.
 
 ## Open items that are not decisions yet
 
