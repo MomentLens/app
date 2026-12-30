@@ -251,6 +251,38 @@ On the 8 GB M1 Air, 2026-12-22, against `loadtest/mock-server.mjs`.
 | Phones with macOS's default limits | about 3,000 |
 | Phones with the limits raised | about 14,000, worked out from memory and not run |
 
+### 4.4 The disk store against R2, 2026-12-30 (D-209)
+
+The dev server on `f0c992d`, with 1 MB photos of 4000 px that hold faces. S-60 kept the disk store only if three limits held. All three did.
+
+| Limit | Result |
+|---|---|
+| One photo at least 1 s faster than through R2 | 4.3 s faster |
+| No finished photo lost or damaged | All 1,987 were in R2, and each original matched the hash of what was sent |
+| API P95 under 300 ms | 212 ms over the run, 288 ms in the slowest test |
+
+**From shutter to album**, on a Pixel 7 Pro on home Wi-Fi with a clean bench build of `f0c992d`. Five rounds through each store, in turn, within 8 minutes, with the copier running and no other load.
+
+| | Disk: median, range | R2: median, range |
+|---|---:|---:|
+| One photo | 3.4 s, 3.2 to 4.5 | 7.7 s, 7.5 to 8.1 |
+| Burst of 5, to the last tile | 8.5 s, 7.5 to 9.7 | 18.2 s, 15.3 to 23.9 |
+
+**Load and failures**, sent from the M1 Air. The API's times are its own log's, without the health and link checks.
+
+| Test | Photos finished | Through R2 | API P95 | Upload complete P95 |
+|---|---:|---:|---:|---:|
+| 10 minutes at 2 photos a second | 1,200 of 1,200 | 136 | 144 ms | 284 ms |
+| 300 as fast as possible, 16 at a time | 300 of 300 | 0 | 101 ms | 150 ms |
+| Copier stopped for 2 minutes | 280 of 280 | 253 | 288 ms | 297 ms |
+| VM restarted during uploads | 100 of 100 | 0 | 170 ms | 218 ms |
+| Photo space filled to the last byte | 100 of 100 | 55 | 286 ms | 295 ms |
+
+- Completing an upload is the slowest call, and slower through R2, because the API then asks R2 for the files' sizes.
+- In the 10 minutes the server received nothing for 43 s, while its worker went on. The cause is not known. The uploads that followed made the oldest file wait over 60 s, and new ones went to R2 for 67 s.
+- The full space failed two uploads. The sender tried again and both finished.
+- The worker published 1,981 photos in 59 minutes, 0.56 a second with the face models running, and no job failed. At 2 photos a second it falls behind.
+
 ## 5. The worker
 
 ### 5.1 Face models on the server
@@ -394,7 +426,6 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | What | Who measures it |
 |---|---|
 | Match and Unknown thresholds. The values in arch §6 are provisional and must not be quoted as measured (D-182) | S-26, on the team's photos |
-| Photos a second with the face models running. The 0.54 in section 4.2 is the older worker | `node bench/worker.mjs`, which has no saved result |
 | 25,000 phones | S-82, on the machines S-61 rents |
 | Live updates lost under load | No slice owns it (D-196) |
 | Faces found on photos a person has labelled | No slice owns it |
