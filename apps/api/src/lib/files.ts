@@ -62,7 +62,13 @@ const PHOTO_KEY = /^[0-9a-f-]{36}\/[A-Za-z0-9_-]+\.(?:jpg|webp)$/;
 // Unblurred and never published, so no link shows it (root invariant 13).
 const CLIENT_THUMBNAIL = '/upload_thumb.';
 
-const Status = z.object({ boot: z.string(), at: z.number(), accepting: z.literal(true) });
+const Status = z.object({
+  boot: z.string(),
+  at: z.number(),
+  accepting: z.boolean(),
+  // server.mjs is emptying waiting/, so nothing may enter it.
+  held: z.boolean().default(false),
+});
 
 const hasCode = (error: unknown, ...codes: string[]) =>
   codes.includes((error as NodeJS.ErrnoException | null)?.code ?? '');
@@ -123,6 +129,18 @@ export function createPhotoSpace(settings: FilesSettings, boot = readBootId()): 
     createHmac('sha256', settings.secret)
       .update([method, key, expires, contentType].join('\n'))
       .digest();
+  // The copier's status, or null when it is old, unreadable or from before a reboot.
+  async function readStatus(): Promise<z.infer<typeof Status> | null> {
+    try {
+      const said = Status.parse(JSON.parse(await readFile(status, 'utf8')));
+      // On Linux hrtime is CLOCK_MONOTONIC, the clock the copier writes, which no clock change
+      // moves.
+      const age = Number(process.hrtime.bigint()) / 1e9 - said.at;
+      return boot !== '' && said.boot === boot && age < STATUS_MAX_AGE_S ? said : null;
+    } catch {
+      return null;
+    }
+  }
   const now = () => Math.floor(Date.now() / 1000);
   const address = (kind: 'up' | 'view', key: string, expires: string, signature: Buffer) =>
     `${settings.url}/${kind}/${key}?e=${expires}&s=${signature.toString('hex')}`;
@@ -161,16 +179,8 @@ export function createPhotoSpace(settings: FilesSettings, boot = readBootId()): 
     holds: (key) => PHOTO_KEY.test(key),
 
     async accepting() {
-      try {
-        const { boot: from, at } = Status.parse(JSON.parse(await readFile(status, 'utf8')));
-        // On Linux hrtime is CLOCK_MONOTONIC, the clock the copier writes, which no clock change
-        // moves.
-        const age = Number(process.hrtime.bigint()) / 1e9 - at;
-        return boot !== '' && from === boot && age < STATUS_MAX_AGE_S;
-      } catch {
-        // No file, half of one, or a copier that refuses: all of them mean R2.
-        return false;
-      }
+      // No file, half of one, or a copier that refuses: all of them mean R2.
+      return (await readStatus())?.accepting ?? false;
     },
 
     putLink(key, contentType) {
@@ -196,7 +206,9 @@ export function createPhotoSpace(settings: FilesSettings, boot = readBootId()): 
     },
 
     async claim(key) {
-      await takeIn(key);
+      // A link from before the hold can still finish during it. Left in incoming/, the photo counts
+      // as missing, and the phone sends it again, to R2.
+      if (!(await readStatus())?.held) await takeIn(key);
       const path = join(waiting, key);
       const file: FileHandle | null = await ifThere(open(path, 'r'));
       if (file === null) {

@@ -400,9 +400,14 @@ verbs.down = async (args) => {
         `${why}. The VM still runs and bills. Run it again, or \`down --force\`: the disk keeps those files, and they are copied after the next \`up\``,
       );
     }
-    undo = null; // the hold is gone once the VM stops
   }
-  az('vm', 'deallocate', '--no-wait', '--ids', await vmId());
+  try {
+    az('vm', 'deallocate', '--no-wait', '--ids', await vmId());
+  } catch (e) {
+    undo?.(); // the server goes on, so its disk takes photos again
+    throw e;
+  }
+  undo = null; // the hold is gone once the VM stops
   say('Deallocating the VM. It stops billing in about a minute.');
 };
 

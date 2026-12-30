@@ -37,7 +37,14 @@ from app.images import DecodeError
 from app.jobs import face_process, media_delete
 from app.jobs.base import ArchiveNow, Job, JobContext, JobMessage
 from app.queue import Message
-from app.storage import READ_AHEAD, ObjectMissing, ObjectTooLarge, Storage, StorageUnavailable
+from app.storage import (
+    READ_AHEAD,
+    ObjectMissing,
+    ObjectTooLarge,
+    PhotoSpaceGone,
+    Storage,
+    StorageUnavailable,
+)
 
 log = logging.getLogger("momentlens.worker.loop")
 
@@ -241,7 +248,7 @@ class Worker:
             self._final(message, job.name, ids, kind=error.kind, known=True, reason=str(error))
         except StorageUnavailable as error:
             self._failed_try(message, job.name, ids, error)
-            self._wait_for_storage()
+            self._wait_for_storage(disk=isinstance(error, PhotoSpaceGone))
         except Exception as error:
             self._failed_try(message, job.name, ids, error)
         else:
@@ -387,21 +394,22 @@ class Worker:
                 raise
             return [p.row.id for p in self.store.event_photos(ids.event_id)]
 
-    def _wait_for_storage(self) -> None:
-        """Holds the next read until R2 answers, so an outage costs one try, not three."""
+    def _wait_for_storage(self, *, disk: bool = False) -> None:
+        """Holds the next read until R2 answers, so an outage costs one try, not three. `disk` also
+        waits for the photo space, which the failed job needs (D-209)."""
         wait = self.storage_wait_s[0]
         failed = False
         while not self.stop.is_set():
-            if self.storage.reachable():
+            if disk and not self.storage.disk_ready():
+                why = "the photo space is not mounted (hb §13.3.3)"
+            elif not self.storage.reachable():
+                why = "R2 does not answer or refuses the worker's R2_* settings"
+            else:
                 if failed:
-                    log.info("R2 answers again")
+                    log.info("storage answers again")
                 return
             failed = True
-            log.warning(
-                "R2 does not answer or refuses the worker's R2_* settings, checking again in"
-                " %.0fs before the next read",
-                wait,
-            )
+            log.warning("%s, checking again in %.0fs before the next read", why, wait)
             self.stop.wait(wait)
             wait = min(wait * 2, self.storage_wait_s[1])
 

@@ -264,29 +264,35 @@ fi
 # record of where a file is.
 #
 # status/copier.json is the one place that says whether new files go to this disk:
-#   {"boot": "<boot id>", "at": <seconds>, "accepting": true}
+#   {"boot": "<boot id>", "at": <seconds>, "accepting": true, "held": false}
 # `at` is CLOCK_MONOTONIC, which no clock change moves, and `boot` is /proc/sys/kernel/random/boot_id,
 # because that clock starts again at every boot. The API and the worker use the disk when `boot` is
 # this boot's, `at` is under 10 s old and `accepting` is true, and R2 otherwise. The copier decides
 # `accepting` from the limits in arch §5, FILES_TO_R2, and FILES_HOLD, a file that
 # server.mjs makes while it waits for waiting/ to empty. /run is empty after a boot, and so is the hold.
+# `held` is true during that wait, and completion then claims nothing from incoming/.
 log "Setting up the photo space"
 getent group "$FILES_GROUP" >/dev/null || groupadd --system "$FILES_GROUP"
 usermod -aG "$FILES_GROUP" www-data # nginx takes and serves the files
 install -d -m 755 "$FILES_DIR"
+FILES_READY=1
 if [ ! -f "$FILES_IMAGE" ]; then
+  rm -f "$FILES_IMAGE.new" # from a run that stopped halfway, before the free space is read
   free_gb="$(df --output=avail -BG "${FILES_IMAGE%/*}" | tail -n 1 | tr -dc '0-9')"
   size_gb=$((free_gb - FILES_LEAVE_GB))
-  [ "$size_gb" -ge "$FILES_LEAST_GB" ] ||
-    die "The disk has $free_gb GB free. The photo space needs $((FILES_LEAST_GB + FILES_LEAVE_GB))."
-  note "$free_gb GB are free, so photos get $size_gb GB."
-  rm -f "$FILES_IMAGE.new"
-  (umask 077 && fallocate -l "${size_gb}G" "$FILES_IMAGE.new")
-  # nodiscard, because a discard gives the space back to the disk it was taken from. The inode
-  # tables are written now, and not in the background of the first uploads.
-  mkfs.ext4 -q -m 0 -i 65536 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 "$FILES_IMAGE.new"
-  mv "$FILES_IMAGE.new" "$FILES_IMAGE"
+  if [ "$size_gb" -lt "$FILES_LEAST_GB" ]; then
+    FILES_READY=0
+    note "The disk has $free_gb GB free and the photo space needs $((FILES_LEAST_GB + FILES_LEAVE_GB)), so photos go to R2 alone."
+  else
+    note "$free_gb GB are free, so photos get $size_gb GB."
+    (umask 077 && fallocate -l "${size_gb}G" "$FILES_IMAGE.new")
+    # nodiscard, because a discard gives the space back to the disk it was taken from. The inode
+    # tables are written now, and not in the background of the first uploads.
+    mkfs.ext4 -q -m 0 -i 65536 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 "$FILES_IMAGE.new"
+    mv "$FILES_IMAGE.new" "$FILES_IMAGE"
+  fi
 fi
+if [ "$FILES_READY" -eq 1 ]; then
 cat >/usr/local/sbin/momentlens-files-mount <<EOF
 #!/bin/sh
 # Written by scripts/provision.sh. Mounts the photo space, after the repairs a crash can leave.
@@ -323,6 +329,7 @@ chmod 750 "$FILES_DIR"
 install -d -o root -g "$FILES_GROUP" -m 2770 "$FILES_DIR"/{incoming,waiting,kept}
 install -d -o www-data -g "$FILES_GROUP" -m 2770 "$FILES_DIR/temp"
 install -d -o momentlens-worker -g "$FILES_GROUP" -m 2750 "$FILES_DIR"/{notes,status}
+fi # FILES_READY
 
 # --- Pinned toolchain ----------------------------------------------------------------
 
@@ -424,11 +431,13 @@ add_env() {
 # A last line with no newline would take the first of them onto itself.
 # shellcheck disable=SC1003
 sed -i -e '$a\' "$API_ENV" "$WORKER_ENV"
-add_env "$API_ENV" FILES_DIR "$FILES_DIR"
-add_env "$API_ENV" FILES_URL "https://$DOMAIN/files"
-add_env "$API_ENV" FILES_SECRET "$(openssl rand -hex 32)"
-add_env "$WORKER_ENV" FILES_DIR "$FILES_DIR"
-add_env "$WORKER_ENV" FILES_TO_R2 ""
+if [ "$FILES_READY" -eq 1 ]; then
+  add_env "$API_ENV" FILES_DIR "$FILES_DIR"
+  add_env "$API_ENV" FILES_URL "https://$DOMAIN/files"
+  add_env "$API_ENV" FILES_SECRET "$(openssl rand -hex 32)"
+  add_env "$WORKER_ENV" FILES_DIR "$FILES_DIR"
+  add_env "$WORKER_ENV" FILES_TO_R2 ""
+fi
 API_PORT="$(sed -n 's/^PORT=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$API_ENV" | tail -n 1)"
 API_PORT="${API_PORT:-3000}" # apps/api falls back to 3000 when PORT is empty
 
@@ -447,7 +456,7 @@ COPIER_READY=0
 if [ -f "$APP_DIR/worker/requirements.txt" ]; then
   as_app /usr/local/bin/uv pip install --no-config --python "$venv_py" --no-deps --requirement "$APP_DIR/worker/requirements.txt"
   [ -f "$APP_DIR/worker/app/main.py" ] && WORKER_READY=1
-  [ -f "$APP_DIR/worker/app/copier.py" ] && COPIER_READY=1
+  if [ "$FILES_READY" -eq 1 ] && [ -f "$APP_DIR/worker/app/copier.py" ]; then COPIER_READY=1; fi
   # buffalo_l into $APP_HOME/.insightface/models, checked against worker/models.sha256. The
   # worker never downloads it and exits at start without it (D-169).
   if [ -f "$APP_DIR/worker/app/ai/fetch_model.py" ]; then
@@ -605,7 +614,7 @@ if [ "$COPIER_READY" -eq 1 ]; then
   systemctl enable momentlens-copier
   systemctl restart momentlens-copier
 else
-  note "This branch has no copier, so photos go to R2 alone."
+  note "This branch has no copier, or this server no photo space, so photos go to R2 alone."
 fi
 # Nothing reads the old file now. Moved and not deleted, in case a value in it was missed.
 if [ -f "$OLD_ENV" ]; then
