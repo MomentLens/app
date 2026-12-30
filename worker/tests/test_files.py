@@ -15,7 +15,7 @@ from app import files as files_module
 from app import storage as storage_module
 from app.copier import move
 from app.jobs import retention
-from app.storage import ObjectMissing, ObjectTooLarge, Storage, StorageUnavailable
+from app.storage import ObjectMissing, ObjectTooLarge, PhotoSpaceGone, Storage, StorageUnavailable
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the photo space is on the Linux server only"
@@ -150,6 +150,46 @@ def test_a_photo_space_that_is_not_mounted_is_an_outage_not_a_missing_photo(spac
     (space.root / "waiting").rmdir()
     with pytest.raises(StorageUnavailable, match="not mounted"):
         storage.read(KEY)
+
+
+def test_without_the_disk_a_delete_empties_r2_and_says_it_is_not_done(space, r2, storage):
+    r2.objects[KEY] = b"face"
+    (space.root / "waiting").rmdir()
+    with pytest.raises(PhotoSpaceGone):
+        storage.delete(KEY)
+    assert r2.objects == {}
+
+
+def test_without_the_disk_only_a_list_it_could_change_is_refused(space, r2, storage):
+    r2.objects["events/e/cover.jpg"] = b"cover"
+    (space.root / "waiting").rmdir()
+    for prefix in ("", f"{MEDIA}/"):
+        with pytest.raises(PhotoSpaceGone):
+            storage.list(prefix)
+    assert storage.list("events/e/") == ["events/e/cover.jpg"]
+
+
+def test_a_deleted_photo_waits_for_the_disk_and_then_leaves_it(space, r2):
+    store = FakeStore()
+    media_id = store.add_media(deleted_at="now")
+    key = f"{media_id}/upload.jpg"
+    space.write(key, b"photo")
+    store.send({"job": "media_delete", "media_id": str(media_id)})
+    waiting = space.root / "waiting"
+    waiting.rename(space.root / "away")
+    worker = make_worker(store, Storage(r2, "bucket", space))
+    looks = []
+
+    def look(_seconds):
+        looks.append(1)
+        if len(looks) == 5:
+            (space.root / "away").rename(waiting)
+
+    worker.stop.wait = look
+    drain(worker)
+    assert len(looks) >= 5
+    assert store.state.archived == {}
+    assert names(space, "waiting") == []
 
 
 # --- deleting and listing ---

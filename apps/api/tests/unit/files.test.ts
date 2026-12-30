@@ -178,6 +178,18 @@ describeDisk('claiming an upload', () => {
     expect(disk.photos('incoming')).toEqual([]);
   });
 
+  it('takes nothing in while server.mjs empties the disk, and keeps what is in already', async () => {
+    disk.put('incoming', UPLOAD, 'photo');
+    disk.status({ accepting: false, held: true });
+    expect(await store.claimUpload(UPLOAD)).toBeNull();
+    expect(disk.photos('waiting')).toEqual([]);
+    // A copier that turns new files away for another reason still lets a sent photo in.
+    disk.status({ accepting: false });
+    expect(await store.claimUpload(UPLOAD)).toBe(5);
+    disk.status({ accepting: false, held: true });
+    expect(await store.claimUpload(UPLOAD)).toBe(5);
+  });
+
   it('keeps the first one after the copier moved it to kept/ too', async () => {
     disk.put('kept', UPLOAD, 'first');
     disk.put('incoming', UPLOAD, 'the second one');

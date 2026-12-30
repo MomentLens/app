@@ -93,6 +93,7 @@ const world = (t) => {
     `${says('$*')}
 if [ "$*" = 'restart momentlens-copier' ] && ! ${broken} copier ]; then touch '${at('files/status/copier.json')}'; fi`,
   );
+  bin('mountpoint', `! ${broken} disk ]`);
   bin(
     'curl',
     `case "$*" in *:8000/*) part=worker ;; *) part=api ;; esac
@@ -267,6 +268,14 @@ echo v26.1.0
       /restart momentlens-worker\nenable momentlens-copier\nrestart momentlens-copier/,
     );
     assert.doesNotMatch((await w.deploy('--skip-worker')).calls, /copier/);
+
+    // The photo space did not mount: the deploy still lands, and leaves the copier alone.
+    w.put(w.at('app/broken'), 'disk');
+    const away = await w.deploy('--branch', 'main');
+    assert.equal(away.code, 0, away.text);
+    assert.match(away.text, /photo space is not mounted/);
+    assert.doesNotMatch(away.calls, /copier/);
+    rmSync(w.at('app/broken'));
 
     w.commit({ broken: 'copier' });
     const bad = await w.deploy('--branch', 'main');

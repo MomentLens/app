@@ -146,6 +146,14 @@ class StorageUnavailable(Exception):
     key or bucket."""
 
 
+class PhotoSpaceGone(StorageUnavailable):
+    """This server has a photo space and it is not mounted, so a photo's files may be on it, out of
+    reach. The loop waits for the disk before it reads again (D-209)."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(f"{what}, and the photo space is not mounted (hb §13.3.3)")
+
+
 @dataclass(frozen=True)
 class StoredObject:
     key: str
@@ -245,9 +253,7 @@ class Storage:
             if space.mounted():
                 raise
             # It may be waiting on the disk that is not there, so nobody can say it is missing.
-            raise StorageUnavailable(
-                f"R2 has no {key}, and the photo space is not mounted (hb §13.3.3)"
-            ) from None
+            raise PhotoSpaceGone(f"R2 has no {key}") from None
 
     def _fetch_r2(self, key: str, *, max_bytes: int | None = None) -> bytes:
         try:
@@ -307,19 +313,27 @@ class Storage:
         StorageUnavailable, or boto's error.
 
         The disk goes first. The copier, when it finds the file gone, deletes what it just sent, so
-        a file deleted during its copy comes back on neither store (D-209)."""
+        a file deleted during its copy comes back on neither store (D-209). With the disk not
+        mounted it deletes R2's copy and raises, because the copier would send the disk's later."""
         space = self._on_disk(key)
+        gone = space is not None and not space.mounted()
         if space is not None:
             space.delete(key)
         try:
             self._client.delete_object(Bucket=self._bucket, Key=key)
         except (ClientError, BotoCoreError) as error:
             raise _classify(error, key) from error
+        if gone:
+            raise PhotoSpaceGone(f"{key} left R2 alone")
 
     def list_objects(self, prefix: str) -> list[StoredObject]:
         """Every object under `prefix`, once each, on the disk or in R2, with the time its newest
         copy was stored. The disk is read first, so a file the copier moves meanwhile is not missed.
-        Raises StorageUnavailable, or boto's error."""
+        Raises StorageUnavailable, or boto's error. A list without the disk would be a partial one,
+        so it raises when the photo space is not mounted, but for a prefix that is never on it."""
+        elsewhere = prefix.startswith(("events/", "users/"))
+        if self._space is not None and not elsewhere and not self._space.mounted():
+            raise PhotoSpaceGone(f"could not list {prefix or 'every file'}")
         on_disk = self._space.objects(prefix) if self._space is not None else []
         found = {
             f.key: StoredObject(f.key, datetime.fromtimestamp(f.entered, UTC)) for f in on_disk
@@ -355,6 +369,10 @@ class Storage:
     def list(self, prefix: str) -> list[str]:
         """Every key under `prefix`, on the disk or in R2."""
         return [obj.key for obj in self.list_objects(prefix)]
+
+    def disk_ready(self) -> bool:
+        """False while this server's photo space is not mounted."""
+        return self._space is None or self._space.mounted()
 
     def reachable(self) -> bool:
         """True when R2 answers the probe with NoSuchKey or the object, so it is up and accepts

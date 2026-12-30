@@ -284,9 +284,12 @@ def test_an_empty_folder_accepts_photos(space, r2):
 
 
 def test_says_no_while_the_hold_is_on(space, r2):
+    idle(space, r2).close()
+    assert status(space)["held"] is False
     (space.root / "hold").touch()
     idle(space, r2).close()
     assert status(space)["accepting"] is False
+    assert status(space)["held"] is True
 
 
 def test_says_no_when_the_setting_is_on(space, r2):
@@ -325,7 +328,7 @@ def test_a_stopped_copier_takes_its_status_away(space, r2):
 
 
 def test_a_status_that_cannot_be_written_does_not_stop_the_copies(space, r2, monkeypatch):
-    def full(_accepting):
+    def full(_accepting, held=False):
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(space, "write_status", full)

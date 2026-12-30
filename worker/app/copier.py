@@ -181,7 +181,7 @@ class Copier:
             log.info("new files go to %s", f"R2: {refusing}" if refusing else "this disk again")
             self._refusing = refusing
         try:
-            self._space.write_status(refusing is None)
+            self._space.write_status(refusing is None, held=self._hold.exists())
         except OSError:
             # It goes stale, which sends new files to R2. The copies go on and make room.
             log.exception("could not write the status file")

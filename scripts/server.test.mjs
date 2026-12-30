@@ -352,6 +352,16 @@ test('down waits until R2 has every photo, with new ones sent past the disk', po
   assert.equal(readFileSync(join(w.dir, 'files'), 'utf8'), '0 0 0\n', 'it looked until the end');
 });
 
+test('down gives the disk back when Azure does not stop the VM', posix, async (t) => {
+  const w = await world(t, { up: true, files: '0 0 0' });
+  writeFileSync(join(w.dir, 'bin/az'), '#!/bin/sh\necho expired >&2; exit 1\n');
+  const { code, text } = await w.server('down');
+  assert.equal(code, 1);
+  assert.match(text, /az vm deallocate failed: expired/);
+  assert.match(w.calls(), /files-hold/);
+  assert.equal(w.held(), false);
+});
+
 test('down keeps the VM when photos still wait, unless it is forced', posix, async (t) => {
   for (const [why, o] of [
     [/after 5 minutes R2 still does not have 2 files/, { files: '2 9 0' }],

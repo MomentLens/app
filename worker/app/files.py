@@ -82,9 +82,10 @@ class PhotoSpace:
         except OSError, ValueError, KeyError, TypeError:
             return False
 
-    def write_status(self, accepting: bool) -> None:
+    def write_status(self, accepting: bool, *, held: bool = False) -> None:
         # On Linux time.monotonic is CLOCK_MONOTONIC, which no clock change moves.
-        text = json.dumps({"boot": self.boot, "at": time.monotonic(), "accepting": accepting})
+        status = {"boot": self.boot, "at": time.monotonic(), "accepting": accepting, "held": held}
+        text = json.dumps(status)
         # Renamed into place, so nobody reads half a file.
         half = self._status.with_suffix(".new")
         half.write_text(text, encoding="utf-8")

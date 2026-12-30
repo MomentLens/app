@@ -37,7 +37,7 @@ export class TestSpace {
     this.status({});
   }
 
-  status(changes: { boot?: string; at?: number; accepting?: unknown }): void {
+  status(changes: { boot?: string; at?: number; accepting?: unknown; held?: boolean }): void {
     const at = Number(process.hrtime.bigint()) / 1e9;
     this.rawStatus(JSON.stringify({ boot: BOOT, at, accepting: true, ...changes }));
   }

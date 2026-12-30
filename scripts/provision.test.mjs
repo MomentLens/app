@@ -457,3 +457,40 @@ test('no signed link is written to a log', { skip }, async (t) => {
   assert.match(w.logs(), /GET \/events/);
   assert.doesNotMatch(w.logs(), /s=[0-9a-f]{8}|\/files\//);
 });
+
+// The step that makes the photo space, up to the mount, with stand-ins for the disk's own commands.
+test(
+  'a half-made photo space is removed before the free space is read, and a small disk goes without',
+  { skip: process.platform === 'win32' && 'provision.sh runs on the server only' },
+  (t) => {
+    const step = between('FILES_READY=1\n', '\nfi\n').replace(/\nfi\n$/, '\nfi');
+    const make = (free) => {
+      const dir = mkdtempSync(join(tmpdir(), 'provision-space-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const image = join(dir, 'files.img');
+      writeFileSync(`${image}.new`, 'half made');
+      const { status, stdout, stderr } = spawnSync(
+        'bash',
+        [
+          '-euc',
+          `FILES_IMAGE='${image}' FILES_LEAVE_GB=16 FILES_LEAST_GB=8
+note() { echo "$*"; }
+df() { echo Avail; if [ -e "$FILES_IMAGE.new" ]; then echo 1G; else echo ${free}G; fi; }
+fallocate() { touch "$3"; }
+mkfs.ext4() { :; }
+${step}
+echo "ready=$FILES_READY"`,
+        ],
+        { encoding: 'utf8' },
+      );
+      assert.equal(status, 0, stderr);
+      return { stdout, made: existsSync(image) };
+    };
+    const big = make(52);
+    assert.match(big.stdout, /photos get 36 GB[\s\S]*ready=1/);
+    assert.equal(big.made, true);
+    const small = make(20);
+    assert.match(small.stdout, /photos go to R2 alone[\s\S]*ready=0/);
+    assert.equal(small.made, false);
+  },
+);

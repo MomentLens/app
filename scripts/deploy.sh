@@ -31,7 +31,8 @@ STATE_DIR="/var/lib/momentlens-deploy"
 ROOT_REPO="$STATE_DIR/repo.git"
 GOOD_FILE="$STATE_DIR/good"
 # The copier writes this every second (provision.sh describes it).
-COPIER_STATUS="/var/lib/momentlens-files/status/copier.json"
+FILES_DIR="/var/lib/momentlens-files"
+COPIER_STATUS="$FILES_DIR/status/copier.json"
 BRANCH=""
 SKIP_WORKER=0
 ARGS=("$@") # kept for the run of the branch's own copy, since the loop below shifts them away
@@ -211,6 +212,11 @@ release() {
   [ -f "$APP_DIR/worker/app/copier.py" ] || return 0
   if [ ! -f /etc/systemd/system/momentlens-copier.service ]; then
     note "This server has no photo space, so photos go to R2 alone. Run scripts/provision.sh to add it."
+    return 0
+  fi
+  # The API and the worker run on R2 alone without it, and a fix must still reach the server.
+  if ! mountpoint -q "$FILES_DIR"; then
+    note "The photo space is not mounted, so the copier was left alone. Read: journalctl -u momentlens-files"
     return 0
   fi
   log "Restarting momentlens-copier"
