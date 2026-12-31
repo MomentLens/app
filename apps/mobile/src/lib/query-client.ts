@@ -156,11 +156,18 @@ export function isOnline(state: NetworkState): boolean {
 //
 // Android can go on naming a network it has just lost as the active one (expo/expo#37972). Believed
 // then, that answer would mark the phone online, and the real return would no longer be a change that
-// wakes anything. So a fresh report of being offline stands for LOSS_SETTLES_MS.
+// wakes anything. So a fresh report of being offline stands for LOSS_SETTLES_MS, and the phone is
+// asked again when that is over, because the event that would end it may never come.
 const LOSS_SETTLES_MS = 5_000;
 let wentOfflineAt = -Infinity;
+let askAgain: ReturnType<typeof setTimeout> | undefined;
 export async function recheckOnline(): Promise<boolean> {
-  if (Date.now() - wentOfflineAt < LOSS_SETTLES_MS) return onlineManager.isOnline();
+  const settlesIn = wentOfflineAt + LOSS_SETTLES_MS - Date.now();
+  if (settlesIn > 0) {
+    clearTimeout(askAgain);
+    askAgain = setTimeout(() => void recheckOnline(), settlesIn);
+    return onlineManager.isOnline();
+  }
   try {
     onlineManager.setOnline(isOnline(await getNetworkStateAsync()));
   } catch {
@@ -178,7 +185,9 @@ onlineManager.setEventListener((setOnline) => {
   }
   const subscription = addNetworkStateListener((state) => {
     const online = isOnline(state);
-    if (!online) wentOfflineAt = Date.now();
+    // Android takes the network from a hidden app and says so. That is no loss, and on return the
+    // phone has to be asked at once.
+    if (!online && AppState.currentState !== 'background') wentOfflineAt = Date.now();
     setOnline(online);
   });
   const appState = AppState.addEventListener('change', (state) => {
