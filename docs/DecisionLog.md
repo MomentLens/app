@@ -1763,6 +1763,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 - The migration has to reach a database before an API with `API_DATABASE_URL` restarts against it. Until then `momentlens_api` logs in with no role to switch to, and every query is refused.
 - A public nginx site written before this still has a `/rest/v1/` block, which now gets the loopback server's 404.
 - B and C write a store as SQL with postgres.js from now on. A unit test fakes the SQL with `apps/api/tests/support/fake-sql.ts`.
+**Amended (see D-219).** If the rewrite passes its parity gate, the API runs on the runtime, framework and Postgres client S-62 picks. Bun is not settled.
 **Reopen if.** A Windows machine cannot hold the tunnel open, which leaves B and C no way to run the API or `test:rls` on their own machines.
 **Amended (see D-167).** CI no longer runs `test:rls`. The developer runs it through the tunnel before a stack that touches `apps/api/` or `supabase/` merges, and the readiness record names the run.
 **Amended (see D-192).** If the rewrite passes its parity gate, the API runs on Bun with the framework and drivers the A/B picks, and Bun's own Postgres client may replace postgres.js.
@@ -2140,6 +2141,7 @@ Changed since. These lines override the entry below:
 **Cost.** Nothing ships until everything passes, so a rewrite that misses its stop date leaves no partial gain. The rewrite's branch is rebased onto every fix that merges meanwhile. The app needs its own reconnect logic, which Supabase's client gave for free.
 **Amended (see D-216).** The 245 calls per published photo were album and uploaders calls together. S-57's feed covers photos only, so an event change stays its own message.
 **Amended (see D-218).** S-62 and A/B step 4 run on the dev server, and the 8-core comparison and the 25,000-user target are measured from 5 May 2027. A winner less than 20% faster no longer reopens the rewrite. The 1 April stop date and the parity gate stay.
+**Amended (see D-219).** The A/B has five versions and no S3 step, the frameworks run on the faster runtime only, the change feed is a sixth call, and a scorecard names the winner. The parity gate covers every API test file, 51 on 2026-12-31.
 **Reopen if.** The A/B's winner is less than 20% faster than Express on Node on the five endpoints, or fewer than 70% of the API test files pass on the new server at the start of March 2027.
 
 ### D-193: Video, with the same privacy treatment as photos
@@ -2434,7 +2436,16 @@ Changed since. These lines override the entry below:
 **Rejected.** Dropping S-62, S-65 and S-67 because Bun measured 17%, under D-192's 20%. Ukasha keeps the rewrite. Renting now, inside D-194's $30 a month.
 **Rule.** none in the spec or the handbook. The phases and each slice's dependencies are in `docs/WorkSlices.md`.
 **Cost.** The dev server has 4 burstable cores shared with Postgres, so S-62 can pick a stack that an 8-core server would rank lower, and nobody learns that until the rewrite has merged. The Phase III document, due on 15 April, has no 8-core or 25,000-user number. S-61 and S-82 have 11 days before the 16 May freeze.
+**Amended (see D-219).** Each version is kept as a tag, `ab/<version>`, not as a commit.
 **Reopen if.** The demo's date moves, or the May comparison shows the new API slower than `2e61ebb`.
+
+### D-219: S-62 compares five versions on a scorecard
+**Decision.** Amends D-164, D-192 and D-218. S-62 compares five versions of the API in place of D-192's full grid, on six calls in place of five. A version is judged on a scorecard, not on one number: work done, time taken, resources, scaling, room to improve and cost, after gates for correct answers and for failures. Ukasha decided this on 2026-12-31, at S-62's read-back.
+**Why.** The full grid needs about 82 minutes of runs, and the server's CPU credits last about 65. D-218 removed the 20% line and left no rule for a winner. Every phone asks the change feed after each photo (D-216), and D-192's list is older than it. A pilot on the Mac put Hono on Bun 20% under Express on Bun in the API's CPU, so the frameworks stay in.
+**Rejected.** API CPU alone as the measure: Postgres uses about four times as much, and a fast version can still handle a failure badly. The fastest version by any margin, which can mean rewriting every route for a gain inside the noise. The full grid with the VM restarted halfway, because a fresh start is not the same machine state.
+**Rule.** none in the spec or the handbook. The gates, the scorecard and the rule for a winner are in `docs/WorkSlices.md`, S-62's notes.
+**Cost.** Hono and Elysia on the slower runtime have the Mac's numbers only. A close result needs Ukasha's ruling.
+**Reopen if.** May's 8-core run ranks the versions in another order.
 
 ## Open items that are not decisions yet
 
