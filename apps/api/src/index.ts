@@ -38,6 +38,13 @@ const DEFAULT_PORT = 3000;
 
 const logger = pino();
 
+// A server whose systemd unit still starts Node runs this build without complaint, so the startup
+// line names the runtime (D-221).
+const runtime =
+  process.versions.bun === undefined
+    ? `node ${process.versions.node}`
+    : `bun ${process.versions.bun}`;
+
 function parsePort(raw: string | undefined): number {
   if (raw === undefined || raw === '') {
     return DEFAULT_PORT;
@@ -122,7 +129,7 @@ server.once('error', (error) => {
   process.exit(1);
 });
 server.listen(config.port, config.host, () =>
-  logger.info({ host: config.host, port: config.port }, 'API listening'),
+  logger.info({ host: config.host, port: config.port, runtime }, 'API listening'),
 );
 
 // systemd sends SIGTERM on every deploy and restart, and a terminal sends SIGINT.

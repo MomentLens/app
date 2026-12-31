@@ -203,6 +203,12 @@ describe('GetEventResponse verification', () => {
   });
 });
 
+// How the child below loads instrument.ts first: on Bun, the flags the systemd unit passes.
+const PRELOAD =
+  process.versions.bun === undefined
+    ? ['--import', 'tsx', '--import', './src/instrument.ts', '--input-type=module']
+    : ['--no-env-file', '--no-install', '--preload', './src/instrument.ts'];
+
 describe('verification request privacy', () => {
   const secret = 'cd'.repeat(32);
   it.each([
@@ -231,11 +237,7 @@ describe('verification request privacy', () => {
       const child = spawnSync(
         process.execPath,
         [
-          '--import',
-          'tsx',
-          '--import',
-          './src/instrument.ts',
-          '--input-type=module',
+          ...PRELOAD,
           '-e',
           `
         import * as Sentry from '@sentry/node';

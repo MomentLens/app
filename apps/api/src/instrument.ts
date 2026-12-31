@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/node';
 
-// Loaded before index.js with `node --import` (Handbook §13), never imported by it. ESM runs every
+// Loaded before index.js with `bun --preload` (Handbook §13), never imported by it. ESM runs every
 // import before the importing module's own code, so a Sentry.init inside index.ts would run after
 // express and http had already loaded, too late to wrap them. Without that wrapping, errors still
 // arrive but lose the request they came from, and two concurrent requests can share one scope.
