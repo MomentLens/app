@@ -182,7 +182,7 @@ export function attendeeQueryOptions(eventId: string, filters: AttendeeFilters =
   };
 }
 
-// The pages stay in TanStack Query memory. No persistence, membership Realtime or direct table
+// The pages stay in TanStack Query memory. No persistence, live membership update or direct table
 // reads. The app's focus and network listeners refresh this query on foreground and reconnect.
 export function useAttendees(eventId: string, filters: AttendeeFilters = {}, enabled = true) {
   return useInfiniteQuery({ ...attendeeQueryOptions(eventId, filters), enabled });

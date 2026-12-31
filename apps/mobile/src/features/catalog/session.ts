@@ -4,7 +4,7 @@
 // While it is on:
 // - every API request is answered from fixtures (transport.ts), and any real `fetch` throws;
 // - the clock is frozen at FROZEN_NOW, so sub-event statuses never drift (spec §4.3);
-// - Realtime opens no channel (use-media-realtime.ts), and the query cache is never saved
+// - no live connection opens (use-live-updates.ts), and the query cache is never saved
 //   (query-client.ts), so neither a fixture nor a live change crosses into the real app;
 // - the auth store says a fixture user is signed in, or signed out for the signed-out screens. The
 //   stored Supabase session is left alone, and auto-refresh stops, so nothing signs it out.

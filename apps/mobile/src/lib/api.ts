@@ -1093,6 +1093,23 @@ export async function listChanges(
   return parseBody('GET /events/{eventId}/changes', response, ListChangesResponse);
 }
 
+// GET /events/{eventId}/live, the live connection of an open event (D-223): its address, and a token
+// for the Authorization header. features/event-shell/live-socket.ts opens it. `spent` is a token the
+// API has said ran out. A phone whose clock is behind still takes that one for good, and gets a new one.
+export async function liveConnection(
+  eventId: string,
+  owner: string,
+  spent?: string,
+): Promise<{ url: string; token: string }> {
+  if (!API_URL) {
+    throw new ApiError('EXPO_PUBLIC_API_URL is not set. Add it to apps/mobile/.env, then reload.');
+  }
+  let token = await accessToken(owner);
+  if (token === spent) token = await refreshedAccessToken(owner);
+  const base = API_URL.replace(/\/+$/, '').replace(/^http/, 'ws');
+  return { url: `${base}/events/${encodeURIComponent(eventId)}/live`, token };
+}
+
 // POST /events/{eventId}/media/images, for every active role (D-148).
 // Signs 1 to 50 media ids. Omitted ids are absent from the map.
 export async function getMediaImages(

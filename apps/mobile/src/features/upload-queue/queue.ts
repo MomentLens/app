@@ -346,7 +346,7 @@ function albumStates(queryKey: readonly unknown[], data: unknown): { id: string;
 // A fetched answer from GET /events/{eventId} or GET /events that shows an album open releases
 // that event's waiting_album photos (arch §4.3, D-161). Only a fetch counts: a setQueryData write
 // is marked manual, and a copy restored from disk or seeded from the Events list never arrives as
-// a success. Realtime on `event` only starts the fetch. Each answer is kept for the runner, which
+// a success. A live message only starts the fetch. Each answer is kept for the runner, which
 // checks it again after a waiting write in case the album opened during that pre-flight.
 function releaseOnOpenAlbum(event: QueryCacheNotifyEvent): void {
   if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return;

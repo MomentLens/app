@@ -48,10 +48,11 @@ export async function refreshMediaStatus(
   }
 }
 
-// Settles this account's queue after an answer from the change feed, for a change Realtime dropped
-// (D-216). The feed says only that a photo entered the album or left it, so the status read decides
-// what became of it, and finishes a move to Local Only that was waiting on its DELETE (D-160). A
-// photo whose state already fits the answer is not asked about, which is nearly every one.
+// Settles this account's queue after an answer from the change feed, the only word a phone gets of
+// what became of its photos (D-216, D-223). The feed says only that a photo entered the album or left
+// it, so the status read decides what became of it, and finishes a move to Local Only that was waiting
+// on its DELETE (D-160). A photo whose state already fits the answer is not asked about, which is
+// nearly every one.
 export async function settleFromFeed(
   store: QueueStore,
   userId: string,
@@ -66,63 +67,21 @@ export async function settleFromFeed(
   if (!mine.length && !answer.removed.length) return;
   const shown = new Set(mine.map((item) => item.id));
   const removed = new Set(answer.removed);
-  const unsettled = (await store.listForEvent(userId, eventId)).flatMap((item) => {
+  const items = await store.listForEvent(userId, eventId);
+  // The worker can finish before completion's answer reaches the phone. The feed names the photo once,
+  // so it is marked now. The runner's own write after it lands only on a photo still uploading.
+  for (const item of items) {
+    if (item.state !== 'uploading' || !item.mediaId || !shown.has(item.mediaId.toLowerCase())) {
+      continue;
+    }
+    if (!isCurrent()) return;
+    await store.update(userId, item.id, { state: 'published' }, ['uploading', 'uploaded']);
+  }
+  const unsettled = items.flatMap((item) => {
     const id = item.mediaId?.toLowerCase();
     if (id === undefined) return [];
     return removed.has(id) || (shown.has(id) && item.state === 'uploaded') ? [id] : [];
   });
   if (!unsettled.length || !isCurrent()) return;
   await refreshMediaStatus(store, userId, eventId, true, read, isCurrent, new Set(unsettled));
-}
-
-// One Realtime change to a `media` row, as My Media needs it (D-145, D-148). A DELETE carries no
-// row: under RLS its old record holds only the id.
-export interface MediaChange {
-  mediaId: string;
-  row: { uploaderUserId: string; processedAt: string | null; deletedAt: string | null } | null;
-}
-
-// Applies one Realtime change to this account's queue, the live counterpart of
-// refreshMediaStatus. Another uploader's row is skipped without reading the queue, since every
-// member's phone hears about every published photo. Each write names the states it may leave, as
-// the runner's do, so it never moves a photo the runner still holds anywhere but published.
-export async function applyMediaChange(
-  store: QueueStore,
-  userId: string,
-  eventId: string,
-  change: MediaChange,
-  isCurrent: () => boolean,
-): Promise<void> {
-  if (change.row !== null && change.row.uploaderUserId.toLowerCase() !== userId.toLowerCase()) {
-    return;
-  }
-  const mediaId = change.mediaId.toLowerCase();
-  const items = (await store.listForEvent(userId, eventId)).filter(
-    (item) => item.mediaId?.toLowerCase() === mediaId,
-  );
-  for (const item of items) {
-    if (!isCurrent()) return;
-    // A Local Only photo has left the server, even when its old media id comes back.
-    if (item.state === 'local_only') continue;
-    const finished = item.state === 'uploaded' || item.state === 'published';
-    const gone = change.row === null || change.row.deletedAt !== null;
-    // A published row holding a file is a move to Local Only waiting on its DELETE. The delete it
-    // asked for completes the move, and nothing else touches the download (D-160).
-    if (item.state === 'published' && Boolean(item.photoPath)) {
-      if (gone) await store.finishMove(userId, item.id);
-      continue;
-    }
-    if (change.row === null || change.row.deletedAt !== null) {
-      if (finished) await store.remove(userId, item.id);
-    } else if (change.row.processedAt !== null) {
-      // From uploading too: the worker can finish before completion's answer reaches the phone,
-      // and the runner's own write after it lands only on a photo still uploading.
-      if (item.state !== 'published') {
-        await store.update(userId, item.id, { state: 'published' }, ['uploading', 'uploaded']);
-      }
-    } else if (item.state === 'published') {
-      // The worker unpublished it after a job's third failure (D-108).
-      await store.update(userId, item.id, { state: 'uploaded' }, ['published']);
-    }
-  }
 }

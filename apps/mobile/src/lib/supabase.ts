@@ -4,8 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
 import { createMMKV, deleteMMKV, existsMMKV } from 'react-native-mmkv';
 
-// The app's Supabase client, for Auth and nothing else until Realtime on `media` and `event` joins
-// it (root invariant 14). Every table read and write goes through the API.
+// The app's Supabase client, for Auth and nothing else (root invariant 14). Every table read
+// and write goes through the API, and so do live updates (D-223).
 
 // Read with dot notation, the only form Expo inlines at build time. Anyone holding the APK can read
 // both, which is fine for the publishable key and never fine for the secret one.
