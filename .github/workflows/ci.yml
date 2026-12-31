@@ -243,8 +243,9 @@ jobs:
 
   dev-project:
     # The "main: CI" ruleset requires this job by name (D-149), so it keeps its name and reports on
-    # every PR. It runs test:rls's RLS file (D-106) and the worker's SQL test (D-123) against a
-    # throwaway Postgres from the image the dev server runs, with a committed auth.uid() shim and a
+    # every PR. It runs test:rls's RLS file (D-106), on Node and on Bun, asks every GET route on both
+    # and compares the answers (D-222), and runs the worker's SQL test (D-123), all against a throwaway
+    # Postgres from the image the dev server runs, with a committed auth.uid() shim and a
     # stand-in for the Auth endpoints the tests call (scripts/localdb.mjs, D-195, D-197). It never
     # reaches the dev project and holds no secret. The Realtime delivery test and r2-bucket.test.ts
     # need the real services, so the developer runs them through the tunnel (hb §13.4). A PR that
