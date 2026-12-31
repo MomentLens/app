@@ -20,6 +20,16 @@ import { describe, test } from 'node:test';
 const source = readFileSync(new URL('deploy.sh', import.meta.url), 'utf8');
 const posix = { skip: process.platform === 'win32' && 'deploy.sh runs on the server only' };
 
+const pins = (node, bun) =>
+  JSON.stringify({
+    devEngines: {
+      runtime: [
+        { name: 'node', version: node },
+        { name: 'bun', version: bun },
+      ],
+    },
+  });
+
 const world = (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'momentlens-deploy-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -38,6 +48,7 @@ const world = (t) => {
     '/var/lib/momentlens-deploy': at('state'),
     '/etc/systemd/system': at('units'),
     '/usr/local/bin/node': at('bin/node'),
+    '/usr/local/bin/bun': at('bin/bun'),
     '/var/lib/momentlens-files': at('files'),
   }).reduce((s, [from, to]) => {
     assert.ok(s.includes(from), `deploy.sh no longer names ${from}`);
@@ -64,7 +75,7 @@ const world = (t) => {
     return git(origin, 'rev-parse', 'HEAD');
   };
   const first = commit({
-    'package.json': '{"devEngines":{"runtime":{"version":"26.1.0"}}}',
+    'package.json': pins('26.1.0', '1.5.0'),
     'worker/.python-version': '3.14\n',
     'worker/requirements.txt': '',
     'worker/app/main.py': '',
@@ -78,7 +89,7 @@ const world = (t) => {
   put(at('app/worker/.venv/bin/python'), '#!/bin/sh\necho Python 3.14.2\n', 0o755);
   put(at('etc/api.env'), 'PORT=3000\n');
   put(at('etc/repo'), `${origin}\n`);
-  put(at('units/momentlens-api.service'), '');
+  put(at('units/momentlens-api.service'), `[Service]\nExecStart=${at('bin/bun')} dist/index.js\n`);
   put(at('units/momentlens-worker.service'), '');
   put(at('applied'), '20260101000000\n');
 
@@ -87,6 +98,7 @@ const world = (t) => {
   const broken = `[ "$(cat '${at('app/broken')}' 2>/dev/null)" =`;
   bin('id', 'echo 0');
   bin('node', 'echo v26.1.0');
+  bin('bun', 'echo 1.5.0');
   bin('sleep', ':');
   bin(
     'systemctl',
@@ -294,29 +306,44 @@ echo v26.1.0
     assert.equal(calls.match(/build/g).length, 1);
   });
 
-  test('a missing migration, another Node or an old server changes nothing', posix, async (t) => {
-    const w = world(t);
-    const refused = async (why, ...args) => {
-      const { code, text, calls } = await w.deploy('--branch', 'main', ...args);
-      assert.equal(code, 1);
-      assert.match(text, why);
-      assert.equal(calls, '', 'no service was touched');
-      assert.equal(w.head(), w.first);
-    };
-    w.commit({ 'supabase/migrations/20260202000000_b.sql': '' });
-    await refused(/The database lacks: 20260202000000_b\.sql\..*migrate --push/);
-    w.put(w.at('applied'), '20260101000000\n20260202000000\n');
+  test(
+    'a missing migration, another runtime or an old server changes nothing',
+    posix,
+    async (t) => {
+      const w = world(t);
+      const refused = async (why, ...args) => {
+        const { code, text, calls } = await w.deploy('--branch', 'main', ...args);
+        assert.equal(code, 1);
+        assert.match(text, why);
+        assert.equal(calls, '', 'no service was touched');
+        assert.equal(w.head(), w.first);
+      };
+      w.commit({ 'supabase/migrations/20260202000000_b.sql': '' });
+      await refused(/The database lacks: 20260202000000_b\.sql\..*migrate --push/);
+      w.put(w.at('applied'), '20260101000000\n20260202000000\n');
 
-    w.commit({ 'package.json': '{"devEngines":{"runtime":{"version":"27.0.0"}}}' });
-    await refused(/pins Node 27\.0\.0 and this server has v26\.1\.0\. Run scripts\/provision\.sh/);
-    w.commit({ 'package.json': '{"devEngines":{"runtime":{"version":"26.1.0"}}}' });
-    w.commit({ 'worker/.python-version': '3.15\n' });
-    await refused(/pins Python 3\.15/);
-    w.commit({ 'worker/.python-version': '3.14\n' });
+      w.commit({ 'package.json': pins('27.0.0', '1.5.0') });
+      await refused(
+        /pins Node 27\.0\.0 and this server has v26\.1\.0\. Run scripts\/provision\.sh/,
+      );
+      w.commit({ 'package.json': pins('26.1.0', '1.6.0') });
+      await refused(/pins Bun 1\.6\.0 and this server has 1\.5\.0\. Run scripts\/provision\.sh/);
+      w.commit({ 'package.json': pins('26.1.0', '1.5.0') });
+      const unit = readFileSync(w.at('units/momentlens-api.service'), 'utf8');
+      w.put(
+        w.at('units/momentlens-api.service'),
+        unit.replace(w.at('bin/bun'), `${w.at('bin/node')} --import ./dist/instrument.js`),
+      );
+      await refused(/does not start the API on Bun\. Run scripts\/provision\.sh/);
+      w.put(w.at('units/momentlens-api.service'), unit);
+      w.commit({ 'worker/.python-version': '3.15\n' });
+      await refused(/pins Python 3\.15/);
+      w.commit({ 'worker/.python-version': '3.14\n' });
 
-    rmSync(w.at('etc/api.env'));
-    await refused(/set up before S-41\. Run scripts\/provision\.sh once/);
-  });
+      rmSync(w.at('etc/api.env'));
+      await refused(/set up before S-41\. Run scripts\/provision\.sh once/);
+    },
+  );
 
   test(
     "root runs the branch's own script from GitHub, never the one in the checkout",

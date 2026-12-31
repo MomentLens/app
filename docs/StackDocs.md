@@ -13,6 +13,7 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 | Dependency | Pin | Docs | Migration guide | llms.txt |
 |---|---|---|---|---|
 | node | 26.13.1 | https://nodejs.org/docs/v26.13.1/api/ | - | - |
+| bun | 1.5.0 | https://bun.com/docs | - | https://bun.com/llms.txt |
 | pnpm | 12.23.0 | https://pnpm.io/motivation | - | - |
 | python | 3.14 | https://docs.python.org/3.14/ | https://docs.python.org/3.14/whatsnew/3.14.html | - |
 

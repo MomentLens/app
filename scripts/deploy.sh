@@ -4,8 +4,8 @@
 # answer /health, it goes back to the last version that did and exits 1.
 #
 # It installs no system packages, writes no secrets, and leaves nginx and TLS alone. It stops before
-# it changes anything when a pinned Node or Python differs from the server's, or when the branch
-# holds a migration the database lacks.
+# it changes anything when a pinned Node, Bun or Python differs from the server's, when the API's unit
+# does not start Bun, or when the branch holds a migration the database lacks.
 #
 # It runs as root, so root runs only copies that no service can edit (D-213). provision.sh installs
 # this file as /usr/local/sbin/momentlens-deploy, and that copy fetches the branch's own deploy.sh
@@ -111,11 +111,22 @@ fi
 
 # --- Checks that change nothing -------------------------------------------------------
 
-want_node="$(git_root show FETCH_HEAD:package.json |
-  python3 -c 'import json,sys; print(json.load(sys.stdin)["devEngines"]["runtime"]["version"])')"
+# The version the branch's package.json pins for a runtime.
+pinned() {
+  git_root show FETCH_HEAD:package.json | python3 -c 'import json, sys
+print(next(r["version"] for r in json.load(sys.stdin)["devEngines"]["runtime"] if r["name"] == sys.argv[1]))' "$1"
+}
+want_node="$(pinned node)"
 have_node="$(/usr/local/bin/node --version 2>/dev/null || true)"
 [ "$have_node" = "v$want_node" ] ||
   die "$BRANCH pins Node $want_node and this server has ${have_node:-none}. Run scripts/provision.sh. Nothing was changed."
+want_bun="$(pinned bun)"
+have_bun="$(/usr/local/bin/bun --version 2>/dev/null || true)"
+[ "$have_bun" = "$want_bun" ] ||
+  die "$BRANCH pins Bun $want_bun and this server has ${have_bun:-none}. Run scripts/provision.sh. Nothing was changed."
+# A unit from before D-221 would run the new build on Node and say nothing.
+grep -q '^ExecStart=/usr/local/bin/bun ' /etc/systemd/system/momentlens-api.service ||
+  die "momentlens-api.service does not start the API on Bun. Run scripts/provision.sh. Nothing was changed."
 
 if [ "$SKIP_WORKER" -eq 0 ]; then
   want_python="$(git_root show FETCH_HEAD:worker/.python-version | tr -d '[:space:]')"
