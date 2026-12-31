@@ -193,7 +193,7 @@ A pilot for S-62, a hint and not its result. One process of each version on the 
 
 ### 3.7 Six versions of the API on the dev server, 2026-12-31 (S-62)
 
-**Express on Bun wins by D-220's rule.** It took work done and memory from today's API and lost nothing. This is the run to quote; sections 3.5 and 3.6 are the Mac's. `bench/results/2026-12-31-d9e33fa-ab-dev-server.json` has every number. 24 rounds of 4 s turns at 400 requests a second, and 12 rounds with 800 connections. The API, k6 and Postgres kept to their own vCPUs. The change is from the version each differs from in one thing, with its 95% range.
+**Express on Bun wins by D-220's rule.** It took work done and memory from today's API and lost nothing. This is the run to quote; sections 3.5 and 3.6 are the Mac's. `bench/results/2026-12-31-d9e33fa-ab-dev-server.json` holds the medians, the changes and the gates. Top speed, P50, P99 and Postgres's own share were worked out from the run's separate turns, which are not in git. 24 rounds of 4 s turns at 400 requests a second, and 12 rounds with 800 connections. The API, k6 and Postgres kept to their own vCPUs. The change is from the version each differs from in one thing, with its 95% range.
 
 | Version | API and Postgres CPU a request | P95 | Memory, loaded | P95, 800 connections | API CPU a request, database faked | Top speed alone, a second |
 |---|---:|---:|---:|---:|---:|---:|
@@ -207,10 +207,13 @@ A pilot for S-62, a hint and not its result. One process of each version on the 
 
 - **The frameworks gain nothing here.** On the Mac, Hono and Elysia used 13 to 14% less API CPU than Express on Bun. On the server they use the same. Nobody has found out why. The server's numbers count, because the API runs there.
 - **Bun's gain in P95 is not counted as won.** It is large, but the noise between today's API and its twin was larger still on some rounds.
-- **Kept photo counts save the most CPU,** in Postgres: 1,405 µs a request against 2,007. They are not a stack, so they ship in a slice of their own (D-220).
+- **Kept photo counts save the most CPU,** in Postgres: 1,402 µs a request against 2,005, medians. They are not a stack, so they ship in a slice of their own (D-220).
 - All six passed the gates on the server: 69 requests with the same answers, 10 freezes of the database with the slowest answer back in 961 ms, and a clean stop.
 - The VM had 111 to 124 CPU credits at every minute, so it never slowed down. Most versions used more CPU in the first 8 rounds than after. Without those rounds the changes in work done, memory and API CPU have the same verdicts.
 - The API and k6 ran on two threads of one physical core, so these times are higher than the API has alone. k6 sent every version the same requests.
+- P50 and P99 on the whole server: 3.1 and 52.5 ms for today's API, 2.4 and 10.3 ms for Express on Bun, 2.7 and 10.5 ms for Hono, 2.7 and 10.8 ms for Elysia, 2.4 and 9.8 ms for Bun's Postgres client.
+- **Cost, for the six measured calls only.** Express on Bun changes no API code. Hono changes or adds 445 lines in 7 files and one package, Elysia 599 lines in 7 files and one package, and Bun's client 56 lines in 2 files and none. Nobody counted the API tests that would need changes.
+- **Room to improve was not measured.** The scorecard asks for a profile that splits the API's CPU between the framework, the client and our own code, and no run took one. It is not scored, and it only settles a close call, which this was not.
 
 ## 4. Stress runs
 
