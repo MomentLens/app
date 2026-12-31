@@ -2151,14 +2151,49 @@ export const BUGS = [
   {
     id: 'sql-album-counts-unprocessed',
     inv: [1],
-    what: "The album's counts include unprocessed photos",
+    what: "A filtered album's counts include unprocessed photos",
     fn: 'list_album',
     find: `where m.event_id = p_event_id
         and m.processed_at is not null
 `,
     put: `where m.event_id = p_event_id
 `,
-    tests: 'pages every published row once',
+    tests: 'S-87',
+  },
+  {
+    id: 'sql-stored-count-unprocessed',
+    inv: [1],
+    what: 'The stored count keeps a photo the worker took back down',
+    fn: 'keep_media_count',
+    find: "where tg_op <> 'DELETE' and new.processed_at is not null and new.deleted_at is null",
+    put: "where tg_op <> 'DELETE' and new.deleted_at is null",
+    tests: 'S-87',
+  },
+  {
+    id: 'sql-stored-count-deletion',
+    inv: [1],
+    what: 'The stored count keeps a deleted photo',
+    fn: 'keep_media_count',
+    find: "where tg_op <> 'DELETE' and new.processed_at is not null and new.deleted_at is null",
+    put: "where tg_op <> 'DELETE' and new.processed_at is not null",
+    tests: 'S-87',
+  },
+  {
+    id: 'sql-stored-count-move',
+    inv: [1],
+    what: 'The stored count stays with the sub-event a photo has left',
+    fn: 'keep_media_count',
+    find: 'select new.event_id, new.sub_event_id, 1',
+    put: "select new.event_id, case when tg_op = 'UPDATE' then old.sub_event_id else new.sub_event_id end, 1",
+    tests: 'S-87',
+  },
+  {
+    id: 'sql-stored-count-hard-delete',
+    inv: [1],
+    what: 'The stored count keeps a photo whose row is gone',
+    plant: 'alter table public.media disable trigger keep_media_count_on_delete;',
+    undo: 'alter table public.media enable trigger keep_media_count_on_delete;',
+    tests: 'S-87',
   },
   {
     id: 'sql-album-lists-unprocessed',
