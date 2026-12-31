@@ -15,6 +15,7 @@ export * from './health';
 export * from './image';
 export * from './invite';
 export * from './join-request';
+export * from './live';
 export * from './media';
 export * from './profile';
 export * from './push';

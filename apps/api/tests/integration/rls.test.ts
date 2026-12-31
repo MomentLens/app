@@ -15,6 +15,7 @@ import {
   SETTINGS,
 } from './rls/harness';
 import { registerInviteRlsTests } from './rls/invites';
+import { registerLiveRlsTests } from './rls/live';
 import { registerMediaRlsTests } from './rls/media';
 import { registerMediaCountRlsTests } from './rls/media-count';
 import { registerPrivacyRlsTests } from './rls/privacy';
@@ -71,5 +72,6 @@ if (project === null) {
     registerS41HardeningRlsTests(eventHarness);
     registerChangeRlsTests(eventHarness);
     registerMediaCountRlsTests(eventHarness);
+    registerLiveRlsTests(eventHarness);
   });
 }
