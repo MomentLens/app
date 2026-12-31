@@ -9,6 +9,7 @@ import { Trend } from 'k6/metrics';
 
 import { ROUTES } from './lib/api.js';
 import { config, number, pick } from './lib/config.js';
+import { connectionLine } from './lib/live.mjs';
 import { runPhone, scriptErrors } from './lib/phone.js';
 import {
   arrivalMs,
@@ -69,7 +70,7 @@ const loopDelay = new Trend('load_loop_delay', true);
 
 // Every rule passes. k6 keeps a number per step only for the names that a rule mentions.
 function thresholds() {
-  const rules = {};
+  const rules = { 'http_req_duration{server:api}': ['p(95)>=0'] };
   for (let step = 1; step <= plan.steps; step += 1) {
     const at = `{phase:${step}}`;
     for (const ep of parts) {
@@ -77,20 +78,19 @@ function thresholds() {
       rules[`http_req_failed{ep:${ep},phase:${step}}`] = ['rate>=0'];
     }
     rules[`http_req_failed${at}`] = ['rate>=0'];
+    rules[`http_req_duration{server:api,phase:${step}}`] = ['p(95)>=0'];
     rules[`load_loop_delay${at}`] = ['p(95)>=0'];
-    for (const name of ['http_reqs', 'uploads_completed', 'upload_failures', ...realtimeCounts]) {
+    for (const name of ['http_reqs', 'uploads_completed', 'upload_failures', ...liveCounts]) {
       rules[`${name}${at}`] = ['count>=0'];
     }
     rules[`realtime_join_duration${at}`] = ['p(95)>=0'];
-    rules[`realtime_delivery_lag${at}`] = ['p(95)>=0'];
   }
   return rules;
 }
-const realtimeCounts = [
+const liveCounts = [
   'realtime_sockets_opened',
   'realtime_sockets_refused',
   'realtime_server_closes',
-  'realtime_channel_errors',
 ];
 const parts = ['event', 'sub_events', 'album_page', 'images'];
 if (config.feed) parts.push('changes');
@@ -117,7 +117,10 @@ export const options = {
 };
 
 export function setup() {
-  return { t0: Date.now() + 2000 };
+  const t0 = Date.now() + 2000;
+  // live.mjs reads this line, the ones each phone writes below and cleanup.mjs's from the log.
+  console.log(`start ${t0}`);
+  return { t0 };
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
@@ -151,7 +154,16 @@ async function onePhone({ i, t0, endAt, phaseNow }) {
     userId: `phone ${p}`,
     signedInAt: Date.now(),
   };
-  const jobs = [runPhone({ phaseNow, endAt, session, event: events[event] })];
+  const jobs = [
+    runPhone({
+      phaseNow,
+      endAt,
+      session,
+      event: events[event],
+      onConnection: (connection) => console.log(connectionLine(connection)),
+      onRefused: (why) => console.log(`refused ${why}`),
+    }),
+  ];
   if (isUploader(p, share)) jobs.push(keepUploading({ p, account, session, endAt, phaseNow }));
   await Promise.all(jobs);
 }
@@ -198,7 +210,7 @@ export function handleSummary(data) {
     share,
     maxUploads,
     plan,
-    realtime: config.realtime,
+    live: config.live,
     routes: Object.fromEntries(parts.map((ep) => [ep, ROUTES[ep]])),
   };
   return { [`results/${runId}-k6.json`]: JSON.stringify({ settings, data }) };

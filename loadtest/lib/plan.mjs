@@ -6,9 +6,12 @@
 // events, never fuller ones.
 export const GUESTS_PER_EVENT = 150;
 
-// One test account is the phone of ten Guests, one in each of ten events, so 25,000 phones need
-// 2,550 sign-ups. The API sees a different membership each time, and every event still has 150.
-export const EVENTS_PER_ACCOUNT = 10;
+// One test account is the phone of five Guests, one in each of five events, so 25,000 phones need
+// 5,100 sign-ups. The API sees a different membership each time, and every event still has 150. Not
+// more than five: the API keeps 10 live connections an account and closes the oldest past that
+// (apps/api/src/live/hub.ts). When a network fails, all five phones connect again before the API has
+// noticed that the first five connections are gone.
+export const EVENTS_PER_ACCOUNT = 5;
 
 // Phone p, counted from 0 over the whole run: its event, and the account signed in on it.
 export function phoneAt(p) {
@@ -17,7 +20,7 @@ export function phoneAt(p) {
   return { event, slot, account: firstAccount(event) + slot };
 }
 
-// Ten events in a row share one block of 150 accounts.
+// Five events in a row share one block of 150 accounts.
 export function firstAccount(event) {
   return Math.floor(event / EVENTS_PER_ACCOUNT) * GUESTS_PER_EVENT;
 }

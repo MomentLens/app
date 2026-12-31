@@ -3,7 +3,7 @@
 // the app uses, and records them in loadtest/.seed/<host>.json for guests.js. Safe to run again:
 // it keeps what the file already holds and adds only what is missing. README.md, "Seeding".
 //
-// With --phones it prepares a stress run instead: a second file, accounts that each join ten events
+// With --phones it prepares a stress run instead: a second file, accounts that each join five events
 // (lib/plan.mjs), check-ins for the phones that upload, and a fresh sign-in for every account.
 //
 // Usage: SUPABASE_PUBLISHABLE_KEY=... node loadtest/seed.mjs --guests 300 [options]
@@ -36,6 +36,7 @@ const { values: args } = parseArgs({
     phones: { type: 'string' },
     'upload-share': { type: 'string', default: '0.05' },
     'base-url': { type: 'string', default: 'https://api.momentlens.me' },
+    'auth-url': { type: 'string' },
     concurrency: { type: 'string', default: '16' },
     'photos-per-event': { type: 'string', default: '0' },
     'upload-budget': { type: 'string', default: '1000' },
@@ -54,7 +55,7 @@ function count(name, min) {
 
 if ((args.guests === undefined) === (args.phones === undefined)) {
   console.error('Usage: node loadtest/seed.mjs --guests N | --phones N [--upload-share 0.05]');
-  console.error('       [--base-url URL] [--concurrency 16]');
+  console.error('       [--base-url URL] [--auth-url URL] [--concurrency 16]');
   console.error('       [--photos-per-event 0] [--upload-budget 1000] [--new-events]');
   process.exit(2);
 }
@@ -65,6 +66,9 @@ const concurrency = count('concurrency', 1);
 const photosPerEvent = count('photos-per-event', 0);
 const uploadBudget = count('upload-budget', 0);
 const baseUrl = args['base-url'].replace(/\/+$/, '');
+// Where sign-ins and sign-ups go. run-stress.mjs passes the server's inside address, because nginx
+// lets one outside address sign in 60 times a minute (D-213).
+const authUrl = (args['auth-url'] ?? baseUrl).replace(/\/+$/, '');
 const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 if (!publishableKey) {
   console.error('Set SUPABASE_PUBLISHABLE_KEY (README, "Setup").');
@@ -80,7 +84,7 @@ const seedFile = join(here, '.seed', `${host}${phones === null ? '' : '-phones'}
 const tokenFile = seedFile.replace(/\.json$/, '-tokens.json');
 
 // Where the two kinds of run differ. A ladder run has one account per guest and checks every one
-// in. A stress run reuses each account, and one Admin, across ten events.
+// in. A stress run reuses each account, and one Admin, across five events.
 const shape =
   phones === null
     ? {
@@ -154,7 +158,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // One HTTP call, retried on a network failure, a 429 or a 5xx. Returns { status, body }. A PUT to
 // R2 whose first answer was lost gets a 412 on the retry: the object is stored (D-212).
 async function call(method, path, { token, body, auth = false, raw, contentType } = {}) {
-  const url = path.startsWith('http') ? path : `${baseUrl}${path}`;
+  const url = path.startsWith('http') ? path : `${auth ? authUrl : baseUrl}${path}`;
   const headers = {};
   if (auth) headers.apikey = publishableKey;
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -316,6 +320,7 @@ async function createEvent(slot, admin) {
     subEventIds: subEvents.subEvents.map((subEvent) => subEvent.id),
     inviteToken: guestInvite.token,
     guestStart: shape.guestStart(slot),
+    admin: shape.admin(slot),
     joined: 0,
     verified: 0,
   };

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { loggedMedia } from './cleanup.mjs';
 import { findBreak, readRun, stressMarkdown } from './lib/breaks.mjs';
+import { connectionLine, judgeLive, p95, readLog } from './lib/live.mjs';
 import {
   accountCount,
   arrivalMs,
@@ -15,18 +16,20 @@ import {
   totalSeconds,
   uploadPaceMs,
 } from './lib/plan.mjs';
-import { busiestBySteps, shortages } from './run-stress.mjs';
+import { busiestBySteps, clockAhead, peakMemoryMb, shortages } from './run-stress.mjs';
 
 const plan = { steps: 4, stepSeconds: 30, holdSeconds: 60 };
 
-test('25,000 phones need 167 events of at most 150 and 2,550 accounts', () => {
+test('25,000 phones need 167 events of at most 150 and 5,100 accounts', () => {
   assert.equal(eventCount(25_000), 167);
-  assert.equal(accountCount(25_000), 2550);
+  assert.equal(accountCount(25_000), 5100);
   const inEvent = new Map();
   const seen = new Set();
+  const byAccount = new Map();
   let highest = 0;
   for (let p = 0; p < 25_000; p += 1) {
     const { event, account } = phoneAt(p);
+    byAccount.set(account, (byAccount.get(account) ?? 0) + 1);
     inEvent.set(event, (inEvent.get(event) ?? 0) + 1);
     seen.add(`${event} ${account}`);
     highest = Math.max(highest, account);
@@ -36,6 +39,9 @@ test('25,000 phones need 167 events of at most 150 and 2,550 accounts', () => {
   // No account is twice in one event, where the API would count one Guest.
   assert.equal(seen.size, 25_000);
   assert.equal(highest + 1, accountCount(25_000));
+  // The API closes an account's oldest live connection past ten. Every phone can hold one that has
+  // died and open another.
+  assert.ok(Math.max(...byAccount.values()) * 2 <= 10);
 });
 
 test('accountCount covers the highest account of any phone count', () => {
@@ -162,6 +168,183 @@ test('a machine too small for the run is named before it starts', () => {
   );
   assert.deepEqual(shortages({ phones: 12_500, uploaders: 625 }, raised), []);
   assert.deepEqual(shortages({ phones: 3000, uploaders: 150 }, mac), []);
+  // S-66's largest run, on the 8 GB Mac with the limits RAISE prints (D-224).
+  const agreed = { files: 60_000, ports: 55_536, memoryMb: 4915 };
+  assert.deepEqual(shortages({ phones: 14_000, uploaders: 700 }, agreed), []);
+});
+
+const EVENT = '99999999-8888-7777-6666-555555555555';
+const logged = (lines) =>
+  readLog(
+    lines
+      .map((msg) => `time="2027-01-01T19:00:00+05:00" level=info msg="${msg}" source=console`)
+      .join('\n'),
+  );
+const connected = (heard, more = {}) =>
+  connectionLine({
+    eventId: EVENT,
+    openedAt: 10_000,
+    closedAt: 60_000,
+    code: 1000,
+    heard,
+    ...more,
+  });
+const photosAt = (...times) => times.map((at, i) => ({ eventId: EVENT, number: i + 1, at }));
+
+test('a live connection survives the log, with what it heard and why others were refused', () => {
+  const { startedAt, connections, refusals } = logged([
+    'start 5000',
+    connected([
+      [1, 500],
+      [null, 700],
+      [2, 900],
+    ]),
+    connected([], { code: 4503 }),
+    'refused websocket: bad handshake',
+    'refused websocket: bad handshake',
+    'media 11111111-2222-3333-4444-555555555555 99999999-8888-7777-6666-555555555555 42',
+  ]);
+  assert.equal(startedAt, 5000);
+  assert.deepEqual(
+    [...connections[0].heard],
+    [
+      [1, 10_500],
+      [2, 10_900],
+    ],
+  );
+  assert.deepEqual(connections[0].catchUps, [10_700]);
+  assert.deepEqual([connections[1].code, connections[1].heard.size], [4503, 0]);
+  assert.deepEqual(refusals, { 'websocket: bad handshake': 2 });
+  // cleanup.mjs reads the same log, and must take no connection for a photo.
+  assert.deepEqual(loggedMedia(connected([[1, 500]])), []);
+});
+
+test('an update nobody told an open phone about is lost, and one before or after is not', () => {
+  const published = photosAt(9000, 12_000, 30_000, 58_000);
+  const judge = (...lines) => judgeLive(logged(['start 0', ...lines]), published, { plan });
+  // Number 1 came before the connection and 4 in its last 5 s.
+  assert.deepEqual(
+    (({ expected, lost, caughtUp }) => [expected, lost, caughtUp])(judge(connected([[2, 2100]]))),
+    [2, 1, 0],
+  );
+  // The API said it may have missed something, and the phone then asked the feed.
+  const caught = judge(
+    connected([
+      [2, 2100],
+      [null, 25_000],
+    ]),
+  );
+  assert.deepEqual([caught.lost, caught.caughtUp], [0, 1]);
+  // A catch_up from before the photo says nothing about it.
+  assert.equal(
+    judge(
+      connected([
+        [2, 2100],
+        [null, 5000],
+      ]),
+    ).lost,
+    1,
+  );
+  // Two phones are judged apart.
+  const two = judge(
+    connected([
+      [2, 2100],
+      [3, 20_100],
+    ]),
+    connected([]),
+  );
+  assert.deepEqual([two.expected, two.lost, two.heard], [4, 2, 2]);
+});
+
+test('delivery is timed on one clock, and by the step it arrived in', () => {
+  const run = logged([
+    'start 0',
+    connected([
+      [1, 2300],
+      [2, 25_400],
+    ]),
+  ]);
+  // The server's clock runs 200 ms ahead, so it says 12,200 for this machine's 12,000.
+  const live = judgeLive(run, photosAt(12_200, 35_200), { plan, clockAheadMs: 200 });
+  assert.equal(live.lost, 0);
+  assert.equal(live.lagP95, 400);
+  assert.deepEqual(live.byStep, { 1: { count: 1, p95: 300 }, 2: { count: 1, p95: 400 } });
+  assert.equal(p95(Array.from({ length: 100 }, (_, i) => 100 - i)), 95);
+  assert.equal(p95([]), null);
+});
+
+test('a change that a later one replaced is still judged, and one nobody can place is named', () => {
+  // No photo holds 2 any more, but the first phone heard it. Nobody heard 3, and no photo holds it.
+  const published = [
+    { eventId: EVENT, number: 1, at: 12_000 },
+    { eventId: EVENT, number: 4, at: 40_000 },
+  ];
+  const all = connected([
+    [1, 2100],
+    [2, 10_000],
+    [4, 30_100],
+  ]);
+  const live = judgeLive(
+    logged([
+      'start 0',
+      all,
+      connected([
+        [1, 2100],
+        [4, 30_100],
+      ]),
+    ]),
+    published,
+    {
+      plan,
+    },
+  );
+  assert.deepEqual([live.lost, live.unknown, live.heard], [1, 1, 4]);
+});
+
+test("the result holds a run against D-224's marks", () => {
+  const values = {
+    'http_req_duration{server:api}': { 'p(95)': 210 },
+    'realtime_sockets_opened{phase:1}': { count: 100 },
+  };
+  const small = { steps: 1, stepSeconds: 60, holdSeconds: 0 };
+  const result = (phones, heard) => {
+    const live = judgeLive(logged(['start 0', connected(heard)]), photosAt(12_000), {
+      plan: small,
+    });
+    return stressMarkdown(readRun(runData(values), { phones, plan: small, routes: {}, live }), {
+      ...{ title: 'Run', refusals: { 'bad handshake': 3 }, apiMemoryMb: 312 },
+    });
+  };
+  const good = result(100, [[1, 2508]]);
+  assert.match(good, /open at the end \| 100 of 100 \| every phone, met/);
+  assert.match(good, /lost \| 0 of 1 \| none, met/);
+  assert.match(good, /508 ms \| 508 ms or less, met/);
+  assert.match(good, /210 ms \| under 300 ms, met/);
+  assert.match(good, /bad handshake: 3/);
+  assert.match(good, /312 MB/);
+  assert.match(result(101, [[1, 2509]]), /100 of 101 \| every phone, \*\*missed\*\*/);
+  assert.match(result(100, [[1, 2509]]), /509 ms \| 508 ms or less, \*\*missed\*\*/);
+  assert.match(result(100, []), /1 of 1 \| none, \*\*missed\*\*/);
+});
+
+test("the server's clock is read from the quickest answer", () => {
+  assert.equal(
+    clockAhead([
+      { sent: 1000, back: 1400, server: 1900 },
+      { sent: 2000, back: 2040, server: 2070 },
+    ]),
+    50,
+  );
+});
+
+test("the API's highest memory is read from the samples", () => {
+  const csv = [
+    '00:00:05,unit_cpu_pct,momentlens-api,40.0,mem_bytes=104857600',
+    '00:00:10,unit_cpu_pct,momentlens-api,41.0,mem_bytes=209715200',
+    '00:00:10,unit_cpu_pct,momentlens-worker,90.0,mem_bytes=999999999',
+  ].join('\n');
+  assert.equal(peakMemoryMb(csv, 'momentlens-api'), 200);
+  assert.equal(peakMemoryMb('', 'momentlens-api'), null);
 });
 
 test('server samples go to their step, across midnight too', () => {

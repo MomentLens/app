@@ -39,7 +39,7 @@ export function summaryMarkdown(data, { config, runId, holdEndpoints, wholeRunEn
   lines.push(
     `- Uploads: ${config.uploads ? `${config.uploadsPerMinute} a minute per event` : 'off'}`,
   );
-  lines.push(`- Realtime: ${config.realtime ? 'on' : 'off'}`);
+  lines.push(`- Live connections: ${config.live ? 'on' : 'off'}`);
   lines.push(
     `- Requests a second in the hold: ${
       holdRequests ? (holdRequests.count / config.holdSeconds).toFixed(1) : '-'
@@ -64,26 +64,18 @@ export function summaryMarkdown(data, { config, runId, holdEndpoints, wholeRunEn
   for (const ep of holdEndpoints) row(ep, 'hold', ',phase:hold');
   for (const ep of wholeRunEndpoints) row(ep, 'whole run', '');
   lines.push('');
-  if (config.realtime) {
+  if (config.live) {
     const join = metric(data, 'realtime_join_ok');
     const joinTime = metric(data, 'realtime_join_duration');
     const closes = metric(data, 'realtime_server_closes');
-    const errors = metric(data, 'realtime_channel_errors');
-    const lag = metric(data, 'realtime_delivery_lag{phase:hold}');
     const messages = metric(data, 'realtime_media_messages{phase:hold}');
-    lines.push('| Realtime | Value |');
+    lines.push('| Live connections | Value |');
     lines.push('|---|---|');
+    lines.push(`| Opened | ${pct(join && join.rate)} of ${join ? join.passes + join.fails : 0} |`);
+    lines.push(`| Time to open P95 | ${ms(joinTime && joinTime['p(95)'])} |`);
+    lines.push(`| Closed by the server or lost | ${closes ? closes.count : 0} |`);
     lines.push(
-      `| Joins that succeeded | ${pct(join && join.rate)} of ${join ? join.passes + join.fails : 0} |`,
-    );
-    lines.push(`| Join reply P95 | ${ms(joinTime && joinTime['p(95)'])} |`);
-    lines.push(`| Sockets the server closed | ${closes ? closes.count : 0} |`);
-    lines.push(`| Channel errors | ${errors ? errors.count : 0} |`);
-    lines.push(
-      `| Delivery lag P95 / P99 (hold) | ${ms(lag && lag['p(95)'])} / ${ms(lag && lag['p(99)'])} |`,
-    );
-    lines.push(
-      `| Media messages a second to these phones (hold) | ${
+      `| Album updates a second to these phones (hold) | ${
         messages ? (messages.count / config.holdSeconds).toFixed(1) : '-'
       } |`,
     );
