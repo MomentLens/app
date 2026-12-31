@@ -74,12 +74,13 @@ These fail **silently**. Wrong code here looks correct, throws nothing, and pass
 
 ## Surfaces that get a human read before merging
 
-These four fail silently when they are wrong, so a person reads them and each has a negative test. Who reads them, and when `/code-review` is needed, is hb §12 (D-68, D-117, D-200).
+These five fail silently when they are wrong, so a person reads them and each has a negative test. Who reads them, and when `/code-review` is needed, is hb §12 (D-68, D-117, D-200).
 
 - Any RLS policy
 - The image-serving endpoint's authorization check
 - The upload queue's state machine
 - Auth and invite-token handling
+- The live socket's subscribe check, once S-66 builds it (D-192, D-223)
 
 ---
 
@@ -160,4 +161,4 @@ The developer may be new to this codebase, to React Native and to git, and may w
 - **`docs/ARCHITECTURE.md` belongs to Ukasha.** Change it only to record a decision Ukasha made or what merged code does, in the same PR. If code and that file disagree, stop and ask (D-75).
 - **Project facts go in `docs/`, never only in an agent's memory**, which the other two developers' agents cannot see.
 - **Slice work starts with `/slice S-XX`** (`$slice S-XX` in Codex; the template at the end of `docs/WorkSlices.md` in any other tool). Its first product is a read-back, and nothing is written until that is answered. The skill holds the stages, the decision ledger and the reply format. A dependency is done when its issue is closed.
-- Small conventional commits (`feat:`, `fix:`, `chore:`) on short-lived branches. A slice's PR titles start with its id. Every PR description names which of the four human-read surfaces it touches, or says none. Never put anyone's name in a collaboration list, a co-author trailer (`Co-authored-by:`) in a commit, or a tool's attribution line in a PR.
+- Small conventional commits (`feat:`, `fix:`, `chore:`) on short-lived branches. A slice's PR titles start with its id. Every PR description names which of the five human-read surfaces it touches, or says none. Never put anyone's name in a collaboration list, a co-author trailer (`Co-authored-by:`) in a commit, or a tool's attribution line in a PR.

@@ -2144,6 +2144,7 @@ Changed since. These lines override the entry below:
 **Amended (see D-218).** S-62 and A/B step 4 run on the dev server, and the 8-core comparison and the 25,000-user target are measured from 5 May 2027. A winner less than 20% faster no longer reopens the rewrite. The 1 April stop date and the parity gate stay.
 **Amended (see D-219).** The A/B has five versions and no S3 step, the frameworks run on the faster runtime only, the change feed is a sixth call, and a scorecard names the winner. The parity gate covers every API test file, 51 on 2026-12-31.
 **Amended (see D-222).** S-65 and S-66 merge by themselves, a script comparing every GET route on both runtimes replaces the week of replayed requests, and the 1 April stop date now covers S-66 and S-67.
+**Amended (see D-223).** A message to a phone carries the change number and no id, the API picks the topic, and A/B step 4 has the pass marks in S-66's notes.
 **Reopen if.** The A/B's winner is less than 20% faster than Express on Node on the five endpoints, or fewer than 70% of the API test files pass on the new server at the start of March 2027.
 
 ### D-193: Video, with the same privacy treatment as photos
@@ -2422,6 +2423,7 @@ Changed since. These lines override the entry below:
 **Rejected.** The number as a column on `event`: every photo would wake the `event` listener on every phone, and the worker would lock the photo before the event while a delete locks them the other way round. One public broadcast for every change: it wakes a Photographer for other people's photos, and Broadcast closed all 150 channels in the November load run. A second counter for each Photographer, to hide how busy the album is.
 **Rule.** arch §1 and spec §4.9.
 **Cost.** One published photo still costs each open phone up to one small feed request, and one more 30 seconds after a burst, because Realtime can drop the last message. Changes to one event's photos commit one after another. An album filtered by person, Unknown face or uploader still loads again while it is on screen.
+**Amended (see D-223).** The `media` listener and the `photo_unpublished` broadcast stay until S-67, for builds from before S-66.
 **Reopen if.** The load test shows the feed's P95 over 300 ms with 150 phones in one event, or S-66 ships.
 
 ### D-217: The server's disk is a 64 GiB Premium SSD, on trial
@@ -2473,7 +2475,16 @@ Changed since. These lines override the entry below:
 **Rejected.** Holding S-65, S-66 and S-67 on one branch, which leaves S-66 unable to start and rebases onto every fix. Logging paths and users for a week, which the API avoids on purpose. Moving every test to Bun's runner now, which means rewriting `scripts/mutate.mjs` and `scripts/verify-files.mjs`.
 **Rule.** none in the spec or the handbook. The slices are in `docs/WorkSlices.md`, and S-65's build updates hb §11.5 and hb §13.3.
 **Cost.** `main` runs Bun before the live sockets exist, and going back takes a revert and a run of `scripts/provision.sh`. API tests must pass on two runners, about 11 s more in CI and a second RLS run. The comparison uses seeded data, so it misses odd data from real use.
+**Amended (see D-223).** S-66 switches the app to the sockets, and S-67 only removes Realtime.
 **Reopen if.** The API on Bun fails on the server in a way the tests and the comparison did not show.
+
+### D-223: Live sockets share the API's port, and the app switches in S-66
+**Decision.** Amends D-192, D-216 and D-222. The API's sockets listen on its own port through the `ws` package. S-66 moves the app to them, and Realtime, its two policies and the `photo_unpublished` broadcast run until S-67 removes them. The API picks each socket's topic from the caller's membership, and a message to a phone carries the change number and no id. A/B step 4 has pass marks, in S-66's notes, and also raises the number of phones until each side breaks. Ukasha decided this on 2027-01-01, at S-66's read-back.
+**Why.** `ws` worked on Bun and on Node, where Jest runs, so one set of tests covers both. S-66's and S-67's rows both claimed the app's switch. With Realtime still running, going back is one revert. A phone that names no topic cannot ask for the wrong one.
+**Rejected.** `Bun.serve` on a second port: 1.4 KB a socket against about 11 KB in one run on the Mac, but Jest on Node cannot run it. Switching the app in S-67, which puts the sockets' first real use and Realtime's removal in one slice. Raising Realtime's limits for the comparison, because the app has only ever had the defaults (D-163).
+**Rule.** none in the spec or the handbook until S-66 builds it. The pass marks are in `docs/WorkSlices.md`, S-66's notes.
+**Cost.** One new dependency. On Bun, `ws` loads Bun's own copy, so the tests on Node check the package and the tests on Bun check what the server runs. At 25,000 sockets the memory gap is about 240 MB. The dev server runs both kinds of live update until S-67.
+**Reopen if.** The sockets miss a pass mark, or May's 8-core run is short of memory for them.
 
 ## Open items that are not decisions yet
 

@@ -7,7 +7,7 @@
 <!-- Two or three lines on what in this diff needs a reviewer's eyes first. Not a list of every file. -->
 
 ## Human-read surfaces
-<!-- Any RLS policy, the image-serving authorization check, the upload queue state machine, auth or invite-token handling (D-68), each with the file and lines where it changes. The code owners read each one. Or "none". -->
+<!-- Any RLS policy, the image-serving authorization check, the upload queue state machine, auth or invite-token handling (D-68), the live socket's subscribe check (D-223), each with the file and lines where it changes. The code owners read each one. Or "none". -->
 
 ## Tests
 <!-- The negative tests added, and the scripts/verify.mjs table for this branch. -->
