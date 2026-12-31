@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
-// What an open event does while its Realtime channel is down (rc-ux-01 in the December audit). The
-// album is the only place a photo's new version or its deletion is heard of, so without the channel
-// the app asks the change feed on a timer instead. Realtime takes 200 phones at once and refuses the
-// rest for as long as they stay open, so the waits grow and each phone waits a different time.
+// What an open event does while its live connection is down (rc-ux-01 in the December audit). The
+// connection is what says that a photo has a new version or is gone, so without it the app asks the
+// change feed on a timer instead. The waits grow and each phone waits a different time, so a server
+// that is struggling is not asked by every phone at once.
 
-// A channel often rejoins within a second or two, which nobody needs to hear about.
+// A connection often returns within a second or two, which nobody needs to hear about.
 const SETTLE_MS = 3_000;
 const FIRST_WAIT_MS = 10_000;
 const MAX_WAIT_MS = 60_000;
@@ -34,7 +34,7 @@ export class ConnectionWatch {
     this.stop();
   }
 
-  // Each failed rejoin reports the loss again. Only the first one counts.
+  // Each failed try reports the loss again. Only the first one counts.
   lost(): void {
     if (this.timer !== undefined) return;
     this.timer = setTimeout(() => {

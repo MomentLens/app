@@ -33,16 +33,16 @@ import { catalogFlag } from '@/lib/catalog-flag';
 import { queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/stores/auth';
 
-// Keeps an open event's loaded album up to date with GET /events/{eventId}/changes (D-216). Realtime
-// only wakes it. It asks what changed since the lowest number any loaded page holds and edits the
-// pages in place, so a live update loads no album page. There is one feed per event, however many
-// screens hold it open, and it makes one request at a time.
+// Keeps an open event's loaded album up to date with GET /events/{eventId}/changes (D-216). The live
+// connection only wakes it. It asks what changed since the lowest number any loaded page holds and
+// edits the pages in place, so a live update loads no album page. There is one feed per event,
+// however many screens hold it open, and it makes one request at a time.
 
 // A burst of photos arrives as a burst of wakes. The feed asks once the wakes pause for QUIET_MS,
 // and at least every MAX_WAIT_MS while they keep coming.
 const QUIET_MS = 1000;
 const MAX_WAIT_MS = 4000;
-// Realtime can drop the last message of a burst, and then nothing else would wake the phone.
+// A connection can die with neither end hearing of it, and lose the last message of a burst.
 const LAST_ASK_MS = 30_000;
 
 export type AnswerListener = (answer: ListChangesResponse) => void;
@@ -110,7 +110,7 @@ class ChangeFeed {
     this.gather();
   }
 
-  // Changes may have gone by unheard: the app was hidden, offline, or without its channel.
+  // Changes may have gone by unheard: the app was hidden, offline, or without its connection.
   catchUp(): void {
     if (!this.isCurrent()) return;
     this.blind = true;

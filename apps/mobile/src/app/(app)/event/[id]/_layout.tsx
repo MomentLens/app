@@ -19,8 +19,8 @@ import { LoadFailed, Loading, NoAccess } from '@/features/event-shell/no-access'
 import { lostBody, shellBody } from '@/features/event-shell/shell-state';
 import { redirectFor, tabHref, tabsFor, type EventTab } from '@/features/event-shell/tabs';
 import { lostAccess, useEvent, type LostAccess } from '@/features/event-shell/use-event';
+import { useLiveUpdates } from '@/features/event-shell/use-live-updates';
 import { useMarkViewed } from '@/features/event-shell/use-mark-viewed';
-import { useMediaRealtime } from '@/features/event-shell/use-media-realtime';
 import { useEvents } from '@/features/events/use-events';
 import { useGpsCheck } from '@/features/verification/use-gps-check';
 
@@ -125,7 +125,7 @@ export default function EventShellLayout() {
 // shell's two tabs already are; left to itself it drops the unselected labels past three items.
 function RoleTabs({ role, eventId }: { role: MembershipRole; eventId: string }) {
   const colors = useTabBarColors();
-  useMediaRealtime(eventId);
+  useLiveUpdates(eventId);
   useGpsCheck(eventId);
   return (
     <NativeTabs key={role} {...colors} labelVisibilityMode="labeled">

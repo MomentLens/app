@@ -132,7 +132,7 @@ async function settleDelete(
     }
   }
   if (await store.finishMove(userId, id)) return 'moved';
-  // A Realtime delete or a status read for this DELETE can land before its answer and finish the
+  // A status read that the change feed started for this DELETE can land before its answer and finish the
   // move first.
   return (await store.stateOf(userId, id)) === 'local_only' ? 'moved' : 'gone';
 }

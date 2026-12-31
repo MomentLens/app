@@ -2,12 +2,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import type { ListChangesResponse } from '@momentlens/shared-types';
 import type { QueueStore } from '@/features/upload-queue/store';
 import type { QueueItem } from '@/features/upload-queue/types';
-import {
-  applyMediaChange,
-  refreshMediaStatus,
-  settleFromFeed,
-  type MediaChange,
-} from '@/features/my-media/status';
+import { refreshMediaStatus, settleFromFeed } from '@/features/my-media/status';
 
 // The API's ids are UUIDs, answered in lower case.
 const media = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
@@ -168,136 +163,6 @@ describe('publish metadata refresh', () => {
   });
 });
 
-describe('Realtime changes to My Media (D-145, D-148)', () => {
-  const row = (fields: Partial<NonNullable<MediaChange['row']>> = {}) => ({
-    uploaderUserId: 'A',
-    processedAt: '2026-10-06T10:00:00+00:00',
-    deletedAt: null,
-    ...fields,
-  });
-
-  it("skips another uploader's photo without reading the queue", async () => {
-    const { store, listForEvent, update } = fake(items(1));
-    await applyMediaChange(
-      store,
-      'A',
-      'event',
-      { mediaId: media(0), row: row({ uploaderUserId: 'B' }) },
-      () => true,
-    );
-    expect(listForEvent).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it('publishes only from uploading or uploaded, guarded against the runner', async () => {
-    const { store, update } = fake(items(1));
-    await applyMediaChange(store, 'A', 'event', { mediaId: media(0), row: row() }, () => true);
-    expect(update.mock.calls).toEqual([
-      ['A', 'local-0', { state: 'published' }, ['uploading', 'uploaded']],
-    ]);
-  });
-
-  it('moves a published photo back when the worker unpublishes it (D-108)', async () => {
-    const rows = items(1);
-    rows[0]!.state = 'published';
-    const { store, update } = fake(rows);
-    await applyMediaChange(
-      store,
-      'A',
-      'event',
-      { mediaId: media(0).toUpperCase(), row: row({ processedAt: null }) },
-      () => true,
-    );
-    expect(update.mock.calls).toEqual([['A', 'local-0', { state: 'uploaded' }, ['published']]]);
-  });
-
-  it('removes a finished photo on a soft delete or a DELETE, and nothing still uploading', async () => {
-    const rows = items(2);
-    rows[1]!.mediaId = media(0);
-    rows[1]!.state = 'uploading';
-    const deleted = fake(rows);
-    await applyMediaChange(
-      deleted.store,
-      'A',
-      'event',
-      { mediaId: media(0), row: row({ deletedAt: '2026-10-06T11:00:00+00:00' }) },
-      () => true,
-    );
-    expect(deleted.remove.mock.calls).toEqual([['A', 'local-0']]);
-
-    const cascaded = fake(items(1));
-    await applyMediaChange(
-      cascaded.store,
-      'A',
-      'event',
-      { mediaId: media(0), row: null },
-      () => true,
-    );
-    expect(cascaded.remove.mock.calls).toEqual([['A', 'local-0']]);
-  });
-
-  // S-30 (D-160). A published row holding a file is a move to Local Only waiting on its DELETE.
-  const moving = () => {
-    const rows = items(1);
-    rows[0]!.state = 'published';
-    rows[0]!.photoPath = 'A/local-0/moved.jpg';
-    return rows;
-  };
-  it('completes a move in progress on a delete, never removing its download', async () => {
-    for (const change of [
-      { mediaId: media(0), row: row({ deletedAt: '2026-11-29T10:00:00+00:00' }) },
-      { mediaId: media(0), row: null },
-    ]) {
-      const { store, remove, finishMove } = fake(moving());
-      await applyMediaChange(store, 'A', 'event', change, () => true);
-      expect(remove).not.toHaveBeenCalled();
-      expect(finishMove.mock.calls).toEqual([['A', 'local-0']]);
-    }
-  });
-  it('leaves a move in progress alone when the worker unpublishes it', async () => {
-    const { store, update, remove } = fake(moving());
-    await applyMediaChange(
-      store,
-      'A',
-      'event',
-      { mediaId: media(0), row: row({ processedAt: null }) },
-      () => true,
-    );
-    expect(update).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-  });
-  it('never changes a Local Only photo', async () => {
-    const rows = items(1);
-    rows[0]!.state = 'local_only';
-    for (const change of [
-      { mediaId: media(0), row: row() },
-      { mediaId: media(0), row: row({ processedAt: null }) },
-      { mediaId: media(0), row: null },
-    ]) {
-      const { store, update, remove, finishMove } = fake(rows);
-      await applyMediaChange(store, 'A', 'event', change, () => true);
-      expect(update).not.toHaveBeenCalled();
-      expect(remove).not.toHaveBeenCalled();
-      expect(finishMove).not.toHaveBeenCalled();
-    }
-  });
-  it('never asks the status endpoint about a Local Only photo', async () => {
-    const rows = items(1);
-    rows[0]!.state = 'local_only';
-    const { store } = fake(rows);
-    const read = jest.fn(async (_ids: string[]) => ({ statuses: [] }));
-    await refreshMediaStatus(store, 'A', 'event', true, read, () => true);
-    expect(read).not.toHaveBeenCalled();
-  });
-
-  it('writes nothing once the account has signed out', async () => {
-    const { store, update, remove } = fake(items(1));
-    await applyMediaChange(store, 'A', 'event', { mediaId: media(0), row: row() }, () => false);
-    expect(update).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-  });
-});
-
 describe('what the change feed says about this phone’s photos (D-216)', () => {
   const none = { changed: [], removed: [] };
   const item = (i: number, uploaderUserId = 'A') =>
@@ -334,5 +199,38 @@ describe('what the change feed says about this phone’s photos (D-216)', () => 
     expect((await settle(rows, { ...none, removed: [media(0)] })).asked).toEqual([]);
     const late = await settle(items(1), { ...none, removed: [media(0)] }, () => false);
     expect(late.asked).toEqual([]);
+  });
+
+  it('publishes a photo whose completion has not answered yet, guarded against the runner', async () => {
+    const rows = items(2);
+    rows[0]!.state = 'uploading';
+    rows[1]!.state = 'uploading';
+    const { asked, update } = await settle(rows, { ...none, changed: [item(0)] });
+    expect(update.mock.calls).toEqual([
+      ['A', 'local-0', { state: 'published' }, ['uploading', 'uploaded']],
+    ]);
+    expect(asked).toEqual([]);
+    const late = await settle(rows, { ...none, changed: [item(0)] }, () => false);
+    expect(late.update).not.toHaveBeenCalled();
+  });
+
+  it('asks about a move in progress once its photo has left the album (D-160)', async () => {
+    const rows = items(1);
+    rows[0]!.state = 'published';
+    rows[0]!.photoPath = 'A/local-0/moved.jpg';
+    const { asked, update, remove } = await settle(rows, { ...none, removed: [media(0)] });
+    expect(asked).toEqual([media(0)]);
+    // The status read completes it (store.reconcileMedia). Nothing here touches its download.
+    expect(update).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('never asks the status endpoint about a Local Only photo', async () => {
+    const rows = items(1);
+    rows[0]!.state = 'local_only';
+    const { store } = fake(rows);
+    const read = jest.fn(async (_ids: string[]) => ({ statuses: [] }));
+    await refreshMediaStatus(store, 'A', 'event', true, read, () => true);
+    expect(read).not.toHaveBeenCalled();
   });
 });

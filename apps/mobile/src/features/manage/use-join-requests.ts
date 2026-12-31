@@ -54,7 +54,7 @@ export function joinRequestQueryOptions(eventId: string) {
 }
 
 // Poll only on the open screen. The shared focus listener refetches on foreground, and the
-// screen refetches on navigation focus. Membership has no Realtime or disk cache (D-144).
+// screen refetches on navigation focus. Membership has no live update or disk cache (D-144).
 export function useJoinRequests(eventId: string, focused: boolean) {
   return useInfiniteQuery({
     ...joinRequestQueryOptions(eventId),

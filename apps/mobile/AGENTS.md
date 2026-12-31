@@ -26,7 +26,15 @@ More traps from training data. **RN 0.88 runs the New Architecture only**; there
 
 **Every queued item and every Local Only file belongs to the account that created it** (spec §4.1). A queued item uploads only under that account's session, and My Media shows each account only its own. The team hands phones around at the demo, so this is not hypothetical.
 
-**Supabase in the app means Auth and Realtime on `media` and `event`, nothing else** (root invariant 14). Every other read and write goes through the API. A direct table query returns empty rows without an error, which looks exactly like an empty event.
+**Supabase in the app means Auth, nothing else** (root invariant 14, D-223). Every read and write goes through the API, and so do live updates. A direct table query returns empty rows without an error, which looks exactly like an empty event.
+
+**Live updates come over one WebSocket for each open event**, `GET /events/{eventId}/live` (D-223). `features/event-shell/live-socket.ts` holds the connection and `use-live-updates.ts` decides what each message does.
+
+- A message only starts a fetch: `changes` and `catch_up` wake the change feed, `event` and `catch_up` refetch the event. Never write the query cache from a message.
+- What the app does for each close code is the table in `packages/shared-types/src/live.ts`.
+- Never send anything on the connection, and never call React Native's `ping()`. On Android it sends an empty message, and the API cuts off a phone that sends one.
+- The waits before a new try are also in `loadtest/lib/config.js`. Change both, or the load test measures an app that does not exist.
+- Android ignores `close()` while a connection is still opening, so check in `open` that the socket is still wanted.
 
 ---
 

@@ -811,6 +811,31 @@ describe('getMyProfile', () => {
     expect(mockAuth.signOut).not.toHaveBeenCalled();
   });
 
+  it('gives a live connection its address and token, and a new token for one that ran out (D-223)', async () => {
+    const signedInAs = (token: string, id = 'A') =>
+      ({
+        data: { session: { access_token: token, user: { id } } },
+        error: null,
+      }) as unknown as SessionResult;
+    mockAuth.getSession.mockResolvedValue(signedInAs('token-1'));
+    mockAuth.refreshSession.mockResolvedValue(signedInAs('token-2'));
+    const api = loadApi(BASE_URL);
+    const url = 'wss://api.example.test/events/event/live';
+
+    await expect(api.liveConnection('event', 'A')).resolves.toEqual({ url, token: 'token-1' });
+    await expect(api.liveConnection('event', 'A', 'older')).resolves.toEqual({
+      url,
+      token: 'token-1',
+    });
+    expect(mockAuth.refreshSession).not.toHaveBeenCalled();
+    await expect(api.liveConnection('event', 'A', 'token-1')).resolves.toEqual({
+      url,
+      token: 'token-2',
+    });
+    mockAuth.getSession.mockResolvedValue(signedInAs('token-3', 'B'));
+    await expect(api.liveConnection('event', 'A')).rejects.toBeInstanceOf(api.AccountChangedError);
+  });
+
   it('signs this device out when Supabase rejects the refresh token, which shows Forced Logout', async () => {
     mockAuth.getSession.mockResolvedValue(signedIn('token-1'));
     mockAuth.refreshSession.mockResolvedValue(

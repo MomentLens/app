@@ -34,7 +34,7 @@ async function fetchAlbumStatus(eventId: string, signal?: AbortSignal) {
 }
 
 // GET /events/{eventId}/album, for the Admin's status card (D-161). It refetches on mount,
-// foreground, reconnect and a Realtime change on the event, and is not kept across a restart: the
+// foreground, reconnect and a live message about the event, and is not kept across a restart: the
 // count is only worth showing fresh, and the switch reads its state from the event.
 export function useAlbumStatus(eventId: string, enabled = true) {
   return useQuery({

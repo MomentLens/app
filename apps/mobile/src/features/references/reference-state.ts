@@ -11,7 +11,7 @@ import { PhotoUploadError } from '@/lib/photo-upload-error';
 // the rules are tested on their own.
 
 // How often the screen asks again while the worker is still checking a photo. face_reference has
-// no Realtime, so the app polls (D-91, root invariant 14). The worker answers within seconds.
+// no live message, so the app polls (D-91, root invariant 14). The worker answers within seconds.
 export const REFERENCE_POLL_MS = 2000;
 
 // What the worker said, for one tile and for the summary under the grid. Spec §4.2 gives the
