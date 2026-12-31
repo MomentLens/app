@@ -151,6 +151,26 @@ Image links are the slowest because the AWS SDK signs each link in JavaScript. O
 
 The request counts and times are from the hold unless the row says otherwise. The CPU averages leave out the first third of the samples. The album pages left with `FEED=1` are guests who open the album, scroll or pull to refresh. The cause of the two closed connections is not known.
 
+### 3.5 Seven versions of the API on one Mac, 2026-12-31
+
+A pilot for S-62, a hint and not its result. One process of each version on the M1 Air, against a throwaway Postgres in Docker on the same Mac, at 24 connections. Three rounds in turn, each call sent as fast as the version answered for 1.2 s. Medians. The API's code is `efe06a1`. The Hono and Elysia versions are small copies of these six calls. The last row is Express on Bun with Bun's own Postgres client.
+
+| Version | API CPU a request, median and range | Album pages a second | Image links a second | Feed a second | Album P99 | Memory, idle and loaded |
+|---|---:|---:|---:|---:|---:|---:|
+| Express on Node (today) | 439 µs, 405 to 477 | 1,257 | 1,340 | 3,242 | 36 ms | 139, 241 MB |
+| Express on Bun | 408 µs, 388 to 425 | 1,143 | 1,744 | 2,544 | 44 ms | 82, 180 MB |
+| Hono on Node | 441 µs, 397 to 452 | 1,263 | 1,366 | 2,656 | 35 ms | 149, 237 MB |
+| Hono on Bun | 328 µs, 322 to 339 | 1,315 | 1,675 | 3,848 | 36 ms | 84, 153 MB |
+| Elysia on Node | 477 µs, 452 to 491 | 1,236 | 1,249 | 3,157 | 34 ms | 150, 254 MB |
+| Elysia on Bun | 366 µs, 321 to 397 | 1,290 | 1,713 | 2,971 | 38 ms | 86, 154 MB |
+| Express on Bun, Bun's client | 358 µs, 352 to 384 | 1,330 | 1,968 | 2,856 | 31 ms | 81, 179 MB |
+
+- The CPU column weights the six calls: change feed 44%, album 19%, image links 19%, Events list 10%, pre-flight 5%, health 3%. The first three follow the run in section 3.4, and the rest are estimates.
+- Postgres used 1,567 to 2,076 µs a request, 3.7 to 5.1 times the API's CPU. No version changes that, so album pages a second hardly move.
+- The Hono and Elysia copies leave out some checks the API makes, such as its body limit, so their lead can shrink.
+- Express on Bun gave the same status, body and headers as Node on all 41 requests checked, refusals and bad input included. Bun's Postgres client failed 5 of the 41 until timestamps were turned back into text.
+- Postgres frozen for 5 s with one connection open, then its connections cut: Express with postgres.js answered 500 for about 8 s more on Node and for the whole 14 s watched on Bun. With Bun's client the next request worked. One run.
+
 ## 4. Stress runs
 
 In every run below, and in section 3.1, the phones loaded every album page and the uploaders list again after a live update. Since S-57 they ask the change feed instead and never call the uploaders list (D-216). Compare a later run with these only if it used `FEED=0`, and leave the uploaders calls out.
