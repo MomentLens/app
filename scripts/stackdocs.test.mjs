@@ -14,7 +14,12 @@ const row = (name, pin) => `| ${name} | ${pin} | https://example.org/${name} | -
 const BASE = {
   'package.json': JSON.stringify({
     packageManager: 'pnpm@12.23.0',
-    devEngines: { runtime: { name: 'node', version: '26.13.1', onFail: 'download' } },
+    devEngines: {
+      runtime: [
+        { name: 'node', version: '26.13.1', onFail: 'download' },
+        { name: 'bun', version: '1.5.0', onFail: 'download' },
+      ],
+    },
     devDependencies: { eslint: '10.15.0', 'typescript-native': 'npm:typescript@7.0.2' },
   }),
   'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\n",
@@ -30,6 +35,7 @@ const BASE = {
     '# Stack docs\n\n## Runtimes\n\n' +
     HEAD +
     row('node', '26.13.1') +
+    row('bun', '1.5.0') +
     row('pnpm', '12.23.0') +
     row('python', '3.12') +
     '\n## Root\n\n' +
@@ -107,6 +113,18 @@ test('the worker rows stop at the transitive marker', () => {
 
 test('a runtime upgrade without its row fails', () => {
   assert.deepEqual(codes(errorsFor({ 'worker/.python-version': '3.14\n' })), ['stack-major']);
+});
+
+test('each runtime the root pins needs a row', () => {
+  const text = BASE['docs/StackDocs.md'];
+  for (const [name, pin] of [
+    ['node', '26.13.1'],
+    ['bun', '1.5.0'],
+  ]) {
+    const e = errorsFor({ 'docs/StackDocs.md': text.replace(row(name, pin), '') });
+    assert.deepEqual(codes(e), ['stack-row']);
+    assert.match(e[0].msg, new RegExp(`package\\.json pins ${name} `));
+  }
 });
 
 test('CI on another Node than devEngines.runtime fails', () => {

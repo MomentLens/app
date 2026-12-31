@@ -10,9 +10,13 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (f) => readFileSync(join(root, f), 'utf8').trim();
 const pkg = JSON.parse(read('package.json'));
 
+const runtime = (name) => pkg.devEngines.runtime.find((r) => r.name === name).version;
+
 const WANT = {
-  // pnpm 12 downloads this Node and runs every package script with it (D-199).
-  node: pkg.devEngines.runtime.version,
+  // pnpm 12 downloads this Node and runs every package script with it (D-199). It downloads this Bun
+  // too, which the API runs on (D-221).
+  node: runtime('node'),
+  bun: runtime('bun'),
   pnpm: pkg.packageManager.split('@')[1],
   python: read('worker/.python-version'),
   // The only JDK on every machine. patches/@react-native__gradle-plugin@0.88.1.patch stops RN's
@@ -55,6 +59,9 @@ report(
   WANT.pnpm,
   `Install pnpm ${WANT.pnpm.split('.')[0]} as Handbook §8 or §9 says; it switches to ${WANT.pnpm} itself`,
 );
+
+const bunGot = firstVersion(run('pnpm exec bun --version'))?.[0];
+report(bunGot === WANT.bun, 'bun', bunGot, WANT.bun, 'pnpm install downloads it');
 
 const uvPython = run(`uv python find ${WANT.python}`);
 const pyGot = uvPython ? firstVersion(run(`"${uvPython.split('\n')[0]}" --version`))?.[0] : null;

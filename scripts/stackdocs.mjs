@@ -84,8 +84,9 @@ export const repoPins = (root) => {
       if (m) add('worker', m[1], `==${m[2]}`, file);
     }
   }
-  const node = rootPkg.devEngines?.runtime?.version;
-  if (node) add('Runtimes', 'node', node, 'package.json');
+  // Node, and the Bun the API runs on (D-221).
+  for (const { name, version } of rootPkg.devEngines?.runtime ?? [])
+    add('Runtimes', name, version, 'package.json');
   const pnpm = rootPkg.packageManager?.match(/^pnpm@(.+)$/)?.[1];
   if (pnpm) add('Runtimes', 'pnpm', pnpm, 'package.json');
   const python = readIf(root, 'worker/.python-version')?.trim();

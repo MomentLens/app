@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sets up a fresh Ubuntu 24.04 server for MomentLens end to end: system packages, the
-# Node, pnpm and Python versions the repo pins, the three users, the repo checkout and API build,
+# Node, Bun, pnpm and Python versions the repo pins, the three users, the repo checkout and API build,
 # Docker and the self-hosted Supabase stack (infra/supabase/setup.sh), the disk space photos land
 # on, the systemd units, nginx, the firewall and TLS.
 # Handbook §13 explains each step. Every step checks before it acts, so running the
@@ -114,8 +114,8 @@ if [ "${ID:-}" != "ubuntu" ] || [ "${VERSION_ID:-}" != "24.04" ]; then
 fi
 
 case "$(uname -m)" in
-  x86_64) NODE_ARCH="x64" UV_ARCH="x86_64" ;;
-  aarch64) NODE_ARCH="arm64" UV_ARCH="aarch64" ;;
+  x86_64) NODE_ARCH="x64" BUN_ARCH="x64" UV_ARCH="x86_64" ;;
+  aarch64) NODE_ARCH="arm64" BUN_ARCH="aarch64" UV_ARCH="aarch64" ;;
   *) die "Unsupported CPU architecture: $(uname -m)" ;;
 esac
 
@@ -333,10 +333,16 @@ fi # FILES_READY
 
 # --- Pinned toolchain ----------------------------------------------------------------
 
-# Node is pinned in package.json's devEngines.runtime, which pnpm 12 reads on a developer's
-# machine (D-199). The systemd units run /usr/local/bin/node directly, so the server installs
-# the same version here. Ubuntu's own python3 reads the JSON, because Node is not installed yet.
-NODE_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["devEngines"]["runtime"]["version"])' "$APP_DIR/package.json")"
+# Node and Bun are pinned in package.json's devEngines.runtime, which pnpm 12 reads on a developer's
+# machine (D-199). The API's unit runs /usr/local/bin/bun (D-221), and Node runs pnpm and the build,
+# so the server installs the same versions here. Ubuntu's own python3 reads the JSON, because Node is
+# not installed yet.
+pinned() {
+  python3 -c 'import json, sys
+print(next(r["version"] for r in json.load(open(sys.argv[1]))["devEngines"]["runtime"] if r["name"] == sys.argv[2]))' "$APP_DIR/package.json" "$1"
+}
+NODE_VERSION="$(pinned node)"
+BUN_VERSION="$(pinned bun)"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": *"pnpm@\([0-9][0-9.]*\)".*/\1/p' "$APP_DIR/package.json")"
 PYTHON_VERSION="$(tr -d '[:space:]' <"$APP_DIR/worker/.python-version")"
 # uv installs whichever Python worker/.python-version names, so a new Python pin needs no change
@@ -363,6 +369,26 @@ if [ "$(/usr/local/bin/node --version 2>/dev/null || true)" != "v$NODE_VERSION" 
   trap - EXIT
 fi
 note "node $(/usr/local/bin/node --version)"
+
+log "Installing Bun $BUN_VERSION"
+if [ "$(/usr/local/bin/bun --version 2>/dev/null || true)" != "$BUN_VERSION" ]; then
+  bun_zip="bun-linux-$BUN_ARCH.zip"
+  bun_url="https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL --retry 3 -o "$tmp/$bun_zip" "$bun_url/$bun_zip"
+  curl -fsSL --retry 3 -o "$tmp/SHASUMS256.txt" "$bun_url/SHASUMS256.txt"
+  sum_line="$(awk -v f="$bun_zip" '$2 == f' "$tmp/SHASUMS256.txt")"
+  [ -n "$sum_line" ] || die "Bun's release publishes no checksum for $bun_zip"
+  (cd "$tmp" && printf '%s\n' "$sum_line" | sha256sum --check --strict -) || die "Checksum mismatch for $bun_zip"
+  python3 -m zipfile -e "$tmp/$bun_zip" "$tmp"
+  # A new file renamed over the old one, because Linux refuses to write into a program that is running.
+  install -m 0755 "$tmp/bun-linux-$BUN_ARCH/bun" /usr/local/bin/bun.new
+  mv /usr/local/bin/bun.new /usr/local/bin/bun
+  rm -rf "$tmp"
+  trap - EXIT
+fi
+note "bun $(/usr/local/bin/bun --version)"
 
 log "Installing pnpm $PNPM_VERSION"
 if [ "$(/usr/local/bin/pnpm --version 2>/dev/null || true)" != "$PNPM_VERSION" ]; then
@@ -491,7 +517,7 @@ fi
 log "Writing systemd units"
 # Every service sees the disk read-only but for the photo space, cannot gain rights and cannot reach
 # the hardware.
-# There is no MemoryDenyWriteExecute, because Node and ONNX Runtime compile code as they run.
+# There is no MemoryDenyWriteExecute, because Bun and ONNX Runtime compile code as they run.
 hardening="NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -512,6 +538,9 @@ ReadWritePaths=$FILES_DIR"
 # the API comes first and the worker last. MemoryMax: a service over it is killed and restarted
 # alone, where a full machine lets the kernel pick Postgres. The worker reached 1.5 GB on a photo
 # with 225 faces.
+#
+# The API's two --no- flags: Bun reads a .env in its folder and downloads a package it cannot find,
+# both without being asked (D-222).
 cat >/etc/systemd/system/momentlens-api.service <<EOF
 [Unit]
 Description=MomentLens Express API
@@ -526,7 +555,7 @@ User=momentlens-api
 WorkingDirectory=$APP_DIR/apps/api
 EnvironmentFile=$API_ENV
 Environment=NODE_ENV=production
-ExecStart=/usr/local/bin/node --import ./dist/instrument.js dist/index.js
+ExecStart=/usr/local/bin/bun --no-env-file --no-install --preload ./dist/instrument.js dist/index.js
 Restart=always
 RestartSec=5
 CPUWeight=200
