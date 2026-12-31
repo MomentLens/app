@@ -6,6 +6,16 @@ export const DATABASE_TIMEOUT_MS = 3000;
 // How long opening a connection may take, in seconds, as postgres.js counts it.
 const CONNECT_TIMEOUT_S = 3;
 
+// The longest wait before the pool tries a failed connection again, in seconds. Until that wait
+// ends every query fails at once, even with Postgres back.
+const MAX_RECONNECT_WAIT_S = 1;
+
+// postgres.js's own formula, whose cap is 20 s. It counts every failed connection as a retry, so
+// the pool's ten failing together go straight to the cap. The pool then tries one at a time.
+function reconnectWait(retries: number): number {
+  return (0.5 + Math.random() / 2) * Math.min(3 ** retries / 100, MAX_RECONNECT_WAIT_S);
+}
+
 // Postgres prints a timestamp as "2026-11-03 10:00:00.123456+00" and its JSON as
 // "2026-11-03T10:00:00.123456+00:00". PostgREST sent the JSON form, so the schemas expect it.
 function timestamptzAsJson(text: string): string {
@@ -24,6 +34,7 @@ export function createSql(url: string, { timeoutMs }: { timeoutMs?: number } = {
   return postgres(url, {
     max: 10,
     connect_timeout: CONNECT_TIMEOUT_S,
+    backoff: reconnectWait,
     // Closes a connection nobody has used for a minute, so a quiet API holds few of Postgres's.
     idle_timeout: 60,
     // A NOTICE from a SQL function is not an error, and console.log would bypass pino.
