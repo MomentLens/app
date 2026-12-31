@@ -10,6 +10,7 @@
 
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -22,6 +23,17 @@ export function loggedMedia(log) {
     eventId,
     account: Number(account),
   }));
+}
+
+// The access token a run's seed.mjs saved for an account, while it has a minute or more left. nginx
+// lets one address sign in 60 times a minute, and a run of 6,000 phones has 300 uploaders.
+export function savedToken(token, now = Date.now()) {
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    return exp * 1000 - now >= 60_000 ? token : null;
+  } catch {
+    return null;
+  }
 }
 
 async function main() {
@@ -38,6 +50,9 @@ async function main() {
   const folder = fileURLToPath(new URL('.seed/', import.meta.url));
   const seedFile = join(folder, `${new URL(baseUrl).host.replace(':', '_')}-phones.json`);
   const seed = JSON.parse(await readFile(seedFile, 'utf8'));
+  const saved = await readFile(seedFile.replace(/\.json$/, '-tokens.json'), 'utf8')
+    .then(JSON.parse)
+    .catch(() => []);
   const logs = seedFile.replace(/\.json$/, '-media');
   const files = (await readdir(logs).catch(() => [])).map((name) => join(logs, name));
   const known = new Set(seed.events.map((event) => event.id));
@@ -67,20 +82,20 @@ async function main() {
     });
     return { status: res.status, body: await res.json().catch(() => null) };
   }
-  const tokens = new Map();
-  function tokenFor(email) {
-    if (!tokens.has(email)) {
-      const signIn = call('POST', '/auth/v1/token?grant_type=password', {
+  async function signIn(email) {
+    for (let tries = 1; ; tries += 1) {
+      const res = await call('POST', '/auth/v1/token?grant_type=password', {
         body: { email, password: seed.password },
       });
-      tokens.set(
-        email,
-        signIn.then((res) => {
-          if (res.status !== 200) throw new Error(`Sign-in for ${email} answered ${res.status}`);
-          return res.body.access_token;
-        }),
-      );
+      if (res.status === 200) return res.body.access_token;
+      if (res.status !== 429 || tries === 30)
+        throw new Error(`Sign-in for ${email} answered ${res.status}`);
+      await sleep(10_000);
     }
+  }
+  const tokens = new Map();
+  function tokenFor(email) {
+    if (!tokens.has(email)) tokens.set(email, signIn(email));
     return tokens.get(email);
   }
 
@@ -90,7 +105,8 @@ async function main() {
   const worker = async () => {
     for (let item = queue.pop(); item; item = queue.pop()) {
       // As its uploader, who may also delete a photo that never finished uploading.
-      const token = await tokenFor(seed.guests[item.account].email);
+      const token =
+        savedToken(saved[item.account]) ?? (await tokenFor(seed.guests[item.account].email));
       const res = await call('DELETE', `/media/${item.id}`, { token });
       // 404 is a photo already gone: a duplicate, or one an earlier cleanup deleted.
       if (res.status === 404 || (res.status >= 200 && res.status < 300)) deleted += 1;
