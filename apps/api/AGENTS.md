@@ -90,6 +90,20 @@ Spec §4.17's limits are plain constants in the relevant service, with no plan o
 
 ---
 
+## Live sockets (D-192, D-223)
+
+`GET /events/{eventId}/live` is a WebSocket on the API's own port, in `src/live/`. Express never sees an upgrade, so `upgrade.ts` makes the checks middleware makes for every other route. The subscribe check is a human-read surface.
+
+- **Join the hub, then read the membership, then open.** Read first, a removal that commits in between finds no connection to close, and the removed member stays connected. A notice during the check makes the API read the membership again.
+- **The role read from the membership decides what a phone hears**, and nothing the phone sends does. A Photographer hears about their own photos only (D-08). Ids from a notice choose connections and never go into a message.
+- **A phone that connects must ask the feed at once**, the first time too. The hub sends nothing about a change from before the phone joined.
+- **When LISTEN returns, every membership is checked again**, and nobody hears anything until their own check is back, because Postgres keeps no notice for a listener that was away. A check that fails closes the connection. `createFindStandings` repeats `requireActiveMember`'s rule in SQL, so change both together.
+- The connection closes when its token expires, when the account opens an eleventh one in the same process (the oldest goes), when over 64 KB waits unsent, when a ping goes unanswered for 30 s, and when the phone sends anything.
+- The LISTEN connection never opens a transaction. A listener that stays in one fills Postgres's notice queue, and then every write that notifies fails.
+- On Bun, `import 'ws'` loads Bun's own copy, so run `tests/integration/live.test.ts` on both runtimes.
+
+---
+
 ## Pre-flight and upload (Handbook §7)
 
 **Media bytes never pass through Express** (root invariant 5). Not for compositing, resizing, or a format check, not the thumbnail, not even temporarily because the worker is not wired up yet. nginx's `client_max_body_size` is set to 1m as a guardrail against exactly that.

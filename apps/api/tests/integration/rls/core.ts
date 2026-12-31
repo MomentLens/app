@@ -301,7 +301,7 @@ export function registerCoreRlsTests(ctx: RlsHarness): void {
         createServerClient(project.url, project.publishableKey),
         createKeyFetcher(project.url, project.publishableKey),
       );
-      await expect(verify(accessToken)).resolves.toEqual({ id: user.id });
+      await expect(verify(accessToken)).resolves.toMatchObject({ id: user.id });
     });
   });
 }

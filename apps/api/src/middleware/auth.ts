@@ -17,6 +17,13 @@ export interface AuthUser {
 // project. Rejects when the token could not be checked at all, because Auth could not be reached.
 export type VerifyToken = (token: string) => Promise<AuthUser | null>;
 
+// The same, with when the token runs out, in milliseconds since 1970. A live connection outlasts the
+// check that opened it, so it closes then (D-223).
+export interface Session extends AuthUser {
+  expiresAt: number;
+}
+export type VerifySession = (token: string) => Promise<Session | null>;
+
 // The claims the API trusts once the signature is good. Supabase signs a signed-in user's access
 // token with role `authenticated` and the user's id as `sub`. A token for any other role, such as
 // a legacy anon key, is not a user.
@@ -58,15 +65,15 @@ export function createTokenVerifier(
   supabase: Supabase,
   fetchKeys: () => Promise<unknown>,
   { now = Date.now, max = MAX_REMEMBERED }: { now?: () => number; max?: number } = {},
-): VerifyToken {
-  const remembered = new Map<string, { id: string; exp: number }>();
+): VerifySession {
+  const remembered = new Map<string, Session>();
   const findKey = createKeyFinder(fetchKeys, now);
 
   return async (token) => {
     const digest = hash('sha256', token, 'base64');
     const known = remembered.get(digest);
     if (known !== undefined) {
-      if (known.exp * 1000 > now()) return { id: known.id };
+      if (known.expiresAt > now()) return known;
       // Expired. getClaims says so below, as it would have without this.
       remembered.delete(digest);
     }
@@ -102,8 +109,9 @@ export function createTokenVerifier(
       const [oldest] = remembered.keys();
       if (oldest !== undefined) remembered.delete(oldest);
     }
-    remembered.set(digest, { id: claims.data.sub, exp: claims.data.exp });
-    return { id: claims.data.sub };
+    const session = { id: claims.data.sub, expiresAt: claims.data.exp * 1000 };
+    remembered.set(digest, session);
+    return session;
   };
 }
 
@@ -111,7 +119,10 @@ export function createTokenVerifier(
 const BEARER = /^bearer +(\S+)$/i;
 
 // The user an Authorization header names, or null when it names no valid session.
-async function userFrom(verify: VerifyToken, header: string | undefined): Promise<AuthUser | null> {
+export async function userFrom<User extends AuthUser>(
+  verify: (token: string) => Promise<User | null>,
+  header: string | undefined,
+): Promise<User | null> {
   const match = BEARER.exec(header ?? '');
   return match?.[1] === undefined ? null : verify(match[1]);
 }
