@@ -40,7 +40,7 @@ export function createChangeStore(sql: Sql): ChangeStore {
   return {
     async since(eventId, query) {
       const [row] = await sql`
-        select public.list_changes(
+        select public.list_changes_kept(
           p_event_id => ${eventId},
           p_viewer_id => ${query.viewerId},
           p_role => ${query.role},

@@ -192,7 +192,7 @@ export function createAlbumStore(sql: Sql): AlbumStore {
   return {
     async query(eventId, options) {
       const [row] = await sql`
-        select public.list_album(
+        select public.list_album_kept(
           p_event_id => ${eventId},
           p_sub_event_id => ${options.subEventId ?? null},
           p_uploader_id => ${options.uploaderId ?? null},
