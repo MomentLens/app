@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { loggedMedia } from './cleanup.mjs';
+import { loggedMedia, savedToken } from './cleanup.mjs';
 import { findBreak, readRun, stressMarkdown } from './lib/breaks.mjs';
 import { connectionLine, judgeLive, p95, readLog } from './lib/live.mjs';
 import {
@@ -360,6 +360,18 @@ test('server samples go to their step, across midnight too', () => {
     1: 'momentlens-api 40% of a core',
     2: 'momentlens-api 100% of a core',
   });
+});
+
+test('cleanup uses a saved token only while it has a minute left', () => {
+  const now = Date.parse('2027-01-01T00:00:00Z');
+  const token = (seconds) => {
+    const claims = JSON.stringify({ exp: now / 1000 + seconds });
+    return `a.${Buffer.from(claims).toString('base64url')}.c`;
+  };
+  assert.equal(savedToken(token(60), now), token(60));
+  assert.equal(savedToken(token(59), now), null);
+  assert.equal(savedToken(undefined, now), null);
+  assert.equal(savedToken('not a token', now), null);
 });
 
 test('cleanup reads only photo lines from the log', () => {
