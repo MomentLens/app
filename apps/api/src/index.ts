@@ -1,14 +1,14 @@
 import * as Sentry from '@sentry/node';
 import { pino } from 'pino';
 
-import { createApp } from './app';
 import { filesSettings, loadEnv, parseHost, r2Settings } from './config';
 import { createDatabase } from './db/sql';
 import { createKeyFetcher, createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
 import { createPhotoSpace } from './lib/files';
 import { createR2 } from './lib/r2';
 import { createTokenVerifier } from './middleware/auth';
-import { createApiServer, stopServer } from './server';
+import { createHonoApp } from './hono';
+import { serve } from './serve';
 import { createAlbumStore } from './services/album';
 import { createAttendeeStore } from './services/attendees';
 import { createBlurRegionStore } from './services/blur-regions';
@@ -83,7 +83,7 @@ const r2 = createR2(r2Settings(config.env));
 const files = filesSettings(config.env);
 const pushes = trackSends(createNotifier({ store: createPushStore(sql), logger }));
 
-const app = createApp({
+const fetchHandler = createHonoApp({
   logger,
   checkDatabase: createDatabaseCheck(sql, logger),
   verifyToken: createTokenVerifier(authClient, fetchKeys),
@@ -116,27 +116,16 @@ const app = createApp({
   photoSpace: files === null ? null : createPhotoSpace(files),
 });
 
-const server = createApiServer(app);
-server.once('error', (error) => {
-  logger.fatal(error, 'API failed to start');
-  process.exit(1);
-});
-server.listen(config.port, config.host, () =>
-  logger.info({ host: config.host, port: config.port }, 'API listening'),
-);
+const server = serve(fetchHandler, { host: config.host, port: config.port, logger });
 
 // systemd sends SIGTERM on every deploy and restart, and a terminal sends SIGINT.
 async function stop(signal: NodeJS.Signals): Promise<void> {
   logger.info({ signal }, 'API stopping');
-  const finished = await stopServer(
-    server,
-    async () => {
-      await pushes.settled();
-      await sql.end();
-      await Sentry.close(2000);
-    },
-    { logger },
-  );
+  const finished = await server.stop(async () => {
+    await pushes.settled();
+    await sql.end();
+    await Sentry.close(2000);
+  });
   if (!finished) logger.warn('API stopped with work still running');
   process.exit(0);
 }
