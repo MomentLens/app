@@ -212,7 +212,7 @@ A pilot for S-62, a hint and not its result. One process of each version on the 
 - The VM had 111 to 124 CPU credits at every minute, so it never slowed down. Most versions used more CPU in the first 8 rounds than after. Without those rounds the changes in work done, memory and API CPU have the same verdicts.
 - The API and k6 ran on two threads of one physical core, so these times are higher than the API has alone. k6 sent every version the same requests.
 - P50 and P99 on the whole server: 3.1 and 52.5 ms for today's API, 2.4 and 10.3 ms for Express on Bun, 2.7 and 10.5 ms for Hono, 2.7 and 10.8 ms for Elysia, 2.4 and 9.8 ms for Bun's Postgres client.
-- **Cost, for the six measured calls only.** Express on Bun changes no API code. Hono changes or adds 445 lines in 7 files and one package, Elysia 599 lines in 7 files and one package, and Bun's client 56 lines in 2 files and none. Nobody counted the API tests that would need changes.
+- **Cost, for the six measured calls only.** Express on Bun changes no API code. Leaving out the lock file, Hono adds 436 lines across 6 files and one package, Elysia 472 lines across 6 files and one package, and Bun's client 56 lines across 2 files and no package. Nobody counted the API tests that would need changes.
 - **Room to improve was not measured.** The scorecard asks for a profile that splits the API's CPU between the framework, the client and our own code, and no run took one. It is not scored, and it only settles a close call, which this was not.
 
 ## 4. Stress runs
