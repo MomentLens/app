@@ -8,17 +8,23 @@
 // `pnpm test` skips it, and verify.mjs's rls check runs it beside rls.test.ts on the throwaway
 // Postgres. Accounts use @store.test, and afterAll deletes them.
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { connect, createServer } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { pino } from 'pino';
 import postgres from 'postgres';
 
-import { PRIVACY_POLICY_VERSION } from '@momentlens/shared-types';
+import { LIVE_CLOSE, PRIVACY_POLICY_VERSION } from '@momentlens/shared-types';
 import type { CreateEventRequest } from '@momentlens/shared-types';
 
 import { createDatabase, DATABASE_TIMEOUT_MS } from '../../src/db/sql';
 import type { Sql } from '../../src/db/sql';
 import { uploadKeys } from '../../src/lib/keys';
+import { createFindStandings, createListener } from '../../src/live/listen';
+import { attachLive } from '../../src/live/upgrade';
+import { createApiServer } from '../../src/server';
 import { createAlbumStore } from '../../src/services/album';
 import type { AttendeePage } from '../../src/services/attendees';
 import { createAttendeeStore } from '../../src/services/attendees';
@@ -32,6 +38,7 @@ import { createPushTokenStore } from '../../src/services/profiles';
 import { createPushStore } from '../../src/services/push';
 import { createSubEventStore } from '../../src/services/sub-events';
 import { createVenueQrStore } from '../../src/services/venue-qrs';
+import { openPhone } from '../support/live-client';
 
 const APP_URL = process.env.TEST_DATABASE_URL;
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL;
@@ -449,5 +456,137 @@ describeDb('the API stores against Postgres', () => {
     expect(await tokens.remove(guest, phone)).toBe(true);
     await push.deleteTokens([adminPhone]);
     expect(await push.recipients([guest, owner])).toEqual([]);
+  });
+
+  // An event with one active member of each kind asked for, and what changes them.
+  async function liveEvent() {
+    const [owner, guest, photographer] = [
+      await makeUser(admin, 'Live Admin'),
+      await makeUser(admin, 'Live Guest'),
+      await makeUser(admin, 'Live Photographer'),
+    ];
+    const created = await createEventStore(sql).create(owner, request());
+    if (created.outcome !== 'created') throw new Error(created.outcome);
+    const id = created.event.id;
+    await admin`
+      insert into public.membership (event_id, user_id, role, status)
+      values (${id}, ${guest}, 'guest', 'active'), (${id}, ${photographer}, 'photographer', 'active')`;
+    const setStatus = (userId: string, status: string) => admin`
+      update public.membership set status = ${status} where event_id = ${id} and user_id = ${userId}`;
+    return { id, owner, guest, photographer, setStatus };
+  }
+
+  it('reads many live standings at once, each in the place it was asked (D-223)', async () => {
+    const find = createFindStandings(sql);
+    const [a, b] = [await liveEvent(), await liveEvent()];
+    const at = (eventId: string, userId: string) => ({ eventId, userId });
+    await a.setStatus(a.guest, 'blocked');
+    await admin`update public.event set deleted_at = now() where id = ${b.id}`;
+    await expect(
+      find([
+        at(a.id, a.photographer),
+        at(b.id, b.owner),
+        at(a.id, a.guest),
+        at(a.id, a.owner),
+        // Another event's member, the same member twice, and an event that never was.
+        at(a.id, b.guest),
+        at(a.id, a.photographer),
+        at(randomUUID(), a.owner),
+      ]),
+    ).resolves.toEqual([
+      'photographer',
+      'event_deleted',
+      'not_member',
+      'admin',
+      'not_member',
+      'photographer',
+      'event_deleted',
+    ]);
+    for (const status of ['pending', 'removed'] as const) {
+      await a.setStatus(a.guest, status);
+      await expect(find([at(a.id, a.guest)])).resolves.toEqual(['not_member']);
+    }
+    await expect(find([])).resolves.toEqual([]);
+  });
+
+  it('closes a live connection on removal, also one made while LISTEN was down (D-223)', async () => {
+    const event = await liveEvent();
+    // LISTEN goes through this proxy, so the test can cut it and hold it down.
+    const { hostname, port } = new URL(APP_URL!);
+    const links = new Set<Socket>();
+    let up = true;
+    const proxy = createServer((near) => {
+      near.on('error', () => near.destroy());
+      if (!up) {
+        near.destroy();
+        return;
+      }
+      const far = connect(Number(port), hostname);
+      far.on('error', () => near.destroy());
+      far.on('close', () => near.destroy());
+      near.on('close', () => far.destroy());
+      near.pipe(far).pipe(near);
+      links.add(near);
+    }).listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    const listening = new URL(APP_URL!);
+    listening.hostname = '127.0.0.1';
+    listening.port = String((proxy.address() as AddressInfo).port);
+    const listenSql = createDatabase(listening.href);
+
+    let heardListening: () => void = () => undefined;
+    const nextListening = () => new Promise<void>((resolve) => (heardListening = resolve));
+    const started = nextListening();
+    const server = createApiServer((_req, res) => res.end());
+    const listen = createListener(listenSql, logger);
+    const live = attachLive(server, {
+      logger,
+      // The token is the user's id here. live.test.ts checks real ones.
+      verifyToken: (id) => Promise.resolve({ id, expiresAt: Date.now() + HOUR }),
+      events: createEventStore(sql),
+      findStandings: createFindStandings(sql),
+      listen: ({ onNotice, onListening }) =>
+        listen({
+          onNotice,
+          onListening: () => {
+            onListening();
+            heardListening();
+          },
+        }),
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      await started;
+      const apiPort = (server.address() as AddressInfo).port;
+      const open = (userId: string) => openPhone(apiPort, `/events/${event.id}/live`, userId);
+      const [owner, guest, photographer] = [
+        await open(event.owner),
+        await open(event.guest),
+        await open(event.photographer),
+      ];
+
+      await event.setStatus(event.guest, 'removed');
+      await expect(guest.closed).resolves.toBe(LIVE_CLOSE.accessChanged);
+
+      up = false;
+      for (const link of links) link.destroy();
+      await event.setStatus(event.photographer, 'blocked');
+      const again = nextListening();
+      up = true;
+      await again;
+      await expect(photographer.closed).resolves.toBe(LIVE_CLOSE.accessChanged);
+      expect(photographer.heard).toEqual([]);
+
+      const ended = owner.closed;
+      await admin`update public.event set deleted_at = now() where id = ${event.id}`;
+      await expect(ended).resolves.toBe(LIVE_CLOSE.eventDeleted);
+      expect(owner.heard).toEqual(['{"type":"catch_up"}']);
+    } finally {
+      await live.close();
+      server.close();
+      await listenSql.end();
+      proxy.close();
+    }
   });
 });

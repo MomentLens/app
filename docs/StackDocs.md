@@ -114,6 +114,7 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 | @swc/jest | 0.2.39 | https://github.com/swc-project/pkgs/tree/main/packages/jest | - | - |
 | @types/express | 5.0.6 | https://expressjs.com/en/5x/api.html | - | - |
 | @types/node | 26.6.7 | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node | - | - |
+| @types/ws | 8.18.2 | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/ws | - | - |
 | esbuild | 0.28.2 | https://esbuild.github.io/api/ | - | - |
 | express | 5.3.0 | https://expressjs.com/en/5x/api.html | https://expressjs.com/en/guide/migrating-5.html | - |
 | helmet | 8.3.0 | https://helmetjs.github.io/ | - | - |
@@ -122,6 +123,7 @@ A dependency counts as direct when a `package.json` in the workspace names it, o
 | postgres | 4.1.1 | https://github.com/porsager/postgres/tree/v4.1.1 | https://github.com/porsager/postgres/tree/v4.1.1#upgrading-from-v3 | - |
 | tsx | 4.23.15 | https://github.com/privatenumber/tsx | - | - |
 | typescript | 6.0.3 | https://www.typescriptlang.org/docs/ | - | - |
+| ws | 8.21.3 | https://github.com/websockets/ws/blob/8.21.3/doc/ws.md | - | - |
 | zod | 4.6.7 | https://zod.dev/ | - | https://zod.dev/llms.txt |
 
 ## packages/shared-types

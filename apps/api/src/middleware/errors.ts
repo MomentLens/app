@@ -58,7 +58,7 @@ export class ApiError extends Error {
   }
 }
 
-function body(code: ErrorCode, message: string): ErrorResponse {
+export function errorBody(code: ErrorCode, message: string): ErrorResponse {
   return ErrorResponse.parse({ error: { code, message } });
 }
 
@@ -106,10 +106,10 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       if (err.status === 429 && err.retryAfterSeconds !== undefined) {
         res.set('Retry-After', String(err.retryAfterSeconds));
       }
-      res.status(err.status).json(body(err.code, err.message));
+      res.status(err.status).json(errorBody(err.code, err.message));
       return;
     }
     logger.error({ err, method: req.method, path: req.path }, 'request failed');
-    res.status(500).json(body('internal_error', 'Internal error'));
+    res.status(500).json(errorBody('internal_error', 'Internal error'));
   };
 }

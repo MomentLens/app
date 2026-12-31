@@ -7,6 +7,8 @@ import { createDatabase } from './db/sql';
 import { createKeyFetcher, createServerClient, SUPABASE_TIMEOUT_MS } from './db/supabase';
 import { createPhotoSpace } from './lib/files';
 import { createR2 } from './lib/r2';
+import { createFindStandings, createListener } from './live/listen';
+import { attachLive } from './live/upgrade';
 import { createTokenVerifier } from './middleware/auth';
 import { createApiServer, stopServer } from './server';
 import { createAlbumStore } from './services/album';
@@ -90,17 +92,20 @@ const r2 = createR2(r2Settings(config.env));
 const files = filesSettings(config.env);
 const pushes = trackSends(createNotifier({ store: createPushStore(sql), logger }));
 
+const verifyToken = createTokenVerifier(authClient, fetchKeys);
+const events = createEventStore(sql);
+
 const app = createApp({
   logger,
   checkDatabase: createDatabaseCheck(sql, logger),
-  verifyToken: createTokenVerifier(authClient, fetchKeys),
+  verifyToken,
   findProfile: createFindProfile(sql),
   updateProfile: createUpdateProfile(sql),
   setAvatar: createSetAvatar(sql),
   consent: createConsentStore(sql),
   pushTokens: createPushTokenStore(sql),
   notifier: pushes.notifier,
-  events: createEventStore(sql),
+  events,
   attendees: createAttendeeStore(sql),
   joinRequests: createJoinRequestStore(sql),
   invites: createInviteStore(sql),
@@ -124,6 +129,13 @@ const app = createApp({
 });
 
 const server = createApiServer(app);
+const live = attachLive(server, {
+  logger,
+  verifyToken,
+  events,
+  findStandings: createFindStandings(sql),
+  listen: createListener(sql, logger),
+});
 server.once('error', (error) => {
   logger.fatal(error, 'API failed to start');
   process.exit(1);
@@ -142,7 +154,7 @@ async function stop(signal: NodeJS.Signals): Promise<void> {
       await sql.end();
       await Sentry.close(2000);
     },
-    { logger },
+    { logger, closeLive: () => live.close() },
   );
   if (!finished) logger.warn('API stopped with work still running');
   process.exit(0);

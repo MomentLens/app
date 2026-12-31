@@ -24,10 +24,15 @@ export function createApiServer(app: RequestListener, limits: Partial<typeof LIM
 // Stops taking connections, waits for the requests already running, then runs `cleanup`. Resolves
 // to true when all of it finished, and to false at the deadline, when the caller exits anyway.
 // Without it a deploy cuts off every request in progress, a completed upload's answer among them.
+// `closeLive` ends the live connections, which `close` would otherwise wait for until the deadline.
 export async function stopServer(
   server: Server,
   cleanup: () => Promise<unknown>,
-  { logger, timeoutMs = STOP_TIMEOUT_MS }: { logger: Logger; timeoutMs?: number },
+  {
+    logger,
+    closeLive = () => Promise.resolve(),
+    timeoutMs = STOP_TIMEOUT_MS,
+  }: { logger: Logger; closeLive?: () => Promise<void>; timeoutMs?: number },
 ): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<false>((resolve) => {
@@ -35,11 +40,13 @@ export async function stopServer(
   });
   const finished = (async () => {
     const closed = once(server, 'close');
+    const liveClosed = closeLive();
     // Also closes the connections with no request running.
     server.close();
     // A connection whose request ends later stays open for reuse and would hold the close back.
     const idle = setInterval(() => server.closeIdleConnections(), 100);
     try {
+      await liveClosed;
       await closed;
     } finally {
       clearInterval(idle);
