@@ -1,5 +1,5 @@
 // Turns S-62's turns into its scorecard and names a winner by the rule in docs/WorkSlices.md
-// (D-219, D-220). No I/O, so score.test.mjs can hold every branch of the rule.
+// (D-219, D-220). No I/O, so bench/ab.test.mjs can hold every branch of the rule.
 
 export const WIN = 0.1;
 // Fewer turns than this name no winner (D-220): a trial of 8 rounds could not tell 10% from noise.
