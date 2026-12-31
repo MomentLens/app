@@ -89,6 +89,7 @@ To measure the worker under load, start `worker.mjs --during-server-run` about a
 
 ```bash
 git fetch --tags
+pnpm install --frozen-lockfile --ignore-scripts --filter api...
 node bench/ab.mjs build
 node bench/ab.mjs up
 node bench/ab.mjs gates
