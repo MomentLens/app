@@ -61,6 +61,12 @@ FILES_GROUP="momentlens-files"
 # is worth having: uploads go to R2 once 2 GB wait or under 2 GB is free.
 FILES_LEAVE_GB=16
 FILES_LEAST_GB=8
+# Every open event holds a live connection (D-223), and a phone on one takes two of nginx's: from the
+# phone, and to the API. The number is for each nginx process, and one process can end up with most of
+# the phones, so it covers 14,000 of them alone (D-224). Ubuntu sets 768.
+NGINX_CONNECTIONS=32768
+# Files and connections that the API, and each nginx process, may have open.
+OPEN_FILES=65536
 API_KEYS="PORT SUPABASE_URL SUPABASE_PUBLISHABLE_KEY API_DATABASE_URL R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET SENTRY_DSN SENTRY_ENVIRONMENT"
 WORKER_KEYS="DATABASE_URL R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET WORKER_SENTRY_DSN SENTRY_ENVIRONMENT"
 
@@ -560,6 +566,8 @@ Restart=always
 RestartSec=5
 CPUWeight=200
 MemoryMax=1G
+# One for each live connection. A program starts with 1,024.
+LimitNOFILE=$OPEN_FILES
 $hardening
 $files
 
@@ -745,6 +753,20 @@ $listen
         proxy_set_header X-Forwarded-Proto \$scheme;
     }
 
+    # The live connection of an open event, a WebSocket (D-223). Without the Upgrade and Connection
+    # headers the API sees a plain request and answers 404, and the album stops updating by itself.
+    # nginx closes a connection that is quiet for 60 s. The API pings each phone every 30 s.
+    location ~ "^/events/[^/]+/live/?\$" {
+        proxy_pass http://127.0.0.1:$API_PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
     # Two addresses of the API's that only nginx calls, below. Any case, because Express ignores it.
     location ~* ^/internal(/|\$) {
         return 404;
@@ -851,18 +873,35 @@ $asked
 }
 EOF
 }
-# Tests the whole configuration and loads it. On a failure the old site goes back, because nginx
-# would not start with the new one after a reboot either.
+# Raises the two limits in nginx's main file, which no file it includes can set. Safe to run again.
+raise_nginx_limits() {
+  local conf="$1"
+  awk -v connections="$NGINX_CONNECTIONS" -v files="$OPEN_FILES" '
+    /^[ \t]*worker_rlimit_nofile[ \t]/ { next }
+    /^[ \t]*events[ \t]*\{/ { print "worker_rlimit_nofile " files ";" }
+    { sub(/^[ \t]*worker_connections[ \t]+[0-9]+/, "    worker_connections " connections); print }
+  ' "$conf" >"$conf.new"
+  grep -q "^ *worker_connections $NGINX_CONNECTIONS;" "$conf.new" ||
+    die "$conf has no worker_connections line, so nginx would turn phones away past its default."
+  cat "$conf.new" >"$conf"
+  rm -f "$conf.new"
+}
+# Tests the whole configuration and loads it. On a failure the old files go back, because nginx
+# would not start with the new ones after a reboot either.
 load_site() {
   if ! nginx -t; then
     [ ! -f "$site.before" ] || cp "$site.before" "$site"
-    die "nginx refuses the new configuration. The old site is back in place."
+    cp "$nginx_conf.before" "$nginx_conf"
+    die "nginx refuses the new configuration. The old one is back in place."
   fi
   systemctl enable nginx
   systemctl reload-or-restart nginx
 }
 [ ! -f "$site" ] || cp "$site" "$site.before"
 write_site
+nginx_conf="/etc/nginx/nginx.conf"
+cp "$nginx_conf" "$nginx_conf.before"
+raise_nginx_limits "$nginx_conf"
 ln -sfn "$site" /etc/nginx/sites-enabled/momentlens
 
 # Takes the place of Supabase's Envoy gateway on loopback 54321, which setup.sh stopped above

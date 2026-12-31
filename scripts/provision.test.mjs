@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,9 +78,25 @@ const fakeApi = async (t) => {
     }
     res.end();
   });
+  // The live connection: opens for `Bearer good`, sends back what it gets, and refuses the rest.
+  const upgraded = [];
+  server.on('upgrade', (req, socket) => {
+    upgraded.push({ url: req.url, headers: req.headers });
+    t.after(() => socket.destroy());
+    socket.on('error', () => socket.destroy());
+    if (req.headers.authorization !== 'Bearer good') {
+      return socket.end(
+        'HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}',
+      );
+    }
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n',
+    );
+    socket.on('data', (data) => socket.write(data));
+  });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => (server.closeAllConnections(), server.close()));
-  return { port: server.address().port, asked };
+  return { port: server.address().port, asked, upgraded };
 };
 const freePort = async () => {
   const server = createServer();
@@ -91,7 +108,7 @@ const freePort = async () => {
 
 const start = async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'provision-test-'));
-  const [{ port: api, asked }, auth] = [await fakeApi(t), await echo(t)];
+  const [{ port: api, asked, upgraded }, auth] = [await fakeApi(t), await echo(t)];
   const files = join(dir, 'files');
   for (const name of ['incoming', 'waiting', 'kept', 'temp'])
     mkdirSync(join(files, name), { recursive: true });
@@ -195,9 +212,41 @@ const start = async (t) => {
   };
   const stored = (where, key) =>
     existsSync(join(files, where, key)) ? readFileSync(join(files, where, key), 'utf8') : null;
+  // Asks for a WebSocket, as a phone does. Gives the open socket, or the status of a refusal.
+  const upgrade = (path, headers = {}) =>
+    new Promise((done, fail) => {
+      const req = httpsRequest({
+        ...{ host: '127.0.0.1', port: https, path, rejectUnauthorized: false },
+        headers: {
+          ...{ Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13' },
+          ...{ 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers },
+        },
+      });
+      req.on('upgrade', (res, socket) => {
+        t.after(() => socket.destroy());
+        done({ status: res.statusCode, socket });
+      });
+      req.on('response', (res) => (res.resume(), done({ status: res.statusCode })));
+      req.on('error', fail);
+      req.end();
+    });
   const logs = () =>
     ['access.log', 'error.log'].map((name) => readFileSync(join(dir, name), 'utf8')).join('');
-  return { curl, http, https, dir, files, asked, file, send, store, stored, logs };
+  return {
+    curl,
+    http,
+    https,
+    dir,
+    files,
+    asked,
+    upgraded,
+    upgrade,
+    file,
+    send,
+    store,
+    stored,
+    logs,
+  };
 };
 const REFRESH = '/auth/v1/token?grant_type=refresh_token';
 
@@ -457,6 +506,105 @@ test('no signed link is written to a log', { skip }, async (t) => {
   assert.match(w.logs(), /GET \/events/);
   assert.doesNotMatch(w.logs(), /s=[0-9a-f]{8}|\/files\//);
 });
+
+const EVENT = '7f3c1a52-0000-4000-8000-0000000000e1';
+
+test('a live connection reaches the API and stays open both ways', { skip }, async (t) => {
+  const w = await start(t);
+  const { status, socket } = await w.upgrade(`/events/${EVENT}/live`, {
+    Authorization: 'Bearer good',
+    'X-Real-IP': '6.6.6.6',
+    'X-Forwarded-For': '6.6.6.6',
+  });
+  assert.equal(status, 101);
+  const [{ url, headers }] = w.upgraded;
+  assert.equal(url, `/events/${EVENT}/live`);
+  assert.equal(headers['x-real-ip'], '127.0.0.1');
+  assert.equal(headers['x-forwarded-for'], '127.0.0.1');
+  const answer = new Promise((done) => socket.once('data', (data) => done(String(data))));
+  socket.write('hello');
+  assert.equal(await answer, 'hello');
+});
+
+test(
+  'the API refuses a live connection through nginx, and gets no other upgrade',
+  { skip },
+  async (t) => {
+    const w = await start(t);
+    const path = `/events/${EVENT}/live`;
+    assert.equal((await w.upgrade(path)).status, 401);
+    assert.equal(w.upgraded.length, 1);
+    // Every other address stays plain HTTP, whatever the caller asks for.
+    for (const other of [`/events/${EVENT}`, `/events/${EVENT}/live/x`, `/x${path}`, '/health']) {
+      assert.equal((await w.upgrade(other, { Authorization: 'Bearer good' })).status, 200, other);
+    }
+    assert.equal(w.upgraded.length, 1);
+    // Without an upgrade it is a request like any other, which Express answers.
+    assert.equal((await w.curl(path)).body.url, path);
+  },
+);
+
+// /etc/nginx/nginx.conf as Ubuntu 24.04 ships it, down to the http block.
+const UBUNTU_CONF = `user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+error_log /var/log/nginx/error.log;
+include /etc/nginx/modules-enabled/*.conf;
+
+events {
+\tworker_connections 768;
+\t# multi_accept on;
+}
+
+http {
+}
+`;
+
+test(
+  "nginx's limits are raised once, however often the script runs",
+  { skip: process.platform === 'win32' && 'provision.sh runs on the server only' },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'provision-limits-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const conf = join(dir, 'nginx.conf');
+    const raise = () =>
+      spawnSync(
+        'bash',
+        [
+          '-euc',
+          `die() { echo "$*" >&2; exit 1; }
+${text.match(/^NGINX_CONNECTIONS=.*$/m)?.[0]}
+${text.match(/^OPEN_FILES=.*$/m)?.[0]}
+${between('raise_nginx_limits() {', '\n}')}
+raise_nginx_limits '${conf}'`,
+        ],
+        { encoding: 'utf8' },
+      );
+    writeFileSync(conf, UBUNTU_CONF);
+    assert.equal(raise().status, 0);
+    const once = readFileSync(conf, 'utf8');
+    const only = (name) => {
+      const found = [...once.matchAll(new RegExp(`^\\s*${name} (\\d+);$`, 'gm'))];
+      assert.equal(found.length, 1, name);
+      return Number(found[0][1]);
+    };
+    // 14,000 phones on one worker process, each with a connection in and one to the API.
+    assert.ok(only('worker_connections') >= 28_000 + 1000);
+    assert.ok(only('worker_rlimit_nofile') > only('worker_connections'));
+    assert.match(once, /# multi_accept on;/);
+    assert.equal(raise().status, 0);
+    assert.equal(readFileSync(conf, 'utf8'), once);
+    if (!missing) {
+      const plain = once.replace(/^(user|pid|error_log|include) .*$/gm, '');
+      writeFileSync(conf, `pid ${dir}/pid;\n${plain}`);
+      const checked = spawnSync('nginx', ['-t', '-p', dir, '-e', join(dir, 'e'), '-c', conf]);
+      assert.equal(checked.status, 0, String(checked.stderr));
+    }
+    // A file this cannot read stops the script, because the server would refuse phones past 768.
+    writeFileSync(conf, 'http {\n}\n');
+    assert.notEqual(raise().status, 0);
+  },
+);
 
 // The step that makes the photo space, up to the mount, with stand-ins for the disk's own commands.
 test(
