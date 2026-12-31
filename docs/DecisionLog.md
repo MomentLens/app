@@ -2445,6 +2445,15 @@ Changed since. These lines override the entry below:
 **Rejected.** API CPU alone as the measure: Postgres uses about four times as much, and a fast version can still handle a failure badly. The fastest version by any margin, which can mean rewriting every route for a gain inside the noise. The full grid with the VM restarted halfway, because a fresh start is not the same machine state.
 **Rule.** none in the spec or the handbook. The gates, the scorecard and the rule for a winner are in `docs/WorkSlices.md`, S-62's notes.
 **Cost.** Hono and Elysia on the slower runtime have the Mac's numbers only. A close result needs Ukasha's ruling.
+**Amended (see D-220).** Six versions, 24 short rounds in place of three, two runs (API alone and whole server), and new rules for noise and for each heading.
+**Reopen if.** May's 8-core run ranks the versions in another order.
+
+### D-220: S-62 measures the API alone and the whole server
+**Decision.** Amends D-219. S-62 times each version twice: the API alone, against a fake Postgres that replays recorded answers, and then the whole server with real Postgres. All versions stay up and take short turns in random order for 24 rounds, and today's API runs twice to show the noise. A sixth version keeps the photo counts instead of recounting them. Ukasha decided this on 2026-12-31.
+**Why.** Checks on the Mac on 2026-12-31 found three faults in D-219's method. The same version timed twice differed by up to 14% in one round, so three rounds cannot show a 10% gain. One API process at full speed used about 4 cores with Postgres, and the dev server has 4, so its top speed there would be Postgres's. Requests a second from one process and CPU for each request are the same fact, counted under two headings. Keeping the counts saved about 18% of the whole server's CPU for a request, where dropping the framework saved about 3%.
+**Rejected.** The API on the Mac with the database on the server: 47 ms a trip and 10 connections cap it near 100 requests a second. Fake data inside the API, which skips the Postgres client and so cannot compare Bun's. The API alone as the only measure: a stack 10% cheaper there is about 2% cheaper for the server.
+**Rule.** none in the spec or the handbook. The gates, the two runs, the scorecard and the rule for a winner are in `docs/WorkSlices.md`, S-62's notes.
+**Cost.** The team owns a small fake Postgres that speaks its protocol. The kept counts ship in a slice of their own if they win, because they need a migration.
 **Reopen if.** May's 8-core run ranks the versions in another order.
 
 ## Open items that are not decisions yet

@@ -153,6 +153,8 @@ The request counts and times are from the hold unless the row says otherwise. Th
 
 ### 3.5 Seven versions of the API on one Mac, 2026-12-31
 
+**Do not quote this ranking (D-220).** Postgres held every version to about the same speed on album pages, the order was fixed, each warm-up took 0.7 s, and the Hono and Elysia copies skipped checks Express makes. When the same version was timed twice in a fairer run, one round differed by up to 14%. Hono's lead fell from 20% to about 10%, and Express with the same checks removed got about 7% of it.
+
 A pilot for S-62, a hint and not its result. One process of each version on the M1 Air, against a throwaway Postgres in Docker on the same Mac, at 24 connections. Three rounds in turn, each call sent as fast as the version answered for 1.2 s. Medians. The API's code is `efe06a1`. The Hono and Elysia versions are small copies of these six calls. The last row is Express on Bun with Bun's own Postgres client.
 
 | Version | API CPU a request, median and range | Album pages a second | Image links a second | Feed a second | Album P99 | Memory, idle and loaded |
@@ -170,6 +172,24 @@ A pilot for S-62, a hint and not its result. One process of each version on the 
 - The Hono and Elysia copies leave out some checks the API makes, such as its body limit, so their lead can shrink.
 - Express on Bun gave the same status, body and headers as Node on all 41 requests checked, refusals and bad input included. Bun's Postgres client failed 5 of the 41 until timestamps were turned back into text.
 - Postgres frozen for 5 s with one connection open, then its connections cut: Express with postgres.js answered 500 for about 8 s more on Node and for the whole 14 s watched on Bun. With Bun's client the next request worked. One run.
+
+### 3.6 Six versions of the API by D-220's method, a trial on one Mac, 2026-12-31
+
+`bench/ab.mjs` on the M1 Air, to test the method. 12 rounds of the API alone at 600 requests a second, 8 rounds of the whole server at 400. Fewer than the 24 the rule asks for, so it names no winner. In brackets is the change from the version each differs from in one thing, with its 95% range.
+
+| Version | API CPU a request, database faked | API and Postgres CPU a request |
+|---|---:|---:|
+| Express on Node, today's API | 721 µs | 2,323 µs |
+| The same again, the noise | 704 µs | 2,309 µs |
+| Express on Bun, against Node | 566 µs (-20%, -24 to -17) | 2,044 µs (-14%, -21 to -6) |
+| Hono on Bun, against Express on Bun | 491 µs (-13%, -18 to -9) | 1,921 µs (-4%, -9 to +2) |
+| Elysia on Bun, against Express on Bun | 483 µs (-14%, -18 to -10) | 1,949 µs (-4%, -8 to 0) |
+| Express on Bun with Bun's Postgres client, against Express on Bun | 558 µs (-2%, -5 to +2) | 2,038 µs (+5%, -7 to +18) |
+| Express on Node with kept photo counts, against today's API | 699 µs (-2%, -6 to +3) | 1,957 µs (-17%, -21 to -13) |
+
+- All six passed the gates: the same status, body and headers as today's API on 69 requests, slow and malformed requests, three failures at once, 10 freezes of the database, and a stop with 40 requests running. Each holds the 1 s cap on the wait before reconnecting. Without it, the five on postgres.js took 11.3 to 13.8 s in one of 2 freezes.
+- The API at 600 requests a second uses more CPU for each one than when busy, so compare versions here and not these numbers with section 3.5's.
+- macOS compresses a waiting process, so this run has no memory result.
 
 ## 4. Stress runs
 
