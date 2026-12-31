@@ -25,6 +25,10 @@ const DB_NAME = 's62-db';
 export const DB_CONTAINER = `momentlens-${DB_NAME}`;
 export const DB_PORT = 54529;
 const AUTH_PORT = 54599;
+// The schema S-62 measured, which S-61 compares with (docs/WorkSlices.md). S-87's migration, the
+// next one, stores the counts in list_album itself, so today's API would no longer be the baseline,
+// and it makes the table kept.sql makes.
+const LAST_MIGRATION = '20261229082704_s57_change_feed.sql';
 const LINUX = process.platform === 'linux';
 export const BUN = process.env.BUN ?? 'bun';
 
@@ -56,6 +60,7 @@ const localdb = (command) => {
       LOCALDB_NAME: DB_NAME,
       LOCALDB_PG_PORT: String(DB_PORT),
       LOCALDB_AUTH_PORT: '54521',
+      LOCALDB_LAST_MIGRATION: LAST_MIGRATION,
     },
   });
   if (r.status !== 0) throw new Error(`localdb ${command} failed`);

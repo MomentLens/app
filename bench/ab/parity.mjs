@@ -240,9 +240,11 @@ export const fixedInputs = () => ({
   now: new Date().toISOString(),
 });
 
-// Publishes, hides, deletes, moves and restores photos at random and then deletes an event, in one
-// transaction that is undone. Answers the sub-events whose kept count differs from a real count, and
-// how many writes were made, so a loop that wrote nothing cannot pass.
+// Publishes, hides, deletes, moves and restores photos at random, in one transaction that is undone.
+// Answers the sub-events whose kept count differs from a real count, and how many writes were made,
+// so a loop that wrote nothing cannot pass. It checks kept.sql's table on the rig's database. The
+// table S-87's migration makes is checked by media_count_drift() and
+// apps/api/tests/integration/rls/media-count.ts.
 export const KEPT_COUNT_CHECK = `
 begin;
 set local session_replication_role = origin;
