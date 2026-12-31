@@ -102,6 +102,21 @@ export function markdown(base, head, rows) {
       `| ${r.name} | ${r.unit} | ${num(r.base)} | ${num(r.head)} | ${pct(r.fraction)} | ${r.samples ?? ''} | ${flag} |`,
     );
   }
+  // S-62's result compares versions with each other, which the table above cannot show (D-220).
+  if (head.kind === 'ab') {
+    out.push(
+      '',
+      '| Version | Against | Heading | Less by | 95% range | |',
+      '|---|---|---|---:|---|---|',
+    );
+    for (const [id, { base: against, ...headings }] of Object.entries(head.conditions.compared))
+      for (const [name, c] of Object.entries(headings))
+        if (Number.isFinite(c.mean))
+          out.push(
+            `| ${id} | ${against} | ${name} | ${(c.mean * 100).toFixed(1)}% | ${(c.low * 100).toFixed(1)} to ${(c.high * 100).toFixed(1)}% | ${c.verdict} |`,
+          );
+    out.push('', `Winner: ${head.conditions.winner ?? 'none'}. ${head.conditions.why}.`);
+  }
   const flagged = rows.filter((r) => r.status === 'flagged');
   out.push(
     '',

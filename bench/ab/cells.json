@@ -1,0 +1,50 @@
+{
+  "today": "express-node",
+  "versions": [
+    {
+      "id": "express-node",
+      "tag": "ab/express-node",
+      "runtime": "node",
+      "what": "Express on Node, today's API"
+    },
+    {
+      "id": "express-bun",
+      "tag": "ab/express-bun",
+      "runtime": "bun",
+      "simpler": "express-node",
+      "what": "the same code on Bun",
+      "stack": true
+    },
+    {
+      "id": "hono-bun",
+      "tag": "ab/hono-bun",
+      "runtime": "bun",
+      "simpler": "express-bun",
+      "what": "Hono in place of Express",
+      "stack": true
+    },
+    {
+      "id": "elysia-bun",
+      "tag": "ab/elysia-bun",
+      "runtime": "bun",
+      "simpler": "express-bun",
+      "what": "Elysia in place of Express",
+      "stack": true
+    },
+    {
+      "id": "express-bunsql",
+      "tag": "ab/express-bunsql",
+      "runtime": "bun",
+      "simpler": "express-bun",
+      "what": "Bun's own Postgres client",
+      "stack": true
+    },
+    {
+      "id": "express-kept",
+      "tag": "ab/express-kept",
+      "runtime": "node",
+      "simpler": "express-node",
+      "what": "kept photo counts"
+    }
+  ]
+}

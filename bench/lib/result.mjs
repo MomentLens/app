@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const RESULTS_DIR = join(ROOT, 'bench', 'results');
 export const FORMAT = 1;
-export const KINDS = ['app-android', 'app-ios-sim', 'server', 'worker', 'ci'];
+export const KINDS = ['app-android', 'app-ios-sim', 'server', 'worker', 'ci', 'ab'];
 
 const SHAPES = [
   // Any scheme: https, wss, postgres. A metric never needs an address.

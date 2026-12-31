@@ -9,6 +9,7 @@ Scripts that measure D-188's metric set, as D-196 defines it, into `results/` as
 | `app-ios-sim.mjs` | cold start, indicative only | the pinned Xcode's simulator and the dev server |
 | `server.mjs` | p50 and p95 per endpoint, requests a second per core, Realtime p95 delivery, closes and errors | the dev server, at 150 Guests for 5 minutes |
 | `worker.mjs` | photos a second, upload-to-published p50 and p95 | the dev server's worker |
+| `ab.mjs` | S-62's six versions of the API against each other: same answers, failures, CPU, P95 and memory (D-220) | a throwaway database, on this machine or beside the dev server's API |
 | `report.mjs` | tables and SVG charts from `results/` | nothing |
 | `setup.mjs` | makes the bench accounts and events | the dev server |
 
@@ -82,6 +83,28 @@ Maestro is not used. A flow took about 7.5 s a tap on the Pixel 7 Pro, most of i
 
 To measure the worker under load, start `worker.mjs --during-server-run` about a minute into `server.mjs`'s hold.
 
+## Comparing versions of the API (S-62)
+
+`ab.mjs` runs versions of the API side by side on one machine. Each is a tag, `ab/<version>`, listed in `ab/cells.json`. The rules for the gates, the scorecard and the winner are in `docs/WorkSlices.md`, S-62's notes. It needs Docker, k6, Node, pnpm and Bun 1.5.0 (`bun` on `PATH`, or its path in `BUN`).
+
+```bash
+git fetch --tags
+node bench/ab.mjs build
+node bench/ab.mjs up
+node bench/ab.mjs gates
+node bench/ab.mjs run api
+node bench/ab.mjs run server
+node bench/ab.mjs down
+node bench/ab.mjs record --device "dev server"
+```
+
+- **`gates`** asks every version the same 69 requests and compares status, body and headers with today's API. Then it freezes the database 10 times, sends slow and malformed requests, makes three calls fail at once, and stops each version with 40 requests running. A version that fails anything cannot win.
+- **`run api`** times the API alone. Each version talks to `ab/replay.mjs`, a fake Postgres that learned its answers from the real one, so the API does all its work and the database costs almost nothing. Before timing, the run checks that the fake gives the real answers. It throws the run away if a timed request reached the real database.
+- **`run server`** times the API with real Postgres, at a fixed rate, and again with 800 connections open.
+- **Turns.** Every version stays up. Each round gives each one a short turn, in a new random order. Today's API is in twice, and the gap between the two is the noise. On Linux the API, the database and k6 each keep to cores of their own.
+- **`record`** writes one result to `results/`. It refuses when a gate or a run is missing, when they measured different commits, when a version differs from its tag, or when the VM ended with under 20 CPU credits. Run it where `az` is signed in: copy `bench/.runs/ab/*.json` there from the server first.
+- **A Mac's numbers are a hint.** macOS cannot keep a program to one core, and it compresses the memory of a process that waits, so its memory column means nothing.
+
 ## What each number means
 
 - **Cold start**: from `wm_create_activity`, when Android's system server takes the launch, to the app's `first-usable` mark, when the launch animation is gone and Events shows its list. Both are logcat times on the phone's clock.
@@ -113,4 +136,9 @@ The v1 baseline is the run made on the commit `main` holds after S-32 merges. A 
 | `lib/azure.mjs` | The VM's CPU credits and size |
 | `lib/state.mjs` | Where `setup.mjs` keeps the bench accounts and events |
 | `api-micro.mts` | The API microbenchmarks, on the API's own test fakes |
+| `ab/cells.json`, `ab/rig.mjs` | S-62's versions, and what its gates and runs share: the database, sessions, processes, CPU and memory |
+| `ab/parity.mjs`, `ab/faults.mjs` | The two gates |
+| `ab/replay.mjs` | The fake Postgres |
+| `ab/score.mjs` | The rule for a winner |
+| `ab/seed.sql`, `ab/kept.sql` | Made-up data, and the kept photo counts, for the throwaway database |
 | `lib/ui.mjs` | Reads a `uiautomator dump` and finds where to tap by exact label |

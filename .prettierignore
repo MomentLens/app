@@ -12,3 +12,6 @@ apps/mobile/assets/
 # root .gitignore, so `supabase link` would otherwise fail format:check on every machine.
 supabase/.temp/
 supabase/.branches/
+
+# The bench's own scratch, for the same reason: bench/.gitignore lists it.
+bench/.runs/

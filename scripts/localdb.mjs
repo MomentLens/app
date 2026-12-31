@@ -39,12 +39,14 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // The db image in Supabase's docker-compose.yml at the commit infra/supabase/setup.sh pins.
 const IMAGE = 'supabase/postgres:17.6.1.136';
-const CONTAINER = 'momentlens-localdb';
-const PG_PORT = 54329;
-const AUTH_PORT = 54321;
+// Another name and other ports let a second database run beside this one (bench/ab.mjs, D-220).
+const NAME = process.env.LOCALDB_NAME ?? 'localdb';
+const CONTAINER = `momentlens-${NAME}`;
+const PG_PORT = Number(process.env.LOCALDB_PG_PORT ?? 54329);
+const AUTH_PORT = Number(process.env.LOCALDB_AUTH_PORT ?? 54321);
 // Not secrets: a container on loopback that lives for one run. ci-bootstrap.sql sets the same.
 const PASSWORD = 'postgres';
-const state = join(root, '.slices', 'localdb');
+const state = join(root, '.slices', NAME);
 const pidFile = join(state, 'auth.pid');
 
 const db = (login) => `postgresql://${login}:${PASSWORD}@127.0.0.1:${PG_PORT}/postgres`;
@@ -252,7 +254,7 @@ ${readFileSync(join(root, 'infra', 'supabase', 'close-pg-net.sql'), 'utf8')}`,
     .join('');
   writeFileSync(join(state, 'env'), env);
   if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, env);
-  log(`ready in ${since()}; settings in .slices/localdb/env`);
+  log(`ready in ${since()}; settings in .slices/${NAME}/env`);
 };
 
 const command = process.argv[2];
