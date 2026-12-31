@@ -17,6 +17,9 @@
 //
 //   node --env-file=.slices/localdb/env scripts/verify.mjs rls worker-sql --force
 //
+// LOCALDB_LAST_MIGRATION names the last migration file to apply, for a run that needs an older schema
+// (bench/ab/rig.mjs). The suites need every migration, so leave it unset for them.
+//
 // It needs Docker and Node; psql runs inside the container. The suites still need what
 // scripts/verify.mjs names: pnpm for rls, the worker's Python for worker-sql. The Realtime delivery
 // test skips here (RLS_LOCAL_DB) and r2-bucket.test.ts does not run; both run through the tunnel.
@@ -44,6 +47,7 @@ const NAME = process.env.LOCALDB_NAME ?? 'localdb';
 const CONTAINER = `momentlens-${NAME}`;
 const PG_PORT = Number(process.env.LOCALDB_PG_PORT ?? 54329);
 const AUTH_PORT = Number(process.env.LOCALDB_AUTH_PORT ?? 54321);
+const LAST_MIGRATION = process.env.LOCALDB_LAST_MIGRATION;
 // Not secrets: a container on loopback that lives for one run. ci-bootstrap.sql sets the same.
 const PASSWORD = 'postgres';
 const state = join(root, '.slices', NAME);
@@ -111,6 +115,16 @@ const down = () => {
 const up = async () => {
   const started = Date.now();
   const since = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
+  const migrations = readdirSync(join(root, 'supabase', 'migrations'))
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+  if (LAST_MIGRATION !== undefined) {
+    const last = migrations.indexOf(LAST_MIGRATION);
+    // Applying every migration instead would build a schema the caller did not ask for.
+    if (last === -1)
+      die(`LOCALDB_LAST_MIGRATION: no file "${LAST_MIGRATION}" in supabase/migrations`);
+    migrations.length = last + 1;
+  }
   if (docker(['version']).status !== 0) die('Docker is not running.');
   if (docker(['inspect', CONTAINER]).status === 0)
     die(`${CONTAINER} is already running. Run node scripts/localdb.mjs down first.`);
@@ -160,14 +174,13 @@ const up = async () => {
   const boot = psql('supabase_admin', join(root, 'supabase', 'test', 'ci-bootstrap.sql'));
   if (boot.status !== 0) die(`ci-bootstrap.sql failed:\n${boot.stderr}`);
 
-  const migrations = readdirSync(join(root, 'supabase', 'migrations'))
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
   for (const file of migrations) {
     const r = psql('postgres', join(root, 'supabase', 'migrations', file));
     if (r.status !== 0) die(`${file} failed:\n${r.stderr}`);
   }
-  log(`applied the bootstrap and ${migrations.length} migrations (${since()})`);
+  log(
+    `applied the bootstrap and ${migrations.length} migrations, up to ${migrations.at(-1)} (${since()})`,
+  );
 
   // The worker's login and its rights, as setup.sh makes them. The grant to postgres is for the
   // tests alone, which switch to the role from their own session.
