@@ -1764,6 +1764,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 - A public nginx site written before this still has a `/rest/v1/` block, which now gets the loopback server's 404.
 - B and C write a store as SQL with postgres.js from now on. A unit test fakes the SQL with `apps/api/tests/support/fake-sql.ts`.
 **Amended (see D-219).** If the rewrite passes its parity gate, the API runs on the runtime, framework and Postgres client S-62 picks. Bun is not settled.
+**Amended (see D-221).** Bun is settled: the API moves to Bun 1.5.0 in S-65 and keeps Express and postgres.js.
 **Reopen if.** A Windows machine cannot hold the tunnel open, which leaves B and C no way to run the API or `test:rls` on their own machines.
 **Amended (see D-167).** CI no longer runs `test:rls`. The developer runs it through the tunnel before a stack that touches `apps/api/` or `supabase/` merges, and the readiness record names the run.
 **Amended (see D-192).** If the rewrite passes its parity gate, the API runs on Bun with the framework and drivers the A/B picks, and Bun's own Postgres client may replace postgres.js.
@@ -2142,6 +2143,7 @@ Changed since. These lines override the entry below:
 **Amended (see D-216).** The 245 calls per published photo were album and uploaders calls together. S-57's feed covers photos only, so an event change stays its own message.
 **Amended (see D-218).** S-62 and A/B step 4 run on the dev server, and the 8-core comparison and the 25,000-user target are measured from 5 May 2027. A winner less than 20% faster no longer reopens the rewrite. The 1 April stop date and the parity gate stay.
 **Amended (see D-219).** The A/B has five versions and no S3 step, the frameworks run on the faster runtime only, the change feed is a sixth call, and a scorecard names the winner. The parity gate covers every API test file, 51 on 2026-12-31.
+**Amended (see D-222).** S-65 and S-66 merge by themselves, a script comparing every GET route on both runtimes replaces the week of replayed requests, and the 1 April stop date now covers S-66 and S-67.
 **Reopen if.** The A/B's winner is less than 20% faster than Express on Node on the five endpoints, or fewer than 70% of the API test files pass on the new server at the start of March 2027.
 
 ### D-193: Video, with the same privacy treatment as photos
@@ -2464,6 +2466,14 @@ Changed since. These lines override the entry below:
 **Rule.** none in the spec or the handbook until S-65 changes the runtime. The numbers are in `docs/Benchmarks.md`, section 3.7.
 **Cost.** The API's packages and its error reports now have to work on Bun, and provision, deploy and CI have to install it.
 **Reopen if.** May's 8-core run ranks the versions in another order (D-218).
+
+### D-222: S-65 merges by itself, and a script compares the two runtimes
+**Decision.** Amends D-192. S-65 and S-66 each merge to `main` when their own checks pass, in place of one branch that waits for the parity gate. S-65 runs every API test file and the RLS suite on Bun as well as Node, and a script in it sends every GET route to the same commit on both runtimes, as each role, and fails on any difference. That script replaces the week of replayed requests. S-67 keeps the removal of Realtime and the two SELECT policies. Ukasha decided this on 2027-01-01, at S-65's read-back.
+**Why.** One branch made sense for a rewrite of every route, and D-221 left only a change of runtime. S-66 depends on S-65, whose issue closes only on a merge. The replay had no source: the API logs a route's pattern and never the path or the user, and the answer depends on the user. On the Mac on 2027-01-01, all 52 API test files gave the same result on Node and on Bun.
+**Rejected.** Holding S-65, S-66 and S-67 on one branch, which leaves S-66 unable to start and rebases onto every fix. Logging paths and users for a week, which the API avoids on purpose. Moving every test to Bun's runner now, which means rewriting `scripts/mutate.mjs` and `scripts/verify-files.mjs`.
+**Rule.** none in the spec or the handbook. The slices are in `docs/WorkSlices.md`, and S-65's build updates hb §11.5 and hb §13.3.
+**Cost.** `main` runs Bun before the live sockets exist, and going back takes a revert and a run of `scripts/provision.sh`. API tests must pass on two runners, about 11 s more in CI and a second RLS run. The comparison uses seeded data, so it misses odd data from real use.
+**Reopen if.** The API on Bun fails on the server in a way the tests and the comparison did not show.
 
 ## Open items that are not decisions yet
 
