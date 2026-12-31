@@ -378,7 +378,9 @@ From about 16 January 2027 (tentative), with the fall finals (25 January to 7 Fe
 
 **S-87 starts from `bench/ab/kept.sql`**, the version S-62 measured. Its migration replaces `list_album` and `list_changes` under their own names, so the API's code does not change. The new table has RLS on and no policy (root invariant 14). The migration locks `media` against writes while it counts the photos already there, or a photo published in that moment is never counted. An album filtered by uploader, person or Unknown face still counts, because the stored number is the whole sub-event's.
 
-**S-87's risk is a number that drifts**, which throws no error. Its tests compare the stored counts with a real count after a publish, a delete, a move to another sub-event, a sub-event's or an event's deletion, the worker's retention sweep, and two connections changing one sub-event at once, which must not deadlock with the lock on the event's change number (D-216). The done stage runs the same comparison on the dev database after the migration.
+**S-87's risk is a number that drifts**, which throws no error. Its tests compare the stored counts with a real count after a publish, a delete, a move to another sub-event, a sub-event's deletion, the worker's retention sweep, and two connections changing one sub-event at once, which must not deadlock with the lock on the event's change number (D-216). The done stage runs the same comparison on the dev database after the migration.
+
+**S-87, what deletes and what moves.** The sweep is the only thing that removes an event's photos from the database: when an Admin deletes an event, its photos and its counts stay for 14 days (D-185). `delete_sub_event` refuses a sub-event with any photo, a deleted one included. No code moves a photo to another sub-event today. The count follows a move, but the change feed gives a move no number, so a slice that adds moves has to number them (D-216).
 
 **S-66's subscribe check is a human-read surface**, as the RLS policies it replaces were (D-68, D-192). It gets a negative test for another user, another event, a removed member whose socket was open, and a Photographer on the album topic.
 
@@ -487,6 +489,8 @@ This is the buffer hb §14.7 describes, which older entries call Phase 7. The fr
 | S-85 | **Demo dataset and rehearsal**: the dataset loaded through the real upload path with video in it, the amended script rehearsed, the standby rehearsal, judge devices a week ahead, the offline recording, and the checklist for installing on the borrowed iPhone | §9, D-44, D-61, D-62, D-79, D-189, HB §14.7 | B | S-84 |
 
 **S-61 and S-82 rent servers, so neither starts before 5 May 2027**, one month before the demo's tentative date (D-218). If the demo moves, that date moves with it. No other slice waits on them: S-83, S-84 and the freeze go ahead without their numbers.
+
+**S-61 starts from the database S-62 measured.** The rig is on `main` and not in the `ab/<version>` tags, so S-87 makes it stop at S-57's migration. Without that, `ab/express-node` would read S-87's stored counts and today's API would look faster than it was. S-61 chooses which migrations the new API's version gets.
 
 **S-85's dataset goes through the real upload path** so that `face_process` blurs it. A script that inserts rows with `processed_at` already set publishes unblurred photos (root invariant 1).
 
