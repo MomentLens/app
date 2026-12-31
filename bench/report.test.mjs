@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { baselineFor, change, chart, compare } from './report.mjs';
+import { baselineFor, change, chart, compare, markdown } from './report.mjs';
 
 const result = (value, extra = {}) => ({
   kind: 'app-android',
@@ -66,4 +66,31 @@ describe('the report baseline', () => {
 it('draws a chart with one bar per run', () => {
   const svg = chart('cold_start_ms', 'ms', [result(800), result(900, { dirty: true })]);
   assert.equal(svg.match(/<rect x=/g).length, 2);
+});
+
+it('an ab result shows each version against the one it differs from', () => {
+  const head = {
+    kind: 'ab',
+    commit: 'abc1234',
+    device: { name: 'dev server' },
+    metrics: {},
+    conditions: {
+      winner: null,
+      why: 'the runs were short',
+      compared: {
+        'express-bun': {
+          base: 'express-node',
+          work: { mean: 0.14, low: 0.06, high: 0.21, verdict: 'same' },
+          memory: { verdict: 'not measured' },
+        },
+      },
+    },
+  };
+  const text = markdown(null, head, []);
+  assert.match(
+    text,
+    /\| express-bun \| express-node \| work \| 14\.0% \| 6\.0 to 21\.0% \| same \|/,
+  );
+  assert.doesNotMatch(text, /memory/);
+  assert.match(text, /Winner: none\. the runs were short\./);
 });
