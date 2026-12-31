@@ -2484,7 +2484,16 @@ Changed since. These lines override the entry below:
 **Rejected.** `Bun.serve` on a second port: 1.4 KB a socket against about 11 KB in one run on the Mac, but Jest on Node cannot run it. Switching the app in S-67, which puts the sockets' first real use and Realtime's removal in one slice. Raising Realtime's limits for the comparison, because the app has only ever had the defaults (D-163).
 **Rule.** none in the spec or the handbook until S-66 builds it. The pass marks are in `docs/WorkSlices.md`, S-66's notes.
 **Cost.** One new dependency. On Bun, `ws` loads Bun's own copy, so the tests on Node check the package and the tests on Bun check what the server runs. At 25,000 sockets the memory gap is about 240 MB. The dev server runs both kinds of live update until S-67.
+**Amended (see D-224).** The runs are 1,000 to 14,000 phones on the sockets alone, with no new Realtime run.
 **Reopen if.** The sockets miss a pass mark, or May's 8-core run is short of memory for them.
+
+### D-224: S-66 tests the sockets at 1,000 to 14,000 phones
+**Decision.** Amends D-223. A/B step 4 runs the live sockets at 1,000, 3,000, 6,000, 10,000 and 14,000 phones, and runs Realtime no more. The 1,000 run holds the pass marks, in S-66's notes, and the larger four are recorded. The Mac's connection limits are raised just before the runs. Ukasha decided this on 2027-01-01, at S-66's schema stage.
+**Why.** Realtime's side is already measured: on 2026-12-23 it stopped at 200 connections and delivered with a P95 of 508 ms and 497 ms (`docs/Benchmarks.md` section 4.1). On its default limits the Mac stops at about 3,000 phones, which would report the Mac's ceiling as the sockets'.
+**Rejected.** 150 phones on each side at one photo rate, the closer comparison, which spends a run on Realtime, removed in S-67. Raising phones until something breaks, with no fixed counts, which gives no numbers to compare between runs.
+**Rule.** none in the spec or the handbook. The counts, the pass marks and the Mac's limits are in `docs/WorkSlices.md`, S-66's notes.
+**Cost.** The sockets are compared with a number from another day and another load. 14,000 phones is an estimate from memory use, about 4.6 GB of the Mac's 8, so the larger runs may measure the Mac or the home router.
+**Reopen if.** The 1,000 run misses a pass mark, or the Mac breaks before the server does.
 
 ## Open items that are not decisions yet
 
