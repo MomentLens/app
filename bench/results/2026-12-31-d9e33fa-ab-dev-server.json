@@ -1,0 +1,521 @@
+{
+  "format": 1,
+  "kind": "ab",
+  "commit": "d9e33faee975b6fcdb1aa8e8d6ebb998fd6a8c3d",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2026-12-31T17:42:23.657Z",
+  "finished_at": "2026-12-31T17:42:23.689Z",
+  "device": {
+    "name": "dev server"
+  },
+  "conditions": {
+    "rounds": 24,
+    "extra_rounds": 12,
+    "rate": 400,
+    "seconds": 4,
+    "order_seed": 776329,
+    "cores": {
+      "api": "0",
+      "load": "1",
+      "db": "2,3"
+    },
+    "cpu": "4 x AMD EPYC 7763 64-Core Processor",
+    "api_alone": {
+      "rounds": 24,
+      "extra_rounds": 12,
+      "rate": 400,
+      "seconds": 4,
+      "order_seed": 992682,
+      "cores": {
+        "api": "0",
+        "load": "1",
+        "db": "2,3"
+      },
+      "cpu": "4 x AMD EPYC 7763 64-Core Processor"
+    },
+    "versions": {
+      "express-node": "9daff9526b41cdadd92d2525dbf78d7837594f05",
+      "express-bun": "9daff9526b41cdadd92d2525dbf78d7837594f05",
+      "hono-bun": "33b8c064303d9499012fc46e55746acf6eb379e8",
+      "elysia-bun": "8d37532e50e2a81363f636d270986e4d7299f532",
+      "express-bunsql": "d7aa03620cf38134c3f58ae28541ec1ee392ed82",
+      "express-kept": "1f720d92ebf0df349ed31055f6fc64846c519ec6"
+    },
+    "gates_failed": {
+      "express-node": [],
+      "express-bun": [],
+      "hono-bun": [],
+      "elysia-bun": [],
+      "express-bunsql": [],
+      "express-kept": []
+    },
+    "recover_ms": {
+      "express-node": [887, 831, 867, 741, 599, 591, 937, 884, 753, 638],
+      "express-bun": [877, 810, 866, 750, 599, 591, 930, 891, 745, 638],
+      "hono-bun": [941, 828, 862, 727, 599, 592, 591, 860, 728, 639],
+      "elysia-bun": [961, 737, 864, 711, 600, 592, 591, 871, 723, 639],
+      "express-bunsql": [958, 828, 604, 778, 600, 592, 591, 890, 782, 640],
+      "express-kept": [938, 827, 861, 737, 600, 592, 591, 590, 749, 640]
+    },
+    "idle_mb": {
+      "express-node": 152.51953125,
+      "express-bun": 103.5390625,
+      "hono-bun": 101.66015625,
+      "elysia-bun": 105.55078125,
+      "express-bunsql": 102.95703125,
+      "express-kept": 153.5234375,
+      "noise": 152.49609375
+    },
+    "compared": {
+      "express-bun": {
+        "base": "express-node",
+        "work": {
+          "mean": 0.12040693145787662,
+          "low": 0.09725693802900992,
+          "high": 0.1429632651641347,
+          "rounds": 24,
+          "verdict": "wins"
+        },
+        "time": {
+          "mean": 0.438972756352606,
+          "low": 0.2205242308648746,
+          "high": 0.5962009589293225,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "memory": {
+          "mean": 0.21204969461540968,
+          "low": 0.17486568996624297,
+          "high": 0.24755803242472252,
+          "rounds": 24,
+          "verdict": "wins"
+        },
+        "scaling": {
+          "mean": 0.5123200230205649,
+          "low": 0.3199646339391726,
+          "high": 0.6502656011490601,
+          "rounds": 12,
+          "verdict": "same"
+        },
+        "api": {
+          "mean": 0.2618897301080232,
+          "low": 0.20305714307786027,
+          "high": 0.3163791283303592,
+          "rounds": 24,
+          "verdict": "wins"
+        }
+      },
+      "hono-bun": {
+        "base": "express-bun",
+        "work": {
+          "mean": 0.0016195029168905029,
+          "low": -0.02858224409847132,
+          "high": 0.03093445110987958,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "time": {
+          "mean": -0.015090908512397139,
+          "low": -0.4676269112444662,
+          "high": 0.2979077007583667,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "memory": {
+          "mean": 0.082883338408555,
+          "low": 0.07134786364325518,
+          "high": 0.09427552251328208,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "scaling": {
+          "mean": 0.014046735511523467,
+          "low": -0.0893329508946441,
+          "high": 0.10761550088325411,
+          "rounds": 12,
+          "verdict": "same"
+        },
+        "api": {
+          "mean": 0.0034224526668120703,
+          "low": -0.07675626822598636,
+          "high": 0.07763080916637888,
+          "rounds": 24,
+          "verdict": "same"
+        }
+      },
+      "elysia-bun": {
+        "base": "express-bun",
+        "work": {
+          "mean": -0.0045536242995858345,
+          "low": -0.033268596441536014,
+          "high": 0.023363346598590295,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "time": {
+          "mean": 0.012202652585365459,
+          "low": -0.2782258420076147,
+          "high": 0.2366422524936126,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "memory": {
+          "mean": 0.05759997324039723,
+          "low": 0.04682791275622877,
+          "high": 0.0682502956998926,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "scaling": {
+          "mean": -0.05407891391338837,
+          "low": -0.16351224939604658,
+          "high": 0.045061745303011214,
+          "rounds": 12,
+          "verdict": "same"
+        },
+        "api": {
+          "mean": -0.008849163031257934,
+          "low": -0.09139647879043733,
+          "high": 0.06745472105898509,
+          "rounds": 24,
+          "verdict": "same"
+        }
+      },
+      "express-bunsql": {
+        "base": "express-bun",
+        "work": {
+          "mean": 0.03528012992496021,
+          "low": 0.007298356392847483,
+          "high": 0.062473167329713086,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "time": {
+          "mean": 0.1890977478544782,
+          "low": -0.08414023471318854,
+          "high": 0.39347102756624563,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "memory": {
+          "mean": 0.04222937186290665,
+          "low": 0.029721399666892245,
+          "high": 0.05457610236153376,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "scaling": {
+          "mean": 0.07390517402538488,
+          "low": -0.03843841416488725,
+          "high": 0.17409485724131601,
+          "rounds": 12,
+          "verdict": "same"
+        },
+        "api": {
+          "mean": 0.1071647064268405,
+          "low": 0.05904891439584181,
+          "high": 0.15282008422569682,
+          "rounds": 24,
+          "verdict": "same"
+        }
+      },
+      "express-kept": {
+        "base": "express-node",
+        "work": {
+          "mean": 0.19026830894288027,
+          "low": 0.15879656403056286,
+          "high": 0.22056260891682256,
+          "rounds": 24,
+          "verdict": "wins"
+        },
+        "time": {
+          "mean": 0.07135990197182551,
+          "low": -0.4622983198751194,
+          "high": 0.4102623110861372,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "memory": {
+          "mean": -0.005674381387086536,
+          "low": -0.04766661865022703,
+          "high": 0.03463473649535276,
+          "rounds": 24,
+          "verdict": "same"
+        },
+        "scaling": {
+          "mean": 0.41291481577000433,
+          "low": 0.20136221041312896,
+          "high": 0.5684288697124356,
+          "rounds": 12,
+          "verdict": "same"
+        },
+        "api": {
+          "mean": -0.07183802208558054,
+          "low": -0.10964477528480687,
+          "high": -0.03531938434393411,
+          "rounds": 24,
+          "verdict": "same"
+        }
+      }
+    },
+    "winner": "express-bun",
+    "why": "it took two or more headings from express-node and lost none",
+    "run_at": "2026-12-31T17:04:56.032Z",
+    "cpu_credits_after": 114.19,
+    "cpu_credits_after_at": "2026-12-31T17:40:00Z"
+  },
+  "tools": {
+    "node": "v26.13.1"
+  },
+  "metrics": {
+    "express_node.work": {
+      "value": 3105.9296114959416,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_node.time": {
+      "value": 13.822268374999974,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_node.memory": {
+      "value": 176.20703125,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_node.scaling": {
+      "value": 14.736610500000001,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "express_node.api": {
+      "value": 911.9300437226733,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bun.work": {
+      "value": 2697.2204871955028,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bun.time": {
+      "value": 6.2434365,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bun.memory": {
+      "value": 147.53515625,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bun.scaling": {
+      "value": 6.9847755,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "express_bun.api": {
+      "value": 652.7170518425984,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "hono_bun.work": {
+      "value": 2750.6133666458463,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "hono_bun.time": {
+      "value": 6.509484499999999,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "hono_bun.memory": {
+      "value": 135.205078125,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "hono_bun.scaling": {
+      "value": 7.198551999999999,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "hono_bun.api": {
+      "value": 674.578388507183,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "elysia_bun.work": {
+      "value": 2715.343222985634,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "elysia_bun.time": {
+      "value": 6.3000975,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "elysia_bun.memory": {
+      "value": 138.9453125,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "elysia_bun.scaling": {
+      "value": 7.6354725000000006,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "elysia_bun.api": {
+      "value": 677.7014366021237,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bunsql.work": {
+      "value": 2620.2645221736416,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bunsql.time": {
+      "value": 5.942212,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bunsql.memory": {
+      "value": 139.80859375,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_bunsql.scaling": {
+      "value": 6.456997,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "express_bunsql.api": {
+      "value": 593.3791380387258,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_kept.work": {
+      "value": 2471.740611531855,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_kept.time": {
+      "value": 10.243160399999994,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_kept.memory": {
+      "value": 175.82421875,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "express_kept.scaling": {
+      "value": 8.5668085,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "express_kept.api": {
+      "value": 983.7601499063085,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "noise.work": {
+      "value": 3057.829169269207,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    },
+    "noise.time": {
+      "value": 14.220687149999986,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 24
+    },
+    "noise.memory": {
+      "value": 174.662109375,
+      "stat": "median of rounds",
+      "unit": "MB",
+      "better": "lower",
+      "samples": 24
+    },
+    "noise.scaling": {
+      "value": 11.572669000000001,
+      "stat": "median of rounds",
+      "unit": "ms",
+      "better": "lower",
+      "samples": 12
+    },
+    "noise.api": {
+      "value": 886.945658963148,
+      "stat": "median of rounds",
+      "unit": "us",
+      "better": "lower",
+      "samples": 24
+    }
+  },
+  "video": null,
+  "cost": null,
+  "notes": []
+}

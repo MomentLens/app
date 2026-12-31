@@ -2454,7 +2454,16 @@ Changed since. These lines override the entry below:
 **Rejected.** The API on the Mac with the database on the server: 47 ms a trip and 10 connections cap it near 100 requests a second. Fake data inside the API, which skips the Postgres client and so cannot compare Bun's. The API alone as the only measure: a stack 10% cheaper there is about 2% cheaper for the server.
 **Rule.** none in the spec or the handbook. The gates, the two runs, the scorecard and the rule for a winner are in `docs/WorkSlices.md`, S-62's notes.
 **Cost.** The team owns a small fake Postgres that speaks its protocol. The kept counts ship in a slice of their own if they win, because they need a migration.
+**Amended (see D-221).** Express on Bun won. S-65 moves the runtime and keeps the framework.
 **Reopen if.** May's 8-core run ranks the versions in another order.
+
+### D-221: The API stays on Express and moves to Bun
+**Decision.** Amends D-220. S-65 keeps Express and postgres.js and moves the API's runtime from Node to Bun 1.5.0. Express on Bun won S-62's comparison on the dev server on 2026-12-31 by the rule Ukasha set in D-220. S-65 rewrites no route for Hono or Elysia.
+**Why.** Against today's API, Express on Bun used 12% less CPU for a request across the API and Postgres, and 21% less memory, and it lost no heading. Hono and Elysia on Bun used the same CPU as Express on Bun, and their 6 to 8% less memory is under the 10% a heading needs. All six versions passed every gate.
+**Rejected.** Hono or Elysia: a rewrite of every route for no measured gain on the server. Bun's Postgres client: 11% less API CPU, but 4% for the whole server, and its errors carry no stack. The Mac's ranking, which put both frameworks 13 to 14% ahead in API CPU.
+**Rule.** none in the spec or the handbook until S-65 changes the runtime. The numbers are in `docs/Benchmarks.md`, section 3.7.
+**Cost.** The API's packages and its error reports now have to work on Bun, and provision, deploy and CI have to install it.
+**Reopen if.** May's 8-core run ranks the versions in another order (D-218).
 
 ## Open items that are not decisions yet
 
