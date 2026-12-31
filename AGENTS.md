@@ -88,9 +88,9 @@ These four fail silently when they are wrong, so a person reads them and each ha
 **Never add a dependency without naming it in the plan and getting a yes**, native or not, in any package. Never upgrade to fix a problem: an upgrade is its own slice (D-188). Every pin, and its docs for that version, is in `docs/StackDocs.md`.
 
 - **Mobile**: Expo SDK 58, RN 0.88, TypeScript, Expo Router, Zustand, TanStack Query, NativeWind v4, FlashList v2, Reanimated v4, `expo-sqlite`
-- **API**: Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
+- **API**: Bun 1.5 (D-221), Express 5, TypeScript, zod, `postgres` (postgres.js) for every query, `@supabase/supabase-js` for `getClaims` only, `@aws-sdk/client-s3`
 - **Worker**: Python 3.14, a pgmq consumer with a standard-library `/health` and no web framework (D-213), InsightFace via ONNX Runtime, OpenCV
-- **Tooling**: pnpm 12 workspaces, which download Node 26 (no `.nvmrc`), TypeScript 7 for `typecheck` and 6 for ESLint 9, Prettier, Jest (`jest-expo` in mobile only), pytest, Ruff, Maestro, Supabase CLI 3 (D-199)
+- **Tooling**: pnpm 12 workspaces, which download Node 26 and Bun (no `.nvmrc`), TypeScript 7 for `typecheck` and 6 for ESLint 9, Prettier, Jest (`jest-expo` in mobile only), Bun's runner for the API's tests as well (D-222), pytest, Ruff, Maestro, Supabase CLI 3 (D-199)
 
 **Training data is older than this stack.** Before using an API from an Expo package, FlashList, NativeWind or Reanimated, read its page for the pinned version: `node scripts/stackdocs.mjs <name>` saves it into `.stackdocs/`. If you cannot reach the docs, say so; never write that API from memory.
 

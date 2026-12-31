@@ -26,14 +26,21 @@
 //
 // rls and worker-sql need a database: CI's throwaway one from scripts/localdb.mjs, or the dev
 // project through the tunnel (hb §13.4). They run only when a path they test changed against --base
-// (default origin/main): supabase/ or apps/api/ for rls, worker/ or supabase/ for worker-sql, and
-// this script, localdb.mjs or CI's workflow for both. --force runs them anyway.
+// (default origin/main): supabase/, apps/api/ or what pins and starts Bun for rls, worker/ or
+// supabase/ for worker-sql, and this script, localdb.mjs or CI's workflow for both. --force runs them
+// anyway.
+//
+// The server runs the API on Bun, so its tests and the RLS suite run with Bun's own runner as well as
+// with Jest on Node (D-222). rls:runtimes then asks every GET route on both and compares the answers
+// (bench/ab/runtimes.mjs); it needs the throwaway database.
+//
 // --strict counts an unavailable check as a failure; CI passes it, because there a missing
 // secret or tool is a broken job, not a machine without it. --plan prints what would run.
 //
 // Checks run side by side, as many at once as the machine has cores, or --jobs <n>; --jobs 1 runs
 // them one at a time. The test suites and the lint start first, because they take longest. rls and
-// worker-sql wait on the dev project rather than the CPU, so they start at once and take no slot.
+// worker-sql wait on the dev project rather than the CPU, so they start at once and take no slot. The
+// checks of one of these targets run in turn, because they share a database.
 // Each check's output is held until it ends, so no two checks share a log line.
 import {
   appendFileSync,
@@ -120,7 +127,7 @@ const packages = ['apps', 'packages'].flatMap((dir) =>
     }),
 );
 // The API's build is the only build CI runs; the app builds through EAS (Handbook §13.1).
-const SCRIPTS = { api: ['lint', 'typecheck', 'test', 'build'] };
+const SCRIPTS = { api: ['lint', 'typecheck', 'test', 'test:bun', 'build'] };
 
 // Key names only, never a value. test:rls and the worker's dev SQL test both read the root .env.
 const envKeys = () => {
@@ -276,7 +283,7 @@ for (const p of packages)
         `${p.folder} ${s}`,
         'pnpm',
         ['--filter', p.name, s, ...(s === 'test' ? jestArgs(p.folder) : [])],
-        { need: pnpmNeed, slow: s === 'test' || s === 'lint' },
+        { need: pnpmNeed, slow: s !== 'typecheck' && s !== 'build' },
       );
 const py = () => python();
 const pyNeed = () =>
@@ -294,6 +301,34 @@ add('worker', 'worker pytest', () => py(), ['-m', 'pytest'], { cwd: 'worker', ne
 // database.test.ts, the one test of the image-serving query on a real Postgres:
 // r2-bucket.test.ts needs the real bucket, and runs with test:rls through the tunnel (D-197).
 const localDb = process.env.RLS_LOCAL_DB === '1';
+const rls = {
+  // database.test.ts reads the two logins under names of its own, and skips without them.
+  env: localDb
+    ? {
+        REQUIRE_SUPABASE: '1',
+        TEST_DATABASE_URL: process.env.API_DATABASE_URL,
+        TEST_ADMIN_DATABASE_URL: process.env.DATABASE_URL,
+      }
+    : { REQUIRE_SUPABASE: '1' },
+  // package.json pins Bun, and provision.sh holds the line that starts the API on it.
+  gate: () =>
+    gate([
+      ...['supabase/', 'apps/api/', 'package.json', 'scripts/provision.sh', 'bench/ab/runtimes.'],
+      ...SUITE_TOOLING,
+    ]),
+  need: () => {
+    // The five settings rls.test.ts reads (D-164).
+    const m = missingKeys([
+      'SUPABASE_URL',
+      'SUPABASE_PUBLISHABLE_KEY',
+      'SUPABASE_SERVICE_ROLE_KEY',
+      'API_DATABASE_URL',
+      'DATABASE_URL',
+    ]);
+    if (!has('pnpm')) m.unshift('pnpm');
+    return m.length ? m.join(', ') : null;
+  },
+};
 add(
   'rls',
   'rls',
@@ -313,30 +348,23 @@ add(
         '--maxConcurrency=16',
       ]
     : ['--filter', 'api', 'test:rls'],
-  {
-    // database.test.ts reads the two logins under names of its own, and skips without them.
-    env: localDb
-      ? {
-          REQUIRE_SUPABASE: '1',
-          TEST_DATABASE_URL: process.env.API_DATABASE_URL,
-          TEST_ADMIN_DATABASE_URL: process.env.DATABASE_URL,
-        }
-      : {},
-    gate: () => gate(['supabase/', 'apps/api/', ...SUITE_TOOLING]),
-    need: () => {
-      // The five settings rls.test.ts reads (D-164).
-      const m = missingKeys([
-        'SUPABASE_URL',
-        'SUPABASE_PUBLISHABLE_KEY',
-        'SUPABASE_SERVICE_ROLE_KEY',
-        'API_DATABASE_URL',
-        'DATABASE_URL',
-      ]);
-      if (!has('pnpm')) m.unshift('pnpm');
-      return m.length ? m.join(', ') : null;
-    },
-  },
+  rls,
 );
+add(
+  'rls',
+  'rls bun',
+  'pnpm',
+  [
+    ...['--filter', 'api', 'exec', 'bun', '--env-file=../../.env', 'test', '--max-concurrency=16'],
+    'tests/integration/rls.test.ts',
+    `tests/integration/${localDb ? 'database' : 'r2-bucket'}.test.ts`,
+  ],
+  rls,
+);
+add('rls', 'rls runtimes', 'node', ['bench/ab/runtimes.mjs'], {
+  ...rls,
+  need: () => (localDb ? rls.need() : 'the throwaway database (node scripts/localdb.mjs up)'),
+});
 add(
   'worker-sql',
   'worker sql',
@@ -431,7 +459,8 @@ const execute = async ({ c, d }) => {
   const started = Date.now();
   const r = await runCheck(cmd, c.args, join(root, c.cwd ?? ''), c.env);
   const out = `$ ${[cmd, ...c.args].join(' ')}\n${r.stdout}${r.stderr}${r.error ? `\n${r.error.message}` : ''}`;
-  const log = join(logs, `${c.name.replace(/\s+/g, '-')}.log`);
+  // A file name on Windows holds no colon.
+  const log = join(logs, `${c.name.replace(/[\s:]+/g, '-')}.log`);
   writeFileSync(log, out);
   if (ci) console.log(`::group::${c.name}\n${out}\n::endgroup::`);
   const idle = r.status === 0 && c.ran && !c.ran(`${r.stdout}\n${r.stderr}`);
@@ -455,7 +484,14 @@ const takeNext = async () => {
   for (let p = pooled.shift(); p; p = pooled.shift()) results.set(p.c, await execute(p));
 };
 await Promise.all([
-  ...plan.filter((p) => p.c.gate).map(async (p) => results.set(p.c, await execute(p))),
+  ...[
+    ...Map.groupBy(
+      plan.filter((p) => p.c.gate),
+      (p) => p.c.target,
+    ).values(),
+  ].map(async (group) => {
+    for (const p of group) results.set(p.c, await execute(p));
+  }),
   ...Array.from({ length: jobs }, takeNext),
 ]);
 const rows = selected.map((c) => results.get(c));
