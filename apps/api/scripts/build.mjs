@@ -1,6 +1,6 @@
 // Bundles src/index.ts into dist/index.js and src/instrument.ts into dist/instrument.js, which
-// systemd runs as `node --import ./dist/instrument.js dist/index.js` (Handbook §13). The two stay
-// separate files because --import has to load Sentry before index.js imports express.
+// systemd runs on Bun with `--preload ./dist/instrument.js dist/index.js` (Handbook §13). The two
+// stay separate files because --preload has to load Sentry before index.js imports express.
 //
 // Why a bundle and not plain tsc: @momentlens/shared-types exports TypeScript source,
 // and tsc will not emit files from outside this package. So workspace packages are
@@ -30,6 +30,7 @@ await build({
   outdir: 'dist',
   bundle: true,
   platform: 'node',
+  // esbuild has no Bun target. One bundle for both runtimes is what lets them be compared (D-222).
   target: 'node26',
   format: 'esm',
   plugins: [externalizeRegistryPackages],

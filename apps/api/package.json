@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=../../.env --import ./src/instrument.ts src/index.ts",
+    "dev": "bun --watch --no-install --env-file=../../.env --preload ./src/instrument.ts src/index.ts",
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:bun": "bun test",
     "test:rls": "REQUIRE_SUPABASE=1 node --experimental-vm-modules --env-file-if-exists=../../.env node_modules/jest/bin/jest.js tests/integration/rls.test.ts tests/integration/r2-bucket.test.ts --maxConcurrency=16"
   },
   "lint-staged": {
