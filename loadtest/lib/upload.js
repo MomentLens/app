@@ -39,7 +39,7 @@ const stored = (res) => [200, 201, 204].includes(res.status);
 
 // One photo the way the upload queue sends it: pre-flight with the hash, both PUTs to the signed
 // addresses it names, on the server's disk or in R2 (D-209), then completion. The server's worker then processes it and sets
-// processed_at, and Realtime tells every phone in the event. Resolves to true when it completed.
+// processed_at, and the API tells every phone in the event. Resolves to true when it completed.
 // `onMedia` gets the photo's id as soon as its row exists, so a run can record what to delete.
 export async function uploadOne({
   token,

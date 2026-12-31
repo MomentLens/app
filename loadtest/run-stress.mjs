@@ -7,17 +7,21 @@
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { totalmem } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { readRun, stressMarkdown } from './lib/breaks.mjs';
+import { judgeLive, readLog } from './lib/live.mjs';
 import {
   accountCount,
   eventCount,
   isUploader,
   machineRange,
+  phoneAt,
   stepAt,
   totalSeconds,
 } from './lib/plan.mjs';
@@ -60,8 +64,9 @@ function machineLimits() {
 const RAISE =
   process.platform === 'darwin'
     ? [
-        'sudo sysctl -w kern.maxfiles=400000 kern.maxfilesperproc=200000 net.inet.ip.portrange.first=10000',
-        'ulimit -n 200000',
+        // The numbers Ukasha agreed to for S-66's runs (D-224). They hold 14,000 phones.
+        'sudo sysctl -w kern.maxfiles=120000 kern.maxfilesperproc=60000 net.inet.ip.portrange.first=10000',
+        'ulimit -n 60000',
       ]
     : ['sudo sysctl -w net.ipv4.ip_local_port_range="10000 65535"', 'ulimit -n 200000'];
 
@@ -87,6 +92,95 @@ export function busiestBySteps(csv, startMs, plan) {
   );
 }
 
+// The most memory one unit held, in MB, or null without a sample.
+export function peakMemoryMb(csv, unit) {
+  const samples = [
+    ...csv.matchAll(new RegExp(`,unit_cpu_pct,${unit},[^,]*,mem_bytes=(\\d+)`, 'g')),
+  ];
+  if (!samples.length) return null;
+  return Math.round(Math.max(...samples.map(([, bytes]) => Number(bytes))) / 1024 / 1024);
+}
+
+// How far the server's clock runs ahead of this machine's, in ms. The answer that came back soonest
+// has the least delay to be wrong about, so it is the one that counts.
+export function clockAhead(samples) {
+  const best = samples.reduce((a, b) => (b.back - b.sent < a.back - a.sent ? b : a));
+  return best.server - (best.sent + best.back) / 2;
+}
+
+async function askServerClock() {
+  const child = spawn(
+    'ssh',
+    ['-o', 'BatchMode=yes', 'momentlens', 'while read -r _; do date +%s%3N; done'],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  );
+  const answers = child.stdout.setEncoding('utf8')[Symbol.asyncIterator]();
+  const samples = [];
+  try {
+    for (let i = 0; i < 10; i += 1) {
+      const sent = Date.now();
+      child.stdin.write('\n');
+      const { value, done } = await answers.next();
+      if (done)
+        throw new Error('ssh momentlens gave no time. pnpm check:machine checks the alias.');
+      samples.push({ sent, back: Date.now(), server: Number(value) });
+    }
+  } finally {
+    child.kill();
+  }
+  return clockAhead(samples);
+}
+
+// Every photo these events published since `sinceMs`, on the server's clock. mock-server.mjs has an
+// address for it, and the dev server's come from its database, read-only.
+async function publishedSince(baseUrl, eventIds, sinceMs) {
+  if (baseUrl !== DEV_SERVER) return (await fetch(`${baseUrl}/mock/published`)).json();
+  const ids = eventIds.map((id) => `'${id}'`).join(',');
+  const query = `select coalesce(jsonb_agg(jsonb_build_object('eventId', event_id, 'number', change_number,
+    'at', (extract(epoch from processed_at) * 1000)::bigint)), '[]') from public.media
+    where event_id in (${ids}) and change_number > 0
+    and processed_at >= to_timestamp(${Math.floor(sinceMs / 1000)})`;
+  const out = execFileSync(
+    process.execPath,
+    [join(here, '..', 'scripts', 'server.mjs'), 'sql', query.replace(/\s+/g, ' ')],
+    { encoding: 'utf8', maxBuffer: 64e6 },
+  );
+  const line = out.split('\n').find((text) => /^\s*\[/.test(text));
+  if (!line)
+    throw new Error(`The database did not list the published photos: ${out.slice(0, 300)}`);
+  return JSON.parse(line);
+}
+
+// Signs the test accounts in past nginx, which lets one outside address sign in 60 times a minute
+// (D-213). 14,000 phones have 2,850 accounts. It needs the `momentlens` SSH alias and changes nothing.
+const AUTH_PORT = 15431;
+async function withAuthTunnel(work) {
+  const child = spawn(
+    'ssh',
+    [
+      ...['-N', '-L', `${AUTH_PORT}:127.0.0.1:54321`, '-o', 'BatchMode=yes'],
+      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', 'momentlens'],
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  );
+  const open = () =>
+    new Promise((done) => {
+      const socket = connect(AUTH_PORT, '127.0.0.1');
+      const end = (yes) => (socket.destroy(), done(yes));
+      socket.once('connect', () => end(true)).once('error', () => end(false));
+    });
+  try {
+    for (let i = 0; !(await open()); i += 1) {
+      if (child.exitCode !== null || i === 60)
+        throw new Error('The SSH tunnel to Auth did not open');
+      await sleep(250);
+    }
+    work(`http://127.0.0.1:${AUTH_PORT}`);
+  } finally {
+    child.kill();
+  }
+}
+
 function publishableKey() {
   if (process.env.SUPABASE_PUBLISHABLE_KEY) return process.env.SUPABASE_PUBLISHABLE_KEY;
   const env = readFileSync(join(here, '..', 'apps', 'mobile', '.env'), 'utf8');
@@ -108,7 +202,7 @@ async function main() {
       'phones-per-user': { type: 'string', default: '50' },
       'photos-per-event': { type: 'string', default: '0' },
       'base-url': { type: 'string', default: DEV_SERVER },
-      'no-realtime': { type: 'boolean', default: false },
+      'no-live': { type: 'boolean', default: false },
       'skip-seed': { type: 'boolean', default: false },
       check: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
@@ -177,11 +271,15 @@ async function main() {
     const budget = maxUploads
       ? Math.min(2000, Math.ceil(maxUploads / eventCount(phones)) + 50)
       : 1000;
-    node(
-      'seed.mjs',
-      ...['--phones', String(phones), '--upload-share', String(share), '--base-url', baseUrl],
-      ...['--photos-per-event', args['photos-per-event'], '--upload-budget', String(budget)],
-    );
+    const seed = (authUrl) =>
+      node(
+        'seed.mjs',
+        ...['--phones', String(phones), '--upload-share', String(share), '--base-url', baseUrl],
+        ...['--photos-per-event', args['photos-per-event'], '--upload-budget', String(budget)],
+        ...['--auth-url', authUrl],
+      );
+    if (baseUrl === DEV_SERVER) await withAuthTunnel(seed);
+    else seed(baseUrl);
   }
 
   const runId = `stress-${phones}-${new Date().toISOString().slice(0, 19).replace(/[:.]/g, '-')}`;
@@ -189,6 +287,7 @@ async function main() {
   const mediaLogs = join(here, '.seed', `${host}-phones-media`);
   mkdirSync(mediaLogs, { recursive: true });
   const csvFile = join(here, 'results', `${runId}-server.csv`);
+  const clockAheadMs = baseUrl === DEV_SERVER && !args['no-live'] ? await askServerClock() : 0;
   let sampler = null;
   if (baseUrl === DEV_SERVER) {
     const input = openSync(join(here, 'server-stats.sh'), 'r');
@@ -208,7 +307,7 @@ async function main() {
     HOLD: plan.holdSeconds,
     MACHINE: args.machine,
     PHONES_PER_USER: perUser,
-    REALTIME: args['no-realtime'] ? 0 : 1,
+    LIVE: args['no-live'] ? 0 : 1,
     BASE_URL: baseUrl,
     RUN_ID: runId,
   };
@@ -229,10 +328,24 @@ async function main() {
   const { data, settings: used } = JSON.parse(
     readFileSync(join(here, 'results', `${runId}-k6.json`), 'utf8'),
   );
-  const run = readRun(data, { phones, plan, routes: used.routes });
+  const log = readLog(readFileSync(join(mediaLogs, `${runId}.log`), 'utf8'));
+  let live = null;
+  if (!args['no-live']) {
+    const { events } = JSON.parse(readFileSync(join(here, '.seed', `${host}-phones.json`), 'utf8'));
+    const mine = events.slice(phoneAt(from).event, phoneAt(to - 1).event + 1).map(({ id }) => id);
+    const published = await publishedSince(baseUrl, mine, startMs + clockAheadMs);
+    // Kept, so a result can be worked out again after cleanup.mjs has deleted the photos.
+    writeFileSync(join(here, 'results', `${runId}-published.json`), JSON.stringify(published));
+    live = judgeLive(log, published, { plan, clockAheadMs });
+  }
+  const run = readRun(data, { phones, plan, routes: used.routes, live });
+  const csv = sampler ? readFileSync(csvFile, 'utf8') : '';
   const markdown = stressMarkdown(run, {
     title: `Stress run, ${phones} phones, machine ${args.machine}`,
-    busiest: sampler ? busiestBySteps(readFileSync(csvFile, 'utf8'), startMs, plan) : {},
+    busiest: busiestBySteps(csv, startMs, plan),
+    refusals: log.refusals,
+    clockAheadMs,
+    apiMemoryMb: peakMemoryMb(csv, 'momentlens-api'),
   });
   const resultFile = join(here, 'results', `${runId}-stress.md`);
   writeFileSync(resultFile, markdown);

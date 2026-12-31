@@ -4,17 +4,26 @@ import { WebSocket } from 'k6/websockets';
 import { noteLoadMachine, phoneApi, refreshSession } from './api.js';
 import { APP, config, pick, randomBetween } from './config.js';
 
-export const realtimeMetrics = {
+// Named for Realtime, which carried live updates until S-66. bench/server.mjs reads these names, and
+// they keep a new result comparable with the old ones.
+export const liveMetrics = {
   joinOk: new Rate('realtime_join_ok'),
+  // From asking for the connection until it is open: the handshake and the membership check.
   joinTime: new Trend('realtime_join_duration', true),
   // Every close the phone did not ask for, a refused connection included.
   serverCloses: new Counter('realtime_server_closes'),
   socketsOpened: new Counter('realtime_sockets_opened'),
   socketsRefused: new Counter('realtime_sockets_refused'),
-  channelErrors: new Counter('realtime_channel_errors'),
   mediaMessages: new Counter('realtime_media_messages'),
-  deliveryLag: new Trend('realtime_delivery_lag', true),
 };
+// A live message says no time, so a phone cannot measure this and nothing is ever added. It stays
+// because bench/server.mjs stops when the summary has no such metric. live.mjs works out the delay
+// of a stress run from the server's own publish times.
+export const deliveryLag = new Trend('realtime_delivery_lag', true);
+
+// LIVE_CLOSE in packages/shared-types/src/live.ts.
+const CLOSE = { accessChanged: 4403, eventDeleted: 4404, tooManySockets: 4429, restarting: 4503 };
+
 // Loads of the whole album that a live update caused. With the feed there are none, unless the
 // server answers `reset`.
 export const herdRefetches = new Counter('herd_refetches');
@@ -26,26 +35,23 @@ function ok(res) {
   return res.status >= 200 && res.status < 300;
 }
 
-// Realtime's commit_timestamp may carry microseconds, which not every Date parser reads.
-function parseTimestamp(text) {
-  if (typeof text !== 'string') return NaN;
-  return Date.parse(text.replace(/(\.\d{3})\d+/, '$1'));
-}
-
 // One guest's phone with one event open, from sign-in to the end of the run. It makes the calls
-// the event shell and Home tab make (src/app/(app)/event/[id]/), holds the Realtime channel from
-// use-media-realtime.ts, and on each change asks the change feed as change-feed.ts does. With FEED=0
+// the event shell and Home tab make (src/app/(app)/event/[id]/), holds the live
+// connection (D-223), and on each change asks the change feed as change-feed.ts does. With FEED=0
 // it loads the album again instead, as the app did before S-57. Resolves at endAt, in ms. phaseNow
-// names the part of the run each request is counted under.
+// names the part of the run each request is counted under. `onConnection` gets a record of each live
+// connection as it ends, and `onRefused` the reason for each one that never opened.
 export function runPhone(options) {
   return new Phone(options).run();
 }
 
 class Phone {
-  constructor({ phaseNow, endAt, session, event }) {
+  constructor({ phaseNow, endAt, session, event, onConnection, onRefused }) {
     this.phaseNow = phaseNow;
     this.endAt = endAt;
     this.session = session;
+    this.onConnection = onConnection;
+    this.noteRefusal = onRefused;
     this.eventId = event.id;
     this.subEventIds = event.subEventIds;
     this.filter = undefined;
@@ -57,10 +63,14 @@ class Phone {
     this.timers = new Set();
     this.stopping = false;
     this.ws = null;
-    this.joinRef = 0;
-    this.ref = 0;
+    // The open live connection, as live.mjs reads it. Null while there is none.
+    this.connection = null;
+    this.connectedOnce = false;
     this.reconnectTries = 0;
-    this.subscribedOnce = false;
+    this.downTimer = null;
+    // The API closed the connection because the account held too many. It stays closed until the
+    // person returns to the app.
+    this.parked = false;
     // change-feed.ts's fields, by the same names.
     this.applied = undefined;
     this.heard = 0;
@@ -75,7 +85,6 @@ class Phone {
     // FEED=0 only.
     this.refetching = false;
     this.refetchAgain = false;
-    this.topic = `realtime:media:event:${this.eventId}:1`;
   }
 
   phase() {
@@ -130,12 +139,13 @@ class Phone {
             clearInterval(id);
           }
           this.timers.clear();
+          this.endConnection(1000);
           if (this.ws) this.ws.close(1000);
           resolve();
         },
         Math.max(0, this.endAt - Date.now()),
       );
-      if (config.realtime) this.connect();
+      if (config.live) this.connect();
       this.guard(() => this.openEvent());
       this.later(() => this.browse(), this.think());
       this.every(() => this.renewImages(), 60 * 1000);
@@ -221,6 +231,10 @@ class Phone {
   // focus, and the feed is asked what changed meanwhile.
   async foreground() {
     const phase = this.phase();
+    if (this.parked) {
+      this.parked = false;
+      this.connect();
+    }
     const calls = [
       phoneApi.event(this.token(), this.eventId, phase),
       phoneApi.subEvents(this.token(), this.eventId, phase),
@@ -280,18 +294,6 @@ class Phone {
     const next = await refreshSession(this.session.refreshToken, this.phase());
     if (!next) return;
     this.session = next;
-    // realtime-js sends the new token to every joined channel.
-    if (this.ws && this.joined) {
-      this.send([
-        String(this.joinRef),
-        this.nextRef(),
-        this.topic,
-        'access_token',
-        {
-          access_token: next.accessToken,
-        },
-      ]);
-    }
   }
 
   // --- The change feed, as change-feed.ts runs it ---------------------------------------------
@@ -466,151 +468,122 @@ class Phone {
     }
   }
 
-  nextRef() {
-    this.ref += 1;
-    return String(this.ref);
-  }
+  // --- The live connection, GET /events/{eventId}/live (D-223) ----------------------------------
 
-  send(message) {
-    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(message));
-  }
-
-  // Phoenix protocol vsn 2.0.0, as realtime-js 2.116.0 speaks it: every message is a JSON array
-  // [join_ref, ref, topic, event, payload].
+  // The phone names no topic and sends nothing. k6 answers the API's pings itself.
   connect() {
-    const url = `${config.wsUrl}/realtime/v1/websocket?apikey=${encodeURIComponent(
-      config.publishableKey,
-    )}&vsn=2.0.0`;
-    const ws = new WebSocket(url, null, { tags: { ep: 'realtime', phase: this.phase() } });
-    ws.binaryType = 'arraybuffer';
+    const askedAt = Date.now();
+    const ws = new WebSocket(`${config.wsUrl}/events/${this.eventId}/live`, null, {
+      headers: { Authorization: `Bearer ${this.token()}` },
+      tags: { ep: 'live', phase: this.phase() },
+    });
     this.ws = ws;
-    this.joined = false;
-    let heartbeat = null;
-
     let opened = false;
+    let error = '';
 
     ws.addEventListener('open', () => {
+      if (this.stopping) return;
       opened = true;
-      realtimeMetrics.socketsOpened.add(1, { phase: this.phase() });
-      this.join();
-      heartbeat = setInterval(() => {
-        this.send([null, this.nextRef(), 'phoenix', 'heartbeat', {}]);
-      }, APP.heartbeatMs);
-      this.timers.add(heartbeat);
+      const phase = this.phase();
+      liveMetrics.joinOk.add(true, { phase });
+      liveMetrics.joinTime.add(Date.now() - askedAt, { phase });
+      liveMetrics.socketsOpened.add(1, { phase });
+      this.connection = { eventId: this.eventId, openedAt: Date.now(), heard: [] };
+      this.reconnectTries = 0;
+      this.cancel(this.downTimer);
+      this.downTimer = null;
+      // Changes from before it opened are heard of only by asking, the first time too.
+      this.catchUp();
+      if (this.connectedOnce) this.recheckEvent();
+      this.connectedOnce = true;
     });
 
-    ws.addEventListener('message', (event) => {
-      if (typeof event.data !== 'string') return;
-      this.guard(() => this.onMessage(JSON.parse(event.data)));
-    });
+    ws.addEventListener('message', (event) => this.guard(() => this.onMessage(event.data)));
 
     // A socket error always ends in a close, which is counted below, so the error itself is not.
-    ws.addEventListener('error', (event) => noteLoadMachine(event && event.error));
+    ws.addEventListener('error', (event) => {
+      error = String((event && event.error) || '');
+      noteLoadMachine(error);
+    });
 
     ws.addEventListener('close', (event) => {
-      if (heartbeat !== null) {
-        clearInterval(heartbeat);
-        this.timers.delete(heartbeat);
-      }
       if (this.stopping || this.ws !== ws) return;
-      if (!opened) realtimeMetrics.socketsRefused.add(1, { phase: this.phase() });
-      realtimeMetrics.serverCloses.add(1, {
-        phase: this.phase(),
-        code: String(event && event.code !== undefined ? event.code : 'none'),
-      });
-      this.reconnect();
+      const phase = this.phase();
+      const code = (event && event.code) || 1006;
+      this.ws = null;
+      if (opened) {
+        this.endConnection(code);
+      } else {
+        liveMetrics.joinOk.add(false, { phase });
+        liveMetrics.socketsRefused.add(1, { phase });
+        if (this.noteRefusal) this.noteRefusal(error || `closed with ${code}`);
+      }
+      liveMetrics.serverCloses.add(1, { phase });
+      this.guard(() => this.onLost(code));
     });
   }
 
-  reconnect() {
+  endConnection(code) {
+    if (!this.connection) return;
+    if (this.onConnection) this.onConnection({ ...this.connection, closedAt: Date.now(), code });
+    this.connection = null;
+  }
+
+  // What the app does for each close code, as packages/shared-types/src/live.ts lists it.
+  async onLost(code) {
+    this.askWhileDown();
+    if (code === CLOSE.tooManySockets) {
+      this.parked = true;
+      return;
+    }
+    if (code === CLOSE.accessChanged || code === CLOSE.eventDeleted) {
+      const res = await this.recheckEvent();
+      if (code === CLOSE.eventDeleted || !ok(res)) return;
+    }
+    let wait = APP.reconnectMs[this.reconnectTries] || APP.reconnectMs[APP.reconnectMs.length - 1];
     this.reconnectTries += 1;
-    const delay = APP.reconnectMs[this.reconnectTries - 1] || 10000;
-    this.later(() => this.connect(), delay);
+    // Half as long again at most, so the phones that lost one server do not return in one second.
+    wait *= 1 + Math.random() / 2;
+    if (code === CLOSE.restarting) wait = Math.random() * APP.restartSpreadMs;
+    this.later(() => this.connect(), wait);
   }
 
-  join() {
-    this.joinRef += 1;
-    const ref = String(this.joinRef);
-    this.joinStartedAt = Date.now();
-    this.pendingJoin = ref;
-    this.send([
-      ref,
-      ref,
-      this.topic,
-      'phx_join',
-      {
-        config: {
-          broadcast: { ack: false, self: false },
-          presence: { key: '', enabled: false },
-          postgres_changes: [
-            { event: '*', schema: 'public', table: 'media', filter: `event_id=eq.${this.eventId}` },
-            { event: '*', schema: 'public', table: 'event', filter: `id=eq.${this.eventId}` },
-          ],
-          private: false,
+  // connection-watch.ts: without its connection the phone asks the feed on a timer.
+  askWhileDown() {
+    if (this.downTimer !== null) return;
+    const wait = (attempt) => {
+      const ms = Math.min(APP.retryMaxMs, APP.retryFirstMs * 2 ** attempt);
+      this.downTimer = this.later(
+        () => {
+          this.catchUp();
+          wait(attempt + 1);
         },
-        access_token: this.token(),
-      },
-    ]);
+        ms * (1 + Math.random() / 2),
+      );
+    };
+    this.downTimer = this.later(() => wait(0), APP.settleMs);
   }
 
-  onMessage([, ref, topic, event, payload]) {
-    if (topic !== this.topic) return;
-    const phase = this.phase();
-    if (event === 'phx_reply' && ref === this.pendingJoin) {
-      this.pendingJoin = null;
-      const joined = payload && payload.status === 'ok';
-      realtimeMetrics.joinOk.add(joined, { phase });
-      if (!joined) {
-        realtimeMetrics.channelErrors.add(1, { phase, reason: 'join_refused' });
-        console.warn(`join refused: ${JSON.stringify(payload).slice(0, 300)}`);
-        return;
-      }
-      realtimeMetrics.joinTime.add(Date.now() - this.joinStartedAt, { phase });
-      this.joined = true;
-      this.reconnectTries = 0;
-      // A rejoin after a dropped connection may have missed changes.
-      if (this.subscribedOnce) {
-        this.catchUp();
-        this.guard(() => phoneApi.event(this.token(), this.eventId, phase));
-      }
-      this.subscribedOnce = true;
-      return;
+  recheckEvent() {
+    return phoneApi.event(this.token(), this.eventId, this.phase());
+  }
+
+  // LiveMessage. The app takes a message it does not know as `catch_up`.
+  onMessage(text) {
+    if (this.stopping || !this.connection) return undefined;
+    const { type, changeNumber } = JSON.parse(text);
+    const at = Date.now() - this.connection.openedAt;
+    if (type === 'changes') {
+      liveMetrics.mediaMessages.add(1, { phase: this.phase() });
+      this.connection.heard.push([changeNumber, at]);
+      this.wake(changeNumber);
+      return undefined;
     }
-    if (event === 'system' && payload && payload.status === 'error') {
-      realtimeMetrics.channelErrors.add(1, { phase, reason: 'system' });
-      console.warn(`system error: ${JSON.stringify(payload).slice(0, 300)}`);
-      return;
+    if (type !== 'event') {
+      this.connection.heard.push([null, at]);
+      this.catchUp();
     }
-    if (event === 'phx_error' || event === 'phx_close') {
-      realtimeMetrics.channelErrors.add(1, { phase, reason: event });
-      this.joined = false;
-      if (!this.stopping) {
-        this.reconnectTries += 1;
-        this.later(() => this.join(), APP.reconnectMs[this.reconnectTries - 1] || 10000);
-      }
-      return;
-    }
-    if (event === 'postgres_changes' && payload && payload.data) {
-      const { table, commit_timestamp: committedAt, type, record } = payload.data;
-      if (table === 'media') {
-        realtimeMetrics.mediaMessages.add(1, { phase, type: String(type) });
-        const lag = Date.now() - parseTimestamp(committedAt);
-        if (Number.isFinite(lag)) realtimeMetrics.deliveryLag.add(lag, { phase });
-        // A photo still waiting for the worker is in nobody's album. Only its uploader hears of it.
-        const waiting =
-          record &&
-          record.processed_at === null &&
-          !record.deleted_at &&
-          Number(record.variant_version) === 0;
-        if (!waiting) this.wake(record ? Number(record.change_number) : undefined);
-      } else if (table === 'event') {
-        // recheckEvent: the event query refetches.
-        this.guard(() => phoneApi.event(this.token(), this.eventId, phase));
-      }
-      return;
-    }
-    // Realtime sends no row for a photo that was taken down, so the database says so itself.
-    if (event === 'broadcast' && payload && payload.event === 'photo_unpublished') this.wake();
+    return this.recheckEvent();
   }
 }
 

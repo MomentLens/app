@@ -219,6 +219,8 @@ A pilot for S-62, a hint and not its result. One process of each version on the 
 
 In every run below, and in section 3.1, the phones loaded every album page and the uploaders list again after a live update. Since S-57 they ask the change feed instead and never call the uploaders list (D-216). Compare a later run with these only if it used `FEED=0`, and leave the uploaders calls out.
 
+**From S-66 on, the phones hold the API's own live connections** in place of Realtime (D-223), and the result counts lost updates. `loadtest/README.md`, "How live updates are judged", says how, and how its delivery time differs from the ones below. No such run has been made yet.
+
 ### 4.1 1,000 and 3,000 phones, 2026-12-23
 
 `loadtest/run-stress.mjs` (D-204) against the dev server, from one M1 Air on home Wi-Fi. 5% of the phones uploaded photos with faces. Each run took 360 s and ran once. The output does not record which commit the server ran.
@@ -313,7 +315,7 @@ On the 8 GB M1 Air, 2026-12-22, against `loadtest/mock-server.mjs`.
 | k6 memory a phone, 50 phones to a k6 user | 0.33 MB |
 | k6 memory a phone, one phone to a user | 1.2 MB |
 | Phones with macOS's default limits | about 3,000 |
-| Phones with the limits raised | about 14,000, worked out from memory and not run |
+| Phones with the limits raised | about 14,000, worked out from memory and not run. S-66's largest run tests it (D-224) |
 
 ### 4.4 The disk store against R2, 2026-12-30 (D-209)
 
@@ -491,7 +493,7 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 |---|---|
 | Match and Unknown thresholds. The values in arch §6 are provisional and must not be quoted as measured (D-182) | S-26, on the team's photos |
 | 25,000 phones | S-82, on the machines S-61 rents from 5 May 2027 (D-218) |
-| Live updates lost under load | No slice owns it (D-196) |
+| Live updates lost under load, and delivery over the API's own connections | S-66, at 1,000 to 14,000 phones (D-224) |
 | Faces found on photos a person has labelled | No slice owns it |
 | Cold start and frames on a real iPhone | The team has no iPhone |
 | Video encoding time | S-68 (D-193) |

@@ -18,9 +18,9 @@ export const ROUTES = {
   r2_put: 'PUT <R2 presigned URL>',
 };
 
-// The endpoints our server answers. R2 PUTs go to Cloudflare, so they get no threshold.
-export const SERVER_ENDPOINTS = [
-  'sign_in',
+// The calls the API answers. Auth answers the sign-ins, and R2 or nginx the PUTs. Their P95 together
+// is the API's own, which D-224 limits.
+const API_ENDPOINTS = [
   'event',
   'sub_events',
   'album_page',
@@ -48,7 +48,7 @@ async function call(method, url, body, params) {
 }
 
 function tags(ep, phase) {
-  return { ep, name: ROUTES[ep], phase };
+  return { ep, name: ROUTES[ep], phase, server: API_ENDPOINTS.includes(ep) ? 'api' : 'other' };
 }
 
 // `none` drops the body of an answer nobody reads once it has arrived, which saves this machine

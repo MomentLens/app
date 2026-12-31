@@ -13,8 +13,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { EVENTS_PER_ACCOUNT } from './lib/plan.mjs';
-
 // k6 writes `time="..." level=info msg="media <id> <event id> <account>" source=console`.
 export function loggedMedia(log) {
   const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -105,7 +103,8 @@ async function main() {
 
   if (failed.length === 0 && events.length) {
     for (const [slot, event] of events.entries()) {
-      const admin = seed.admins[Math.floor(slot / EVENTS_PER_ACCOUNT)];
+      // A seed file from before 2027 does not name the Admin, who had ten events in a row.
+      const admin = seed.admins[event.admin ?? Math.floor(slot / 10)];
       const res = await call('POST', `/events/${event.id}/delete`, {
         token: await tokenFor(admin.email),
       });

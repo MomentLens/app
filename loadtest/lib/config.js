@@ -7,15 +7,19 @@ export const APP = {
   // change-feed.ts: ask once wakes pause for 1 s, and at least every 4 s.
   quietMs: 1000,
   maxWaitMs: 4000,
-  // change-feed.ts: ask once more this long after the last wake, because Realtime can drop it.
+  // change-feed.ts: ask once more this long after the last wake, in case one was lost.
   lastAskMs: 30 * 1000,
   // connection-watch.ts, refetchDelay: the waits after a failed feed request.
   retryFirstMs: 10 * 1000,
   retryMaxMs: 60 * 1000,
-  // realtime-js 2.116.0, RealtimeClient CONNECTION_TIMEOUTS.HEARTBEAT_INTERVAL.
-  heartbeatMs: 25000,
-  // realtime-js 2.116.0, RECONNECT_INTERVALS, then 10 s for every later try.
+  // connection-watch.ts: how long a lost connection may take to return before the phone asks the
+  // feed on a timer. The timer's waits are the two above.
+  settleMs: 3 * 1000,
+  // The waits before each try to connect again, the last one for every later try, and the longest
+  // random wait after the API says it is restarting (D-223). live-socket.ts in the app has to use
+  // the same ones, or a large run brings the phones back at another pace than the app does.
   reconnectMs: [1000, 2000, 5000, 10000],
+  restartSpreadMs: 10 * 1000,
   // use-album-images.ts: a signed thumbnail URL is asked for again after 45 minutes.
   renewImagesMs: 45 * 60 * 1000,
   // shared-types MAX_MEDIA_IMAGES_BATCH: the serving endpoint signs at most 50 ids a call.
@@ -57,7 +61,7 @@ export const config = {
   // Share of those actions that are a return to the app after the phone was locked. At the
   // default think time, 0.15 is about once every two minutes.
   foregroundShare: number('FOREGROUND_SHARE', 0.15),
-  realtime: flag('REALTIME', true),
+  live: flag('LIVE', true),
   uploads: flag('UPLOADS', true),
   // Off, the phones load the album again on every change, as the app did before S-57 (D-216).
   feed: flag('FEED', true),
