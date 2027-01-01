@@ -122,7 +122,7 @@ afterEach(async () => {
 });
 
 it('wakes the feed with the number, and loads no album itself (D-216)', () => {
-  socket().deps.onMessage({ type: 'changes', changeNumber: 41 });
+  socket().deps.onMessage({ type: 'changes', changeNumber: 41, longestWaitMs: 0 });
   expect(mockWake.mock.calls).toEqual([['event', 41]]);
   expect(mockInvalidate).not.toHaveBeenCalled();
   expect(mockRecheck).not.toHaveBeenCalled();

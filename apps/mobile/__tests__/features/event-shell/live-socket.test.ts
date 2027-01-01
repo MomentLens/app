@@ -90,13 +90,16 @@ it('connects with the token in a header and never in the address', async () => {
 it('reads a message, and takes one it does not know as catch_up', async () => {
   await start();
   last().emit('open');
-  last().emit('message', { data: '{"type":"changes","changeNumber":7}' });
+  last().emit('message', { data: '{"type":"changes","changeNumber":7,"longestWaitMs":0}' });
+  // An API from before the wait (D-227).
+  last().emit('message', { data: '{"type":"changes","changeNumber":8}' });
   last().emit('message', { data: '{"type":"event"}' });
   last().emit('message', { data: '{"type":"from_a_newer_api"}' });
   last().emit('message', { data: 'not json' });
   last().emit('message', { data: new ArrayBuffer(1) });
   expect(messages).toEqual([
-    { type: 'changes', changeNumber: 7 },
+    { type: 'changes', changeNumber: 7, longestWaitMs: 0 },
+    { type: 'catch_up' },
     { type: 'event' },
     { type: 'catch_up' },
     { type: 'catch_up' },

@@ -127,7 +127,9 @@ export function createHub({
       send(connection, EVENT);
     } else if (notice.kind === 'media') {
       if (connection.role === 'photographer' && notice.uploaderId !== connection.userId) return;
-      send(connection, { type: 'changes', changeNumber: notice.changeNumber });
+      // 0 asks at once, as before the field. S-88's api build sets it from the event's open
+      // connections (D-227).
+      send(connection, { type: 'changes', changeNumber: notice.changeNumber, longestWaitMs: 0 });
     }
   }
 
