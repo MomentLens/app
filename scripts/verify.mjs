@@ -28,7 +28,7 @@
 // project through the tunnel (hb §13.4). They run only when a path they test changed against --base
 // (default origin/main): supabase/, apps/api/ or what pins and starts Bun for rls, worker/ or
 // supabase/ for worker-sql, and this script, localdb.mjs or CI's workflow for both. --force runs them
-// anyway.
+// anyway. A database that does not answer makes them unavailable at once (database-answers.mjs).
 //
 // The server runs the API on Bun, so its tests and the RLS suite run with Bun's own runner as well as
 // with Jest on Node (D-222). rls:runtimes then asks every GET route on both and compares the answers
@@ -144,6 +144,26 @@ const missingKeys = (keys) => {
   return keys.filter((k) => !have.has(k));
 };
 
+// What is missing when nothing answers at the database a check reads, or null. Asked once for each
+// address. `node` reads the root .env itself, so this script never holds the value.
+const answers = new Map();
+const databaseNeed = (key) => {
+  if (!answers.has(key)) {
+    const r = run('node', [
+      '--env-file-if-exists=.env',
+      join('scripts', 'database-answers.mjs'),
+      key,
+    ]);
+    answers.set(
+      key,
+      r.status === 0
+        ? null
+        : `a database that answers at ${key} (${r.stdout.trim() || 'the check itself failed'}): start one with node scripts/localdb.mjs up, or open node scripts/server.mjs tunnel`,
+    );
+  }
+  return answers.get(key);
+};
+
 // The worker's Python: its venv on a developer's machine, the job's Python in CI. One without
 // Ruff and pytest is not the worker's, so its checks are unavailable rather than failed.
 let pyCache;
@@ -188,6 +208,7 @@ const touches = (prefixes) => {
 const SUITE_TOOLING = [
   'scripts/verify.mjs',
   'scripts/localdb.mjs',
+  'scripts/database-answers.mjs',
   // CI plants the database's bugs in the same job (scripts/mutate.mjs --base).
   'scripts/mutate.mjs',
   'scripts/mutations.mjs',
@@ -326,7 +347,9 @@ const rls = {
       'DATABASE_URL',
     ]);
     if (!has('pnpm')) m.unshift('pnpm');
-    return m.length ? m.join(', ') : null;
+    return m.length
+      ? m.join(', ')
+      : (databaseNeed('API_DATABASE_URL') ?? databaseNeed('DATABASE_URL'));
   },
 };
 add(
@@ -378,7 +401,9 @@ add(
     cwd: 'worker',
     env: localDb ? { PYTHONPATH: join(root, 'infra', 'supabase') } : {},
     gate: () => gate(['worker/', 'supabase/', 'infra/supabase/', ...SUITE_TOOLING]),
-    need: () => pyNeed() ?? (missingKeys(['DATABASE_URL']).length ? 'DATABASE_URL' : null),
+    need: () =>
+      pyNeed() ??
+      (missingKeys(['DATABASE_URL']).length ? 'DATABASE_URL' : databaseNeed('DATABASE_URL')),
   },
 );
 
