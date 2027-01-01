@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 // What an open event does while its live connection is down (rc-ux-01 in the December audit). The
 // connection is what says that a photo has a new version or is gone, so without it the app asks the
-// change feed on a timer instead. The waits grow and each phone waits a different time, so a server
+// API on a timer instead. The waits grow and each phone waits a different time, so a server
 // that is struggling is not asked by every phone at once.
 
 // A connection often returns within a second or two, which nobody needs to hear about.
