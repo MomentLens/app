@@ -5,7 +5,7 @@
 --
 -- Users: 1 the Admin, 2 the Photographer, 3 a Guest, 4 a Guest with Do Not Publish on, 5 pending,
 -- 6 blocked, 7 removed, 8 the Admin of another event only, 9 to 70 Guests, 71 to 130 pending, 131 a
--- Photographer who sent no photo.
+-- Photographer who sent no photo. 500 more Guests come at the end.
 begin;
 create temp table u as
 select i, gen_random_uuid() id,
@@ -128,6 +128,34 @@ where m.en = 1 and m.k <= 56;
 insert into public.photo_flag (media_id, flagged_by_user_id, created_at)
 select m.id, u.id, now() - m.k * interval '1.000001 seconds'
 from m join u on u.i between 9 and 9 + m.k % 3 where m.en = 1 and m.k <= 60;
+-- 500 more Guests of the live event, each with one photo and their own face in it. The Uploaders and
+-- People lists hold 500 rows a page, and the API sorts them itself, so a second page needs this many
+-- (D-226). Their photos are older than the ones above.
+create temp table x as
+select i, gen_random_uuid() id, gen_random_uuid() media, gen_random_uuid() subject,
+  (array['Ayesha Khan', 'ayesha khan', 'Áyesha', 'عائشہ', 'Zoë', 'O’Brien', 'Ali-', '李', '🎉 Ali', 'İ', 'ß'])[1 + i % 11]
+    || ' ' || i as name
+from generate_series(1, 500) i;
+insert into auth.users (id, email, raw_user_meta_data, email_confirmed_at)
+select id, id || '@runtimes.test', jsonb_build_object('full_name', name), now() from x;
+insert into public.consent (user_id, policy_version) select id, 1 from x;
+insert into public.membership (event_id, user_id, role, status)
+select e.id, x.id, 'guest', 'active' from x join e on e.n = 1;
+insert into public.media (
+  id, event_id, sub_event_id, uploader_user_id, uploader_role_at_upload, captured_at, content_hash,
+  size_bytes, upload_key, upload_thumb_key, uploaded_at, public_key, public_thumb_key,
+  variant_version, width, height, processed_at
+)
+select x.media, s.eid, s.id, x.id, 'guest', now() - interval '40 hours' - x.i * interval '1 second',
+  encode(sha256(x.media::text::bytea), 'hex'), 4000000,
+  x.media || '/upload.jpg', x.media || '/upload_thumb.webp', now(),
+  x.media || '/public_v1_0123456789ab.jpg', x.media || '/public_thumb_v1_0123456789ab.webp',
+  1, 4000, 3000, now()
+from x join s on s.n = 1 and s.p = 1;
+insert into public.subject (id, user_id) select subject, id from x;
+insert into public.face (media_id, x, y, width, height, embedding, matched_subject_id, similarity)
+select x.media, 0.1, 0.2, 0.1, 0.1, array_fill(0.01::real, array[512])::extensions.vector, x.subject, 0.7
+from x;
 commit;
 
 select 'SEED ' || json_build_object(
