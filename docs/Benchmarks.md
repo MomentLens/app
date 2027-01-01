@@ -16,6 +16,7 @@ Every number the project has measured, in one place, with its date, its device a
 | Touch acknowledgement, P90, Redmi Note 10 Pro | 53.5 ms (2026-12-21) | One frame (D-191) | No |
 | API P95 with 150 guests | 51 to 141 ms on the reads (2026-12-30, section 3.4) | Under 300 ms at 25,000 users (D-192) | Not measured at 25,000. The uploaders list was not in this run, and was at 426 ms on 2026-12-08 |
 | Phones with live updates at once | 8,400 with every mark met, 14,000 connected but slow (2027-01-01, section 4.5) | 25,000 (D-192) | No. The dev server runs out of CPU |
+| Guests with one event open at once | 1,500 with every mark met (2027-01-01, section 4.6) | 1,500 (D-226) | Yes |
 | Phones the API answered, only 200 of them with live updates | 3,000 (2026-12-23) | 25,000 (D-192) | No. One laptop cannot open more |
 | Median photo through the face models, on the server | 0.552 s (2026-11-18) | 0.86 s or less (D-78) | Yes, with CPU credits |
 | 40-face photo through the face models, on the server | 3.2 s (2026-11-18) | 4.0 s or less (D-78) | Yes, with CPU credits |
@@ -367,6 +368,23 @@ The dev server on `f0c992d`, with 1 MB photos of 4000 px that hold faces. S-60 k
 - 3,000 and 10,000 had no run of their own. Ukasha skipped them, and the 14,000 run climbs past both.
 - **Not explained:** the 45 updates lost in the 6,000 run.
 - Delivery is measured from `processed_at`, which is earlier than the start of section 4.1's 508 ms, so these times are the stricter ones.
+
+### 4.6 One full event, 2027-01-01 (S-88, D-226, D-227)
+
+`loadtest/run-stress.mjs` with `--guests-per-event` equal to `--phones`, against the dev server on `feat/s-88`, from one M1 Air on home Wi-Fi. Every phone had the same event open, so each published photo woke all of them, and each waited a random part of the longest wait before it asked (D-227). 5% of the phones uploaded photos with faces. Each count ran once, for 360 s. The 1,000 run was on commit `1e81a07`. The 1,500 run was on `4f928a4`, which changed only how the worker deletes photos.
+
+| Phones | Open at the end | Updates lost | Delivery P95 | API P95 | Requests a second, all phones on | API memory | Result |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 1,000 | 1,000 | 0 of 129,867 | 75 ms | 79 ms | 492 | 183 MB | every mark met |
+| 1,500 | 1,500 | 0 of 180,465 | 88 ms | 86 ms | 653 | 194 MB | every mark met |
+
+- **The cap is 1,500**, by D-226's rule. After the 1,500 run the server refused one more Guest with `event_full`, and the event still had 1,500.
+- **Completing an upload was slow in the middle of both runs**, and the 1,500 result names it as the first part to break, with a P95 of 1,012 ms. From about 2 minutes in, the oldest file on the server's disk had waited 60 s for the copier, so new uploads went to R2 until it caught up (D-209), and completion then asks R2 about the file. Its median went from about 70 to about 300 ms in both runs, at 400 phones in one and 600 in the other, and back with all phones on. It follows the upload rate of 5 photos a second, not the number of phones.
+- One upload's PUT failed in each run, of 1,948 and 1,937 photos. Not explained.
+- **On a Pixel 7 Pro**, signed in as one of the 1,500 Guests, new photos appeared with nobody touching the screen. With every phone on, its count was at most 2 photos behind the database in five looks.
+- The worker used the most CPU throughout, 118 to 179% of a core.
+
+**Deleting the photos afterwards.** One at a time the worker cleared 1.2 photos a second, about 27 minutes for a run, and used 0.8% of a core while it waited for R2. With up to 100 emptied together, 1,937 photos took under 2 minutes, about 17 a second.
 
 ## 5. The worker
 
