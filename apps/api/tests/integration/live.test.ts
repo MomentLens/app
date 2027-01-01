@@ -13,6 +13,7 @@ import type { MembershipRole, MembershipStatus } from '@momentlens/shared-types'
 
 import { createApp } from '../../src/app';
 import { createKeyFetcher, createServerClient } from '../../src/db/supabase';
+import { WAIT_MS_PER_PHONE } from '../../src/live/hub';
 import type { Member, Standing } from '../../src/live/hub';
 import type { LiveHandlers } from '../../src/live/listen';
 import { attachLive } from '../../src/live/upgrade';
@@ -72,8 +73,13 @@ const photo = (uploaderId: string, changeNumber = 7, eventId = EVENT) =>
   handlers.onNotice({ kind: 'media', eventId, uploaderId, changeNumber });
 const moved = (userId: string, eventId = EVENT) =>
   handlers.onNotice({ kind: 'membership', eventId, userId });
-const changes = (changeNumber = 7) =>
-  JSON.stringify({ type: 'changes', changeNumber, longestWaitMs: 0 });
+// What a phone hears about a photo while `phonesOpen` phones are open in its event.
+const changes = (phonesOpen: number, changeNumber = 7) =>
+  JSON.stringify({
+    type: 'changes',
+    changeNumber,
+    longestWaitMs: phonesOpen * WAIT_MS_PER_PHONE,
+  });
 
 async function start(times?: Parameters<typeof attachLive>[2]) {
   const deps = testDeps();
@@ -226,9 +232,9 @@ describe('what each role hears', () => {
     photo(photographer, 2);
     photo(admin, 3);
     await Promise.all([a, g, p].map((phone) => phone.settle()));
-    expect(a.heard).toEqual([changes(1), changes(2), changes(3)]);
+    expect(a.heard).toEqual([changes(3, 1), changes(3, 2), changes(3, 3)]);
     expect(g.heard).toEqual(a.heard);
-    expect(p.heard).toEqual([changes(2)]);
+    expect(p.heard).toEqual([changes(3, 2)]);
   });
 
   it('ignores a role or a topic the phone asks for', async () => {
@@ -255,7 +261,7 @@ describe('what each role hears', () => {
     photo(guest);
     moved(stranger);
     await Promise.all([g.settle(), other.settle()]);
-    expect(g.heard).toEqual([changes()]);
+    expect(g.heard).toEqual([changes(1)]);
     expect(other.heard).toEqual([]);
   });
 
@@ -270,7 +276,7 @@ describe('what each role hears', () => {
     const phone = await open(guest, EVENT.toUpperCase());
     photo(guest);
     await phone.settle();
-    expect(phone.heard).toEqual([changes()]);
+    expect(phone.heard).toEqual([changes(1)]);
     moved(guest);
     await expect(phone.closed).resolves.toBe(LIVE_CLOSE.accessChanged);
   });
@@ -287,7 +293,7 @@ describe('what closes a connection', () => {
       await expect(g.closed).resolves.toBe(LIVE_CLOSE.accessChanged);
       expect(g.heard).toEqual([]);
       await a.settle();
-      expect(a.heard).toEqual([changes()]);
+      expect(a.heard).toEqual([changes(1)]);
       await expect(refused(guest)).resolves.toEqual([403, 'not_member']);
     },
   );
@@ -348,7 +354,7 @@ it('cuts off a phone that stopped answering, and keeps one that answers', async 
   await new Promise((resolve) => setTimeout(resolve, 400));
   photo(admin);
   await here.settle();
-  expect([closes, here.heard]).toEqual([0, [changes()]]);
+  expect([closes, here.heard]).toEqual([0, [changes(1)]]);
   gone.socket.resume();
   await expect(gone.closed).resolves.toBe(1006);
   expect(gone.heard).toEqual([]);

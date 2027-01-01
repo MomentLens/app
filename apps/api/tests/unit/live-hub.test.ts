@@ -6,7 +6,12 @@ import { pino } from 'pino';
 import { LIVE_CLOSE } from '@momentlens/shared-types';
 import type { MembershipRole } from '@momentlens/shared-types';
 
-import { createHub, MAX_SOCKETS_PER_ACCOUNT, MAX_UNSENT_BYTES } from '../../src/live/hub';
+import {
+  createHub,
+  MAX_LONGEST_WAIT_MS,
+  MAX_SOCKETS_PER_ACCOUNT,
+  MAX_UNSENT_BYTES,
+} from '../../src/live/hub';
 import type { FindStandings, Hub, LiveSocket, Standing } from '../../src/live/hub';
 import { createListener } from '../../src/live/listen';
 import type { LiveNotice } from '../../src/live/listen';
@@ -97,7 +102,54 @@ describe('connecting', () => {
     await checking;
     const socket = new FakeSocket();
     place.open(socket);
-    expect(socket.heard).toEqual([{ type: 'changes', changeNumber: 2, longestWaitMs: 0 }]);
+    expect(socket.heard).toEqual([{ type: 'changes', changeNumber: 2, longestWaitMs: 2 }]);
+  });
+});
+
+// One photo makes every phone in the event ask the API, so each waits a random part of this (D-227).
+describe('the longest wait', () => {
+  const heardWait = (socket: FakeSocket) =>
+    (socket.heard.at(-1) as { longestWaitMs: number }).longestWaitMs;
+  async function connectMany(hub: Hub, count: number) {
+    const sockets: FakeSocket[] = [];
+    for (let i = 0; i < count; i += 1) sockets.push(await connect(hub, `guest-${i}`));
+    return sockets;
+  }
+
+  it.each([
+    [1, 2],
+    [150, 300],
+    [1000, 2000],
+    [1500, 3000],
+    [1600, 3000],
+  ])('with %i phones open is %i ms, the same for each', async (count, wait) => {
+    const hub = hubWith();
+    const sockets = await connectMany(hub, count);
+    hub.receive(photo('guest-0'));
+    expect(new Set(sockets.map(heardWait))).toEqual(new Set([wait]));
+    expect(wait).toBeLessThanOrEqual(MAX_LONGEST_WAIT_MS);
+  });
+
+  it("counts neither another event's phones, nor one still being checked, nor one that left", async () => {
+    const hub = hubWith();
+    const [first] = await connectMany(hub, 2);
+    const elsewhere = hub.join({ eventId: 'event-2', userId: 'x' });
+    await elsewhere.check(() => Promise.resolve('guest'));
+    elsewhere.open(new FakeSocket());
+    hub.join({ eventId: EVENT, userId: 'checking' });
+    hub.receive(photo('a', 1));
+    expect(heardWait(first!)).toBe(4);
+    hub.receive(membership('guest-1'));
+    hub.receive(photo('a', 2));
+    expect(heardWait(first!)).toBe(2);
+  });
+
+  it('is the same for everyone when a phone is cut off partway through a photo', async () => {
+    const hub = hubWith();
+    const sockets = await connectMany(hub, 3);
+    sockets[0]!.bufferedAmount = MAX_UNSENT_BYTES + 1;
+    hub.receive(photo('a'));
+    expect(sockets.map(heardWait)).toEqual([6, 6, 6]);
   });
 });
 

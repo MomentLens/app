@@ -45,9 +45,10 @@ import { requireConsent } from './profiles';
 import type { ConsentStore } from './profiles';
 import type { Notifier } from './push';
 
-// At most 150 active Guests in one event. The Admin and Photographers do not count (spec §4.17,
-// D-102). join_event and update_event_settings enforce it under the event's lock, with this number.
-export const MAX_ACTIVE_GUESTS = 150;
+// At most 1,500 active Guests in one event. The Admin and Photographers do not count (spec §4.17,
+// D-102, D-226). Every SQL function that makes a Guest active takes this number and enforces it under
+// the event's lock.
+export const MAX_ACTIVE_GUESTS = 1500;
 
 // One event as the caller sees it, before its cover is presigned. Timestamps are already in
 // toISOString form.

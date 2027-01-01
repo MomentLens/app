@@ -1933,11 +1933,11 @@ describe('the settings endpoints', () => {
       expectUnchanged();
     });
 
-    it('passes the store only the fields the body names, trimmed, and the cap of 150', async () => {
+    it('passes the store only the fields the body names, trimmed, and the cap of 1,500', async () => {
       const response = await patch({ name: '  Mehndi & Dholki  ' });
       expect(response.status).toBe(200);
       expect(store.settingsWrites).toEqual([
-        { eventId: event.id, request: { name: 'Mehndi & Dholki' }, maxGuests: 150 },
+        { eventId: event.id, request: { name: 'Mehndi & Dholki' }, maxGuests: 1500 },
       ]);
     });
 

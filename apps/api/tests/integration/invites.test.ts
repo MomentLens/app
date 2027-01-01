@@ -523,8 +523,8 @@ describe('POST /invites/join', () => {
     expect(member(event.id, A)?.status).toBe('active');
   });
 
-  it('caps active Guests at 150, the number the join above passed (spec §4.17, D-102)', () => {
-    expect(MAX_ACTIVE_GUESTS).toBe(150);
+  it('caps active Guests at 1,500, the number the join above passed (spec §4.17, D-226)', () => {
+    expect(MAX_ACTIVE_GUESTS).toBe(1500);
   });
 
   it('joins through the Photographer Link as a Photographer', async () => {
@@ -603,7 +603,7 @@ describe('POST /invites/join', () => {
     expect(member(event.id, A)?.role).toBe('photographer');
   });
 
-  it('answers 422 event_full to the 151st active Guest, and lets a Photographer past 150 in', async () => {
+  it('answers 422 event_full to the 1,501st active Guest, and lets a Photographer past 1,500 in', async () => {
     const guests = Object.fromEntries(
       Array.from({ length: MAX_ACTIVE_GUESTS }, () => [randomUUID(), ['guest', 'active']]),
     ) as Record<string, [MembershipRole, MembershipStatus]>;
@@ -617,6 +617,21 @@ describe('POST /invites/join', () => {
     const past = await send('POST', '/invites/join', 'token-a', { token: photographer.token });
     expect(past.status).toBe(201);
     expect(JoinEventResponse.parse(await past.json()).membership.role).toBe('photographer');
+  });
+
+  it("lets the 1,500th Guest in, and does not count another event's Guests (D-226)", async () => {
+    const guests = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, () => [randomUUID(), ['guest', 'active']]),
+      ) as Record<string, [MembershipRole, MembershipStatus]>;
+    store.seed({ [B]: ['admin', 'active'], ...guests(MAX_ACTIVE_GUESTS) });
+    const { event, guest } = store.seed({
+      [B]: ['admin', 'active'],
+      ...guests(MAX_ACTIVE_GUESTS - 1),
+    });
+    const last = await send('POST', '/invites/join', 'token-a', { token: guest.token });
+    expect(last.status).toBe(201);
+    expect(member(event.id, A)).toMatchObject({ role: 'guest', status: 'active' });
   });
 
   it('answers 401 no_session when the account was deleted after the token was issued', async () => {

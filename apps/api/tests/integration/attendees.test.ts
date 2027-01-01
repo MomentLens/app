@@ -324,7 +324,7 @@ describe.each(actions.slice(1))('$method attendees$suffix outcomes', (action) =>
           : 'block',
       { id: ROW, version: '1' },
       action.suffix.endsWith('role') ? 'photographer' : null,
-      150,
+      1500,
     );
   });
   it('returns the resulting membership without a profile or presigning', async () => {
