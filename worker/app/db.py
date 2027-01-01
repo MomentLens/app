@@ -253,7 +253,8 @@ class Tx:
 
         It empties public_thumbhash too. delete_media already did, but a job running then writes
         its own back, and the row stays for good. Only a row that has one is updated, because
-        Realtime sends every update to the event's phones."""
+        momentlens_live's trigger fires on every update and the live connection then sends a change
+        to the event's phones (D-223)."""
         self._cur.execute(
             "update public.media set public_thumbhash = null"
             " where id = %s and public_thumbhash is not null",

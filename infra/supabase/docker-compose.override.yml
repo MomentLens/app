@@ -1,10 +1,10 @@
 # Layered over Supabase's own docker/docker-compose.yml, pinned in setup.sh. setup.sh copies this
 # file into that folder, where docker compose loads it automatically.
 #
-# We run three of its services: db, auth and realtime. setup.sh starts only those, so PostgREST,
-# the api-gw gateway (Envoy), Studio, Storage, imgproxy, meta, functions and Supavisor never start.
-# The API reads and writes Postgres directly as its own login, and nginx routes Auth and Realtime
-# itself (D-164).
+# We run two of its services: db and auth. setup.sh starts only those, so PostgREST, the api-gw
+# gateway (Envoy), Realtime, Studio, Storage, imgproxy, meta, functions and Supavisor never start.
+# The API reads and writes Postgres directly as its own login, and nginx routes Auth itself (D-164).
+# The album's live connection is the API's own WebSocket, not Realtime's (D-223, S-67).
 #
 # Needs Docker Compose 2.24.4 or later for !reset and !override.
 
@@ -71,14 +71,3 @@ services:
       GOTRUE_SMTP_MAX_FREQUENCY: 1s
       GOTRUE_MAILER_OTP_EXP: '3600'
       GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: 'true'
-
-  realtime:
-    logging: *logs
-    # Loopback only. nginx forwards the app's WebSocket here and names the tenant in Host.
-    ports:
-      - 127.0.0.1:4000:4000
-    environment:
-      # Without the public JWKS, Realtime rejects ES256 tokens, the anon key included, RLS then
-      # hides every row, and the app's postgres_changes channel receives nothing and reports no
-      # error.
-      API_JWT_JWKS: ${JWT_JWKS:?run utils/add-new-auth-keys.sh --update-env}

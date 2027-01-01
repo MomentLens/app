@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs the self-hosted Supabase stack (Postgres with pgmq, Auth and Realtime) on the server, from
-# Supabase's own docker/ folder at a pinned commit plus docker-compose.override.yml from this
-# folder. PostgREST and the Envoy gateway are not run: the API talks to Postgres directly, and
-# nginx routes Auth and Realtime (D-164). provision.sh calls it; running it again is safe and is
-# how a setting below reaches the server.
+# Runs the self-hosted Supabase stack (Postgres with pgmq and Auth) on the server, from Supabase's
+# own docker/ folder at a pinned commit plus docker-compose.override.yml from this folder.
+# PostgREST, the Envoy gateway and Realtime are not run: the API talks to Postgres directly, nginx
+# routes Auth (D-164), and the album's live connection is the API's own WebSocket (D-223).
+# provision.sh calls it; running it again is safe and is how a setting below reaches the server.
 #
 # First run: generates every Supabase secret into /opt/supabase/docker/.env (chmod 600, never in
 # git), then writes SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (the anon JWT) and API_DATABASE_URL into
@@ -26,12 +26,12 @@ STACK_ENV="$STACK_DIR/.env"
 API_ENV="/etc/momentlens/api.env"
 WORKER_ENV="/etc/momentlens/worker.env"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICES=(db auth realtime)
-# Run by earlier versions of this script, and stopped by this one (D-164).
-RETIRED=(rest api-gw)
-# Auth's and Realtime's ports on the host, set in docker-compose.override.yml.
+SERVICES=(db auth)
+# Run by earlier versions of this script, and stopped by this one: rest and api-gw by D-164,
+# realtime by S-67. A server provisioned before this runs it once and the container goes.
+RETIRED=(rest api-gw realtime)
+# Auth's port on the host, set in docker-compose.override.yml.
 AUTH="http://127.0.0.1:9999"
-REALTIME_CONTAINER="realtime-dev.supabase-realtime"
 # Where the API reaches Auth: nginx on loopback, which provision.sh sets up in Envoy's old place.
 LOOPBACK_URL="http://127.0.0.1:54321"
 
@@ -104,7 +104,9 @@ if [ ! -f "$STACK_ENV" ]; then
   rm -f "$STACK_ENV.old"
   note "Generated new secrets."
 fi
-for key in JWT_SECRET POSTGRES_PASSWORD ANON_KEY_ASYMMETRIC JWT_KEYS JWT_JWKS; do
+# JWT_JWKS went with Realtime, the only service that read it (S-67). JWT_KEYS, from the same
+# utils/add-new-auth-keys.sh run, still catches a bad key generation.
+for key in JWT_SECRET POSTGRES_PASSWORD ANON_KEY_ASYMMETRIC JWT_KEYS; do
   [ -n "$(get_env "$STACK_ENV" "$key")" ] || die "$key is empty in $STACK_ENV. Move the file aside and run again."
 done
 
@@ -164,16 +166,6 @@ done
 curl -fsS $AUTH/.well-known/jwks.json | grep -q '"ES256"' ||
   die "The JWKS has no ES256 key, so apps/api cannot verify tokens. Check JWT_KEYS in $STACK_ENV."
 note "Auth answers and publishes an ES256 key."
-ok=0
-for _ in $(seq 1 60); do
-  if [ "$(docker inspect -f '{{.State.Health.Status}}' "$REALTIME_CONTAINER" 2>/dev/null)" = healthy ]; then
-    ok=1
-    break
-  fi
-  sleep 2
-done
-[ "$ok" -eq 1 ] || die "Realtime is not healthy. Read: cd $STACK_DIR && docker compose logs realtime"
-note "Realtime is healthy."
 docker exec supabase-db psql -U postgres -tAc "select 1 from pg_available_extensions where name = 'pgmq'" | grep -q 1 ||
   die "This Postgres image has no pgmq extension, which the migrations need."
 note "pgmq is available."
@@ -223,9 +215,10 @@ docker exec -i supabase-db psql -q -v ON_ERROR_STOP=1 -U supabase_admin -d postg
 note "The API cannot send HTTP requests from Postgres."
 
 log "Writing the Supabase variables into $API_ENV and $WORKER_ENV"
-# The anon JWT, signed by Auth's ES256 key. The app and the API send it as their Supabase key:
-# Auth ignores it and Realtime verifies it. The sb_publishable_ key needed Envoy to swap it for
-# this JWT, so it is not used any more (D-164).
+# The anon JWT, signed by Auth's ES256 key. The app and the API send it as their Supabase key, and
+# Auth ignores it. Realtime used to verify it; the variable stays because the app still sends the
+# key. The sb_publishable_ key needed Envoy to swap it for this JWT, so it is not used any more
+# (D-164).
 anon="$(get_env "$STACK_ENV" ANON_KEY_ASYMMETRIC)"
 if [ -f "$API_ENV" ] && [ -f "$WORKER_ENV" ]; then
   set_env "$API_ENV" SUPABASE_URL "$LOOPBACK_URL"

@@ -17,5 +17,5 @@ The build and done stages both do this after `scripts/verify.mjs`, on the diff a
    - 11: a loop over pairs or subsets of subjects
    - 12: an upload key built outside the API's one key function, or a derived key built in `apps/api`
    - 13: serving `upload_thumb_key` without reading the public thumbnail column, or a write to a key that already exists
-   - 14: `create policy` beyond `SELECT` on `media` and `event`, or `supabase.from(` in `apps/mobile`
+   - 14: any `create policy` in `public`, a function there granted to `anon` or `authenticated`, a table of ours added to a publication, or `supabase.from(` in `apps/mobile`
 3. **Human-read surfaces.** List which of the five the diff touches, with file and line, for the PR description: an RLS policy, the image-serving authorization check, the upload queue's state machine, auth or invite-token handling, the live socket's subscribe check. Never write "none" before every changed file has been read.

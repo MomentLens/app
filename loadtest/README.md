@@ -164,7 +164,7 @@ The goal is the largest guest count that passes, the component that fails above 
 1. A 1-guest run for the network floor.
 2. 50, 100, 150 (one full event), 200, 300 guests, then doubling: 600, 1,200, 2,400.
 3. When a step fails, bisect between the last pass and the fail until the gap is 25 guests, or 10% above 1,000 guests. That gap is this configuration's limit.
-4. Name the component from the evidence: the failed threshold, Realtime's log lines, the process at 100% of one core in `server-stats.sh`'s output, an error code.
+4. Name the component from the evidence: the failed threshold, the API's log lines, the process at 100% of one core in `server-stats.sh`'s output, an error code.
 5. Raising the limit changes the shared server, so Ukasha decides it and a decision log entry records it before the next run.
 
 Walls expected on the current server, in the order they should appear:
