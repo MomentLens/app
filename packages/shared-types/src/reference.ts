@@ -56,8 +56,8 @@ export type Reference = z.infer<typeof Reference>;
  * and none from another event (D-141).
  *
  * PUT and DELETE below answer 200 or 201 with this same body, the list after the write, so the
- * app replaces its cached list with it. `face_reference` has no Realtime, so while any row is
- * `pending` the app polls this GET (D-91, root invariant 14).
+ * app replaces its cached list with it. No live change covers `face_reference`, so while any row
+ * is `pending` the app polls this GET (D-91, D-223, root invariant 14).
  *
  * Every reference endpoint refuses in this order:
  * - 400 `invalid_request` for a path id that is not a uuid.

@@ -2,7 +2,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { describe, expect } from '@jest/globals';
-import { REALTIME_SUBSCRIBE_STATES } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import {
@@ -12,7 +11,6 @@ import {
 } from '@momentlens/shared-types';
 import type { CreateEventRequest } from '@momentlens/shared-types';
 
-import { createServerClient } from '../../../src/db/supabase';
 import {
   createEventParams,
   getAlbumStatus,
@@ -39,12 +37,11 @@ import {
 import { createPushStore, silentNotifier } from '../../../src/services/push';
 import { createSubEventStore } from '../../../src/services/sub-events';
 import type { SqlClient } from '../../support/sql-client';
-import { it, itNeedsRealtime } from './harness';
+import { it } from './harness';
 import type { RlsEventHarness } from './harness';
 
 export function registerEventRlsTests(ctx: RlsEventHarness): void {
   const {
-    project,
     silent,
     db,
     admin,
@@ -866,7 +863,7 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
     await expect(store.findAccess(randomUUID(), a.id)).resolves.toBeNull();
   });
 
-  it('shows the publishable key no rows and a signed-in member only their own event, and lets neither write or call a function', async () => {
+  it('shows the publishable key and a signed-in member no rows, and lets neither write or call a function', async () => {
     const [a, b] = [await createNamedUser(), await createNamedUser()];
     const event = await createdEvent(a.id);
     const invite = await admin
@@ -879,26 +876,17 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
     const { token, shortcode } = invite.data as { token: string; shortcode: string };
     const clients = [
       anon,
-      // The event's own Admin, who still reads nothing directly (root invariant 14).
+      // The event's own Admin, who reads nothing directly (root invariant 14).
       await signedInClient(a),
     ];
 
-    for (const [index, client] of clients.entries()) {
+    for (const client of clients) {
+      // None of the five tables has a policy. `event` had one for Realtime, and S-67 dropped it
+      // with Realtime, so the Admin's own event's row is no longer an exception (D-225).
       for (const table of ['event', 'venue', 'sub_event', 'membership', 'invite'] as const) {
         const read = await client.from(table).select('*');
         expect(read.error).toBeNull();
-        // event's SELECT policy shows the signed-in Admin their own event's row, for Realtime
-        // alone (D-161). The other four tables have no policy.
-        if (table === 'event' && index === 1) {
-          expect(
-            z
-              .array(z.object({ id: z.uuid() }))
-              .parse(read.data)
-              .map((r) => r.id),
-          ).toEqual([event.id]);
-        } else {
-          expect(read.data).toEqual([]);
-        }
+        expect(read.data).toEqual([]);
       }
 
       await client.from('event').update({ name: 'Changed', album_open: true }).eq('id', event.id);
@@ -1367,7 +1355,7 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
     });
   });
 
-  describe('S-31: the event policy, Realtime on event, the album state and consent', () => {
+  describe('S-31: the event table, the album state and consent', () => {
     const subEvents = createSubEventStore(db);
     const media = createMediaStore(db);
     const consent = createConsentStore(db);
@@ -1429,70 +1417,7 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
         .map((row) => row.id);
     }
 
-    // A Realtime subscription to UPDATEs on one event's row, or on its photos, as `user`, signed in
-    // on the client that subscribes, as the app opens one per open event. Every row it hears is kept in
-    // `received`.
-    const listen = async (
-      user: { email: string; password: string },
-      eventId: string,
-      table: 'event' | 'media' = 'event',
-    ) => {
-      const client = createServerClient(project.url, project.publishableKey);
-      const session = await client.auth.signInWithPassword({
-        email: user.email,
-        password: user.password,
-      });
-      expect(session.error).toBeNull();
-      await client.realtime.setAuth(session.data.session?.access_token ?? null);
-      const received: Record<string, unknown>[] = [];
-      const signals: Record<string, unknown>[] = [];
-      const channel = client
-        // The app's topic, which the database's broadcasts name.
-        .channel(`media:event:${eventId}`)
-        .on('broadcast', { event: 'photo_unpublished' }, ({ payload }) => {
-          signals.push(payload as Record<string, unknown>);
-        })
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table,
-            filter: table === 'event' ? `id=eq.${eventId}` : `event_id=eq.${eventId}`,
-          },
-          (payload) => {
-            received.push(payload.new);
-          },
-        );
-      await new Promise<void>((resolve, reject) => {
-        channel.subscribe((status, error) => {
-          if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) resolve();
-          if (
-            status === REALTIME_SUBSCRIBE_STATES.CHANNEL_ERROR ||
-            status === REALTIME_SUBSCRIBE_STATES.TIMED_OUT
-          ) {
-            reject(error ?? new Error(`Realtime subscription ${status}`));
-          }
-        });
-      });
-      return {
-        received,
-        signals,
-        async close() {
-          await client.removeAllChannels();
-          await client.realtime.disconnect();
-        },
-      };
-    };
-
-    async function waitFor(condition: () => boolean, ms: number) {
-      const until = Date.now() + ms;
-      while (!condition() && Date.now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-
-    it('shows an event row to its active members only, deleted or not, and lets no client write it', async () => {
+    it('shows no client an event row, member or not, and lets none of them write it', async () => {
       const [a, g, p, pen, blk, rem, out, b] = await Promise.all([
         createNamedUser('Admin'),
         createNamedUser('Guest'),
@@ -1504,7 +1429,7 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
         createNamedUser('Other Admin'),
       ]);
       const event = await createdEvent(a.id);
-      // g and p are active here too, so each reads exactly the events they belong to.
+      // rem is active in this second event, so an active membership somewhere still shows no row.
       const other = await createdEvent(b.id);
       await addMember(event.id, g.id, 'guest', 'active');
       await addMember(event.id, p.id, 'photographer', 'active');
@@ -1520,18 +1445,14 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
       const cblk = await signedInClient(blk);
       const crem = await signedInClient(rem);
       const cout = await signedInClient(out);
-      for (const client of [ca, cg, cp]) {
-        await expect(visibleEvents(client)).resolves.toEqual([event.id]);
-      }
-      for (const client of [cpen, cblk, cout]) {
+      // S-67 dropped event_select_realtime with Realtime, so `event` has no policy and RLS shows
+      // nobody a row. The Admin and every active member read their events through the API alone
+      // (root invariant 14, D-225).
+      for (const client of [ca, cg, cp, cpen, cblk, crem, cout, anon]) {
         await expect(visibleEvents(client)).resolves.toEqual([]);
       }
-      // Removed here and active in another event: that event's row and not this one.
-      await expect(visibleEvents(crem)).resolves.toEqual([other.id]);
-      await expect(visibleEvents(anon)).resolves.toEqual([]);
 
-      // The policy grants reads only. Not even the Admin writes the row; the album write goes
-      // through the API (root invariant 14).
+      // No client writes the row either. The album write goes through the API (root invariant 14).
       for (const client of [ca, cg]) {
         await client.from('event').update({ album_open: true, name: 'Changed' }).eq('id', event.id);
         await client.from('event').delete().eq('id', event.id);
@@ -1543,127 +1464,21 @@ export function registerEventRlsTests(ctx: RlsEventHarness): void {
         album_open: false,
       });
 
-      // A soft-deleted event still reaches its active members, so an open phone hears of the
-      // deletion and refetches into the 14-day deleted state for Guests/Admin, or 404 from day 15
-      // (D-161, D-185).
+      // The 14-day deleted state is the API's answer now, not a row a phone reads. A Guest still
+      // gets the deleted event for 14 days and nothing from day 15 (D-161, D-185).
       const deletedAt = new Date().toISOString();
       await setEventColumns(event.id, { deleted_at: deletedAt });
-      await expect(visibleEvents(cg)).resolves.toEqual([event.id]);
-      await expect(visibleEvents(cout)).resolves.toEqual([]);
+      await expect(visibleEvents(cg)).resolves.toEqual([]);
       await expect(store.findForCaller(event.id, g.id)).resolves.toMatchObject({
         deleted: true,
         event: expect.objectContaining({ id: event.id, deletedAt }),
       });
       await setEventColumns(event.id, { deleted_at: daysAgo(14, HOUR) });
-      await expect(visibleEvents(cg)).resolves.toEqual([event.id]);
       await expect(store.findForCaller(event.id, g.id)).resolves.toMatchObject({
         deleted: true,
         event: null,
       });
     });
-
-    itNeedsRealtime(
-      'delivers an album change to an active member through Realtime, and nothing to an outsider or a removed member',
-      async () => {
-        const [a, g, rem, out] = await Promise.all([
-          createNamedUser('Admin'),
-          createNamedUser('Guest'),
-          createNamedUser('Removed'),
-          createNamedUser('Outsider'),
-        ]);
-        const event = await createdEvent(a.id);
-        await addMember(event.id, g.id, 'guest', 'active');
-        await addMember(event.id, rem.id, 'guest', 'removed');
-
-        const listeners = await Promise.all([g, rem, out].map((user) => listen(user, event.id)));
-        const [member, removed, outsider] = listeners as [
-          (typeof listeners)[number],
-          (typeof listeners)[number],
-          (typeof listeners)[number],
-        ];
-        try {
-          // A change made just after the subscription answers can still be missed while Realtime
-          // registers it, so the album is toggled until the member hears one, five times at most.
-          let open = false;
-          for (let attempt = 0; attempt < 5 && member.received.length === 0; attempt += 1) {
-            open = !open;
-            await expect(store.setAlbum(event.id, open)).resolves.toEqual({
-              albumOpen: open,
-              changed: true,
-            });
-            await waitFor(() => member.received.length > 0, 4_000);
-          }
-          expect(member.received[0]).toMatchObject({ id: event.id });
-          expect(typeof member.received[0]?.album_open).toBe('boolean');
-          // Time for a delivery to the other two, if the policy let one through, to arrive.
-          await new Promise((resolve) => setTimeout(resolve, 4_000));
-          expect(removed.received).toEqual([]);
-          expect(outsider.received).toEqual([]);
-        } finally {
-          await Promise.all(listeners.map((listener) => listener.close()));
-        }
-      },
-      90_000,
-    );
-
-    // A failed `reprocess` or `blur_region` clears `processed_at`. The `media` policy hides the row
-    // from then on, so Realtime drops that change and a trigger broadcasts instead (D-213).
-    itNeedsRealtime(
-      'tells a Guest with the album open that a photo was unpublished',
-      async () => {
-        const [a, g] = await Promise.all([createNamedUser('Admin'), createNamedUser('Guest')]);
-        const event = await createdEvent(a.id);
-        await addMember(event.id, g.id, 'guest', 'active');
-        const subEvents = await admin.from('sub_event').select('id').eq('event_id', event.id);
-        expect(subEvents.error).toBeNull();
-        const [subEvent] = z.array(z.object({ id: z.uuid() })).parse(subEvents.data);
-        const id = randomUUID();
-        const now = new Date().toISOString();
-        const seeded = await admin.from('media').insert({
-          id,
-          event_id: event.id,
-          sub_event_id: subEvent?.id,
-          uploader_user_id: a.id,
-          uploader_role_at_upload: 'admin',
-          captured_at: now,
-          content_hash: 'd'.repeat(64),
-          size_bytes: 100,
-          upload_key: `${id}/upload.jpg`,
-          upload_thumb_key: `${id}/upload_thumb.webp`,
-          public_key: `${id}/upload.jpg`,
-          public_thumb_key: `${id}/public_thumb_v1_a1b2c3d4e5f6.webp`,
-          variant_version: 1,
-          uploaded_at: now,
-          processed_at: now,
-          deleted_at: null,
-        });
-        expect(seeded.error).toBeNull();
-        const setProcessed = async (value: string | null) => {
-          const { error } = await admin.from('media').update({ processed_at: value }).eq('id', id);
-          expect(error).toBeNull();
-        };
-
-        const guest = await listen(g, event.id, 'media');
-        try {
-          // The guest has to hear a change to a published photo first, or silence proves nothing.
-          for (let attempt = 0; attempt < 5 && guest.received.length === 0; attempt += 1) {
-            await setProcessed(new Date().toISOString());
-            await waitFor(() => guest.received.length > 0, 4_000);
-          }
-          expect(guest.received.length).toBeGreaterThan(0);
-
-          await setProcessed(null);
-          await waitFor(() => guest.signals.length > 0, 10_000);
-          expect(guest.signals).toHaveLength(1);
-          // The channel is public, so the message names no photo: only the id Realtime gives it.
-          expect(Object.keys(guest.signals[0] ?? {})).toEqual(['id']);
-          expect(guest.signals[0]?.id).not.toBe(id);
-        } finally {
-          await guest.close();
-        }
-      },
-      90_000,
-    );
 
     it('counts finished uploads and names each active Photographer with none, through album_status', async () => {
       const [a, g, b, p1, p2, p3, p4, pending, removed] = await Promise.all([

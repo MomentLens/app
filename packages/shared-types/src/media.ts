@@ -112,8 +112,8 @@ export type PreflightUploadResponse = z.infer<typeof PreflightUploadResponse>;
  * in R2, then marks the row uploaded and enqueues its processing job in one transaction (D-95).
  *
  * A 200 means the photo is uploaded. A repeat answers 200 again and enqueues nothing. The photo is
- * not in the album yet. The worker sets `processed_at` last, and Realtime then delivers the row
- * (D-55).
+ * not in the album yet. The worker sets `processed_at` last, and the live connection then tells
+ * every phone in the event to ask the change feed for the row (D-55, D-223).
  *
  * The other answers, in the order the API checks (D-122):
  * - 409 `duplicate` when no row has this id, which only a duplicate completion causes, or when the

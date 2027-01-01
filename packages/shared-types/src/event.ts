@@ -192,9 +192,9 @@ export type CreateEventRequest = z.infer<typeof CreateEventRequest>;
  *
  * `albumOpen` is the album's state when the API read the event. A create answers false, and a
  * repeated create answers the state at the repeat. Only the event's Admin changes it, through
- * PUT /events/{eventId}/album. A Realtime change on `event` makes the app refetch the event and
+ * PUT /events/{eventId}/album. A change on the live connection makes the app refetch the event and
  * never patches this field, because only an answer from the API releases `waiting_album` photos
- * (D-161).
+ * (D-161, D-223).
  *
  * `deletedAt` is null for a live event. Set, the event is deleted and readable to this caller
  * until `deletedAt` plus DELETED_EVENT_WINDOW_DAYS, its Admin and active Guests only (D-185). The

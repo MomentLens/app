@@ -13,7 +13,6 @@ import { createEventStore } from '../../../src/services/events';
 import { claimsOf, sqlClient } from '../../support/sql-client';
 
 export const it = jestIt.concurrent;
-export const itNeedsRealtime = process.env.RLS_LOCAL_DB === '1' ? jestIt.concurrent.skip : it;
 export const AUTH_CONCURRENCY = 4;
 
 export function limitAuthRequests() {

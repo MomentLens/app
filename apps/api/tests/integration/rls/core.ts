@@ -231,15 +231,13 @@ export function registerCoreRlsTests(ctx: RlsHarness): void {
     }
 
     // Reads the catalog, so a policy on any table fails here, even one that shows a user only their
-    // own row, which the reads below pass when that user has no row yet.
-    it('gives the app two SELECT policies, on event and media, with RLS on for every table (root invariant 14)', async () => {
+    // own row, which the reads below pass when that user has no row yet. The two SELECT policies
+    // existed for Realtime alone, and S-67 dropped them with it (D-225), so `public` now has none.
+    it('gives the app no policy at all, with RLS on for every table (root invariant 14)', async () => {
       const policies = await owner`
         select tablename as table, policyname as name, cmd, roles::text[] as roles
         from pg_catalog.pg_policies where schemaname = 'public' order by tablename`;
-      expect([...policies]).toEqual([
-        { table: 'event', name: 'event_select_realtime', cmd: 'SELECT', roles: ['authenticated'] },
-        { table: 'media', name: 'media_select_realtime', cmd: 'SELECT', roles: ['authenticated'] },
-      ]);
+      expect([...policies]).toEqual([]);
       const open = await owner`
         select relname from pg_catalog.pg_class
         where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
@@ -248,15 +246,26 @@ export function registerCoreRlsTests(ctx: RlsHarness): void {
     });
 
     // Most functions take the user as a parameter and check no caller, so one a phone could call
-    // would act for anyone. active_event_role answers only for the caller, and the policies use it.
-    it('lets the app call no function in public but active_event_role (root invariant 14)', async () => {
+    // would act for anyone. active_event_role was the one exception, because the dropped policies
+    // called it; with them gone the app may call nothing in `public` (D-225).
+    it('lets the app call no function in public (root invariant 14)', async () => {
       const callable = await owner`
         select distinct p.proname as name
         from pg_catalog.pg_proc p
         cross join (values ('anon'), ('authenticated')) as app (role)
         where p.pronamespace = 'public'::regnamespace
           and has_function_privilege(app.role, p.oid, 'execute')`;
-      expect([...callable]).toEqual([{ name: 'active_event_role' }]);
+      expect([...callable]).toEqual([]);
+    });
+
+    // Realtime read its changes from `supabase_realtime`. The publication and the `realtime` schema
+    // belong to the image and stay, but no table of ours is in any publication (D-225).
+    it('puts no table of ours in a replication publication (root invariant 14)', async () => {
+      const published = await owner`
+        select pubname as publication, tablename as table
+        from pg_catalog.pg_publication_tables where schemaname = 'public'
+        order by pubname, tablename`;
+      expect([...published]).toEqual([]);
     });
 
     it('shows the publishable key no rows and lets it write nothing', async () => {
