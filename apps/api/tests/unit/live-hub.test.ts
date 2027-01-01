@@ -97,7 +97,7 @@ describe('connecting', () => {
     await checking;
     const socket = new FakeSocket();
     place.open(socket);
-    expect(socket.heard).toEqual([{ type: 'changes', changeNumber: 2 }]);
+    expect(socket.heard).toEqual([{ type: 'changes', changeNumber: 2, longestWaitMs: 0 }]);
   });
 });
 

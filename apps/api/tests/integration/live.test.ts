@@ -72,7 +72,8 @@ const photo = (uploaderId: string, changeNumber = 7, eventId = EVENT) =>
   handlers.onNotice({ kind: 'media', eventId, uploaderId, changeNumber });
 const moved = (userId: string, eventId = EVENT) =>
   handlers.onNotice({ kind: 'membership', eventId, userId });
-const changes = (changeNumber = 7) => JSON.stringify({ type: 'changes', changeNumber });
+const changes = (changeNumber = 7) =>
+  JSON.stringify({ type: 'changes', changeNumber, longestWaitMs: 0 });
 
 async function start(times?: Parameters<typeof attachLive>[2]) {
   const deps = testDeps();

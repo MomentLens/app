@@ -15,6 +15,11 @@ import { z } from 'zod';
  * `changeNumber` is the event's number, `ListChangesResponse`'s `changeNumber`. A Photographer gets
  * `changes` for their own photos only (D-08), and the event-wide number in it (D-216).
  *
+ * `longestWaitMs` is the longest time, in milliseconds, the phone may wait before it asks. The phone
+ * waits a random part of it, so one photo does not make every phone in a large event ask at once.
+ * It grows with the connections open in the event, and 0 means ask at once. It is the same for
+ * everyone who hears the message, so it says nothing about the viewer (D-227).
+ *
  * The objects are strict, so a photo id, an uploader, a key or a face cannot join a message without
  * failing the API's tests. A Do Not Publish subject and every other Guest get the same message (root
  * invariants 3 and 4).
@@ -23,7 +28,11 @@ import { z } from 'zod';
  * before a new type still brings itself up to date.
  */
 export const LiveMessage = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('changes'), changeNumber: z.int().positive() }),
+  z.strictObject({
+    type: z.literal('changes'),
+    changeNumber: z.int().positive(),
+    longestWaitMs: z.int().nonnegative(),
+  }),
   z.strictObject({ type: z.literal('event') }),
   z.strictObject({ type: z.literal('catch_up') }),
 ]);
