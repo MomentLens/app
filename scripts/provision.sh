@@ -720,13 +720,13 @@ write_site() {
 # Written by scripts/provision.sh. Change it there: an edit made here is lost on its next run.
 
 # Who a request to Auth counts against. A token refresh counts against nobody: the app signs a guest
-# out when a refresh is refused, 150 guests can share a venue's one address, and a refresh token is
+# out when a refresh is refused, 1,500 guests can share a venue's one address, and a refresh token is
 # too long to guess. Matched on the exact address the app sends, so nothing else can pass as one.
 map \$request_uri \$auth_caller {
     default \$remote_addr;
     "/auth/v1/token?grant_type=refresh_token" "";
 }
-limit_req_zone \$auth_caller zone=momentlens_auth:10m rate=60r/m;
+limit_req_zone \$auth_caller zone=momentlens_auth:10m rate=300r/m;
 
 ${redirect}server {
 $listen

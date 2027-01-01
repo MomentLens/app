@@ -56,14 +56,15 @@ services:
       # first address in the header, and nginx adds to an X-Forwarded-For the caller sent, so a
       # caller could name a new address each time. X-Real-IP is nginx's alone. nginx sends none on a
       # token refresh, which Auth then does not count: the app signs a guest out when a refresh is
-      # refused, and 150 guests behind one venue address would pass any useful limit.
+      # refused, and 1,500 guests behind one venue address would pass any useful limit.
       GOTRUE_RATE_LIMIT_HEADER: X-Real-IP
       # For everybody together, in an hour. At 2, the third person to forget a password got no link.
       GOTRUE_RATE_LIMIT_EMAIL_SENT: '30'
-      # Sign-ins, then sign-ups and password changes, by one address in 5 minutes. A venue's guests
-      # share one address. Auth allows 30 at once on top of the steady rate, and has no setting for it.
-      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: '300'
-      GOTRUE_RATE_LIMIT_OTP: '300'
+      # Sign-ins, then sign-ups and password changes, by one address in 5 minutes: 300 a minute, the
+      # same as nginx's (D-227). A venue's guests share one address. Auth allows 30 at once on top of
+      # the steady rate, and has no setting for it.
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: '1500'
+      GOTRUE_RATE_LIMIT_OTP: '1500'
       # A session ends 30 days after its sign-in, or after 14 days without a refresh. Go reads these,
       # and its durations have no unit for days.
       GOTRUE_SESSIONS_TIMEBOX: 720h
