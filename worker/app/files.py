@@ -79,7 +79,7 @@ class PhotoSpace:
                 and status["boot"] == self.boot
                 and time.monotonic() - status["at"] < STATUS_MAX_AGE_S
             )
-        except OSError, ValueError, KeyError, TypeError:
+        except (OSError, ValueError, KeyError, TypeError):
             return False
 
     def write_status(self, accepting: bool, *, held: bool = False) -> None:
