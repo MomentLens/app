@@ -51,16 +51,15 @@ def run(ctx: JobContext, message: Message) -> None:
         )
 
     prefix = media_prefix(media_id)
-    keys = ctx.storage.list(prefix)
-    # One DELETE per key. A failure stops here, and the retry lists what is left.
-    for key in keys:
-        ctx.storage.delete(key)
+    # Done already when the loop emptied the folder along with the deletions before it. A failure
+    # stops here, and the retry lists what is left.
+    deleted = ctx.storage.empty(prefix)
 
     if row is None:
         log.info(
             "%s the row is gone, so deleted %d object(s) under %s and the message is done (D-177)",
             where,
-            len(keys),
+            deleted,
             prefix,
         )
         return
@@ -76,7 +75,7 @@ def run(ctx: JobContext, message: Message) -> None:
         "%s deleted %d object(s) under %s, %d face, %d dnp_subject and %d manual_blur_region"
         " row(s)",
         where,
-        len(keys),
+        deleted,
         prefix,
         *counts,
     )

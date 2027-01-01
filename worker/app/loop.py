@@ -38,12 +38,14 @@ from app.jobs import face_process, media_delete
 from app.jobs.base import ArchiveNow, Job, JobContext, JobMessage
 from app.queue import Message
 from app.storage import (
+    DELETE_AHEAD,
     READ_AHEAD,
     ObjectMissing,
     ObjectTooLarge,
     PhotoSpaceGone,
     Storage,
     StorageUnavailable,
+    media_prefix,
 )
 
 log = logging.getLogger("momentlens.worker.loop")
@@ -137,6 +139,7 @@ class Worker:
                 self.stop.wait(self.poll_interval_s)
                 return False
             self._read_ahead(message)
+            self._empty_ahead(message)
             self._handle(message)
             return True
         except DatabaseUnavailable as error:
@@ -196,6 +199,24 @@ class Worker:
             if (media_id := _uuid(body.get("media_id"))) is not None
         ]
         self.storage.read_ahead(self.store.upload_keys(ids) if ids else [])
+
+    def _empty_ahead(self, message: Message) -> None:
+        """Deletes the files of this deletion and of those right behind it in one go. It stops at
+        the first message of another job, which may still write files for a photo further back.
+        Each deletion is then read, counted and committed on its own as before.
+
+        A message read before is left to its job alone: if the batch is what stopped the worker, the
+        third read has to come to the archive."""
+        ids: list[UUID] = []
+        if _deletes(message.body) is not None and message.read_ct == 1:
+            behind = self.store.next_messages(message.msg_id, DELETE_AHEAD - 1)
+            for body in [message.body, *behind]:
+                media_id = _deletes(body)
+                if media_id is None:
+                    break
+                ids.append(media_id)
+        allowed = self.store.without_live(ids) if ids else []
+        self.storage.empty_ahead([media_prefix(media_id) for media_id in allowed])
 
     # --- one message ------------------------------------------------------------------------
 
@@ -441,6 +462,13 @@ def _ids_in(body: Any) -> Ids:
     if not isinstance(body, dict):
         return Ids()
     return Ids(_uuid(body.get("media_id")), _uuid(body.get("face_reference_id")))
+
+
+def _deletes(body: Any) -> UUID | None:
+    """The photo a media_delete message names, or None for any other message."""
+    if not isinstance(body, dict) or body.get("job") != media_delete.NAME:
+        return None
+    return _uuid(body.get("media_id"))
 
 
 def _uuid(value: Any) -> UUID | None:

@@ -642,6 +642,17 @@ class Store:
             )
             return [row[0] for row in cur.fetchall()]
 
+    def without_live(self, media_ids: Sequence[UUID]) -> list[UUID]:
+        """These photos in the order given, without any whose row is there and not deleted: the ones
+        media_delete may delete files of (D-177)."""
+        with self._statement() as cur:
+            cur.execute(
+                "select id from public.media where id = any(%s) and deleted_at is null",
+                (list(media_ids),),
+            )
+            live = {row[0] for row in cur.fetchall()}
+        return [media_id for media_id in media_ids if media_id not in live]
+
     def delete(self, msg_id: int) -> None:
         with self._statement() as cur:
             queue.delete(cur, self.queue, msg_id)

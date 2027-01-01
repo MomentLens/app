@@ -45,6 +45,13 @@ log = logging.getLogger("momentlens.worker.storage")
 
 # How many of the next photos' uploads are fetched while one photo is worked on.
 READ_AHEAD = 2
+# How many waiting deletions have their files deleted together, this one included. Each photo's
+# folder is listed by a call of its own, LISTS_AT_ONCE at a time, which is boto's own limit on
+# connections.
+DELETE_AHEAD = 100
+LISTS_AT_ONCE = 10
+# R2's limit on the keys one delete call may name.
+KEYS_PER_DELETE = 1000
 
 # Never written. A GET of it answers NoSuchKey while R2 is up and accepts the worker's key and
 # bucket, which is all the probe asks. A HEAD would not do: its 404 has no body, so it cannot tell
@@ -53,6 +60,14 @@ PROBE_KEY = "momentlens-worker-probe"
 
 # What R2 answers when the worker's key is wrong or lacks access to the bucket.
 _REFUSED = (401, 403)
+# A delete call that R2 answers with 200 can still name keys it did not delete, each with a code and
+# no status. These are the codes a later try can clear. Any other is the key's own.
+_KEY_STATUS = {
+    "InternalError": 500,
+    "ServiceUnavailable": 503,
+    "SlowDown": 503,
+    "AccessDenied": 403,
+}
 
 # Upload size caps matching packages/shared-types/src/media.ts (D-213).
 MAX_PHOTO_BYTES = 40 * 1024 * 1024
@@ -168,6 +183,9 @@ class Storage:
         # Uploads being fetched ahead of their job, by key.
         self._ahead: dict[str, Future[bytes]] = {}
         self._ahead_pool = ThreadPoolExecutor(READ_AHEAD + 1, thread_name_prefix="r2-ahead")
+        # Folders emptied ahead of their job, with how many files each held.
+        self._emptied: dict[str, int] = {}
+        self._list_pool = ThreadPoolExecutor(LISTS_AT_ONCE, thread_name_prefix="r2-list")
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Storage:
@@ -325,6 +343,76 @@ class Storage:
             raise _classify(error, key) from error
         if gone:
             raise PhotoSpaceGone(f"{key} left R2 alone")
+
+    def empty(self, prefix: str) -> int:
+        """Deletes every object under `prefix`, on the disk and in R2, and returns how many there
+        were. Raises StorageUnavailable, or boto's error, when any of them may be left."""
+        emptied = self._emptied.pop(prefix, None)
+        if emptied is not None:
+            return emptied
+        keys = self.list(prefix)
+        for error in self._delete_all(keys).values():
+            raise error
+        return len(keys)
+
+    def empty_ahead(self, prefixes: Sequence[str]) -> None:
+        """Empties these folders together, for the deletions waiting one behind the other. One photo
+        at a time took 0.8 s, nearly all of it waiting for R2 (S-88).
+
+        It forgets every folder emptied earlier that is no longer wanted, so the caller names none
+        once another job has run, which may have written a file. A folder that fails costs no try:
+        its own job empties it again, and decides what the failure was."""
+        wanted = list(dict.fromkeys(prefixes))
+        self._emptied = {p: n for p, n in self._emptied.items() if p in wanted}
+        # One folder alone is its job's own work, and one emptied already needs none.
+        if len(wanted) < 2 or wanted[0] in self._emptied:
+            return
+        todo = [p for p in wanted if p not in self._emptied]
+        listing = {p: self._list_pool.submit(self.list, p) for p in todo}
+        found: dict[str, list[str]] = {}
+        for prefix, keys in listing.items():
+            try:
+                found[prefix] = keys.result()
+            except Exception:
+                log.debug("listing %s ahead failed", prefix, exc_info=True)
+        try:
+            failed = self._delete_all([key for keys in found.values() for key in keys])
+        except Exception:
+            log.debug("deleting %d photos' files ahead failed", len(found), exc_info=True)
+            return
+        for prefix, keys in found.items():
+            if not any(key in failed for key in keys):
+                self._emptied[prefix] = len(keys)
+
+    def _delete_all(self, keys: Sequence[str]) -> dict[str, Exception]:
+        """Deletes the objects everywhere, the disk first, as `delete` does. Returns the error of
+        each key that R2 would not delete. Raises when a whole call failed."""
+        gone = False
+        for key in keys:
+            space = self._on_disk(key)
+            if space is not None:
+                gone = gone or not space.mounted()
+                space.delete(key)
+        failed: dict[str, Exception] = {}
+        for start in range(0, len(keys), KEYS_PER_DELETE):
+            batch = keys[start : start + KEYS_PER_DELETE]
+            try:
+                answer = self._client.delete_objects(
+                    Bucket=self._bucket,
+                    Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
+                )
+            except (ClientError, BotoCoreError) as error:
+                raise _classify(error, f"{len(batch)} keys from {batch[0]}") from error
+            for item in answer.get("Errors", []):
+                status = _KEY_STATUS.get(item.get("Code", ""), 400)
+                error = ClientError(
+                    {"Error": item, "ResponseMetadata": {"HTTPStatusCode": status}},
+                    "DeleteObjects",
+                )
+                failed[item["Key"]] = _classify(error, item["Key"])
+        if gone:
+            raise PhotoSpaceGone(f"{len(keys)} files left R2 alone")
+        return failed
 
     def list_objects(self, prefix: str) -> list[StoredObject]:
         """Every object under `prefix`, once each, on the disk or in R2, with the time its newest
