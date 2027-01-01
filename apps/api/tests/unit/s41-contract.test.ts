@@ -178,7 +178,7 @@ describe('S-41 shared-types contracts (D-213)', () => {
   describe('paginated list contracts, join event summary, and cover status', () => {
     it('accepts cursor requests and optional nextCursor responses on all four lists', () => {
       expect(MAX_EVENTS_PAGE).toBe(50);
-      expect(MAX_FILTER_LIST_PAGE).toBe(50);
+      expect(MAX_FILTER_LIST_PAGE).toBe(500);
       expect(MAX_BLUR_REGIONS_PAGE).toBe(50);
 
       for (const schema of [

@@ -9,8 +9,10 @@ import {
   usePeople,
   useUploaders,
 } from '@/features/album/use-album';
+import { openChangeFeed, wake } from '@/features/event-shell/change-feed';
 import { listPeople, listUploaders } from '@/lib/api';
 import { queryClient } from '@/lib/query-client';
+import { useAuthStore } from '@/stores/auth';
 import { renderer, type TestTree } from '../../../test-support/renderer';
 
 jest.mock('react-native-mmkv', () => ({
@@ -90,4 +92,27 @@ it('lists everyone a full event’s photos can match (D-226)', async () => {
     people: { length: 1_501 },
     nextCursor: null,
   });
+});
+
+// Home holds the list for one avatar while an uploader filter is on, so new photos never load it.
+it('marks the uploaders when a photo arrives, and loads them when the list opens again', async () => {
+  uploaders.mockReset();
+  uploaders.mockResolvedValue({ uploaders: [], nextCursor: null });
+  useAuthStore.setState({ userId: 'me' });
+  const close = openChangeFeed('event');
+  await show(useUploaders);
+  expect(uploaders).toHaveBeenCalledTimes(1);
+
+  await renderer.act(async () => {
+    wake('event', 1);
+    await jest.advanceTimersByTimeAsync(5_000);
+  });
+  expect(queryClient.getQueryState(uploadersQueryKey('event'))?.isInvalidated).toBe(true);
+  expect(uploaders).toHaveBeenCalledTimes(1);
+
+  const home = tree;
+  await show(useUploaders);
+  expect(uploaders).toHaveBeenCalledTimes(2);
+  await renderer.act(async () => home.unmount());
+  close();
 });
