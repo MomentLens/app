@@ -231,6 +231,7 @@ Entries marked ⚠ are ones where the team knowingly accepted a risk. Know these
 **Amended (see D-102).** The 150 counts active Guests. The Admin and Photographers do not count.
 **Amended (see D-163).** Supabase runs self-hosted on the server now, so the free plan's numbers no longer apply. The pinned Realtime image defaults to 200 concurrent connections and 100 messages a second, and every message delivered to a phone counts toward the second. A full event's 150 Guests stay under the first. One photo published to all of them is 150 messages, over the second, and what happens then is Open.
 **Amended (see D-225).** The 150 no longer rests on Realtime's 200 connections, which S-67 removes. S-88 picks the new cap.
+**Amended (see D-226).** The cap is 1,500 active Guests, once S-88's runs pass.
 
 ---
 
@@ -744,6 +745,7 @@ Written by the audit and ruled on by Ukasha the same day. D-82 and D-84 to D-87 
 **Why.** Spec §1 has one Admin while a flow still offered promote and demote. `docs/ARCHITECTURE.md` counted every active row toward a cap the spec calls a guest count. Remove from Event had no state to land in.
 **Rejected.** Co-Admins, which the spec never designed. Deleting the row on removal, which makes a removed person look like a stranger to the app.
 **Cost.** An Admin who loses their phone cannot hand the event to someone else.
+**Amended (see D-226).** The cap it calls 150 is 1,500. Who counts toward it is unchanged.
 
 ### D-103: The worker reads one queue, one message at a time, and removes what it replaced
 **Decision.** Every job is a message on one pgmq queue, `jobs`, carrying the job's name and the ids it needs (`docs/ARCHITECTURE.md` §5). The worker handles one message at a time, oldest first. A message that fails three times is archived and logged, and reported to Sentry once the worker has it; a failed `face_process` leaves its photo unpublished rather than out unblurred. After a regeneration commits, the worker deletes the objects the rows no longer point at, never `upload_key` or `upload_thumb_key`. A retry may rewrite a versioned key that no row points at yet.
@@ -1379,6 +1381,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** Only the settings form shows the description and Approval Mode, so a Guest's or a Photographer's event response has no use for them. Once the mode is auto, a request left pending waits behind a setting that no longer asks for approval, and before S-07 ships nothing could let it in. The guest cap still applies at approval, as arch:membership already says for a manual event. A Photographer uploads with no check-in (spec §4.10), so the switch names each one before admitting them, as Pending Approvals does.
 **Rejected.** Adding the description and Approval Mode to `GET /events/{eventId}` for every role. Leaving pending requests pending on the switch. Refusing the switch when the pending Guests do not fit. Admitting pending Guests only. A version check on the PATCH. A placeholder status card.
 **Cost.** A migration in S-07a for `update_event_settings`. The switch is a third way a person becomes active, beside `join_event` and Pending Approvals' approve, so S-25 enqueues `reprocess` from it too (D-84), and S-27 sends Approval Alerts for each request it admits (spec §4.16). A request that arrives between the settings GET and the PATCH is admitted without being named in the confirm. The hub shows disabled rows until Phase 2 ends.
+**Amended (see D-226).** A switch to auto admits pending Guests until the event holds 1,500 active Guests.
 **Reopen if.** An Admin switches to auto and is surprised by who got in.
 
 ### D-143: Attendee management rulings from S-06's read-back
@@ -1397,6 +1400,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** S-06's brief omitted the cap check on role conversion and D-114's Admin guard. A delayed removal could otherwise affect a person who rejoined after the original request. The current avatar helper reads an account-wide flag, while S-29 owns the event-scoped replacement. These rules let S-06 ship without moving that migration or disclosing the wrong avatar.
 **Rejected.** Listing inactive people without rules for their actions or profile visibility. Queueing access changes offline. Blind retries and last-write-wins attendee actions. A counter without the membership row identity. Moving S-29's Do Not Publish migration into S-06. Reading the old account-wide flag for attendee avatars. Loading every Photographer in one unbounded list.
 **Cost.** S-06 adds a version column, two update guards, SQL functions and a conflict code. Admins need connectivity and must refetch after a stale or uncertain result. Attendee avatars stay hidden until S-29. S-07 uses the same access-version machinery for pending actions, and S-29 upgrades attendee avatars.
+**Amended (see D-226).** A conversion to Guest is refused at the 1,501st active Guest.
 **Reopen if.** The Admin needs to review removed or blocked people, or testers need attendee management offline.
 **Amended (see D-144).** S-07's batch actions name their targets in the body, each with its `accessVersion`. Pending Approvals returns `avatar: null` under the same staging until S-29.
 **Amended (see D-183).** S-29 upgrades `GET /events/{eventId}/attendees` (along with `join-requests`, `uploaders`, and `people`) to return event-scoped presigned avatars using `membership.dnp_activated_at` (added in S-21, D-174).
@@ -1418,6 +1422,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Why.** S-07's read-back found four gaps. Reject deleted the row a rejoined member's Do Not Publish flag will live on. Spec §2.1.3 and §4.4 listed Block on a request and §2.5.7 did not, and no function could block a pending row. "Approve All" had no meaning once the list is paged. Nothing said what a batch that crosses the cap or holds a stale row does.
 **Rejected.** Deleting the row on reject. Bulk block. A partial batch that admits the oldest Guests that fit, as D-142's switch does, because the Admin picked these people by hand. An endpoint that approves every pending request, which admits rows the Admin never loaded. A confirm on reject.
 **Cost.** One migration with four SQL functions. A `removed` row now also means "rejected", so the table cannot tell a rejected requester from a removed member, and nothing reads the difference yet. An Admin whose batch is refused deselects and taps again. S-29 changes Cancel Request.
+**Amended (see D-226).** An approve is refused when its Guests would take the event past 1,500 active Guests.
 **Reopen if.** An Admin needs to see who was rejected, or testers find a batch refused at the cap confusing.
 **Amended (see D-183).** S-29 makes Cancel Request update a `pending` row to `removed` instead of deleting it and return the resulting `membership` (`removed`, `active`, `blocked`, or `null` if no row existed).
 
@@ -1519,6 +1524,7 @@ Ukasha ruled on each entry in this section on 2026-10-03, after the critique of 
 **Rejected.** Newest sub-event first on Home, which reverses D-137. One global capture-time order with a header wherever the sub-event changes, which repeats a section for every photo filed outside its sub-event's hours. A POST search endpoint for the album, which would be the one read in the app with a body. Serving the upload file to its uploader before processing, which adds an unblurred path no screen needs, since My Media shows its local thumbnails (D-145). An Album Closed banner in S-13, which needs the album state D-146 gives S-31.
 **Cost.** A Delay between two page loads can skip or repeat a section until the next refetch. Reading down Home, time runs forward at each header and backward inside a section. The album is empty offline. Nobody can filter to a removed member's photos by name.
 **Amended (see D-216).** On reconnect and on return to the foreground the app asks the change feed instead of loading the album pages again. A fetched schedule whose order changed loads the album again.
+**Amended (see D-226).** The uploaders list can hold about 1,500 people, not about 150.
 **Reopen if.** Testers read the grid's direction as a bug, or ask to filter to a former member's photos.
 **Amended (see D-192).** The app reads what changed from `GET /events/{id}/changes?since=`, which S-57 builds, and Realtime only wakes it. If the API rewrite merges, its WebSockets replace the Realtime channel.
 
@@ -2400,6 +2406,7 @@ Changed since. These lines override the entry below:
 **Rule.** spec §5.1, hb §13.3.2, hb §15, arch §2, arch §5, arch §7, and `docs/WorkSlices.md` Phase 9.
 **Cost.** Adding `expo-secure-store` and updating Android permissions and backup rules requires one native dev-build reinstall across all three machines. Larger 600 px thumbnails and 2048 px display files add one R2 object per photo and slightly more worker time per upload. Running S-41 across a 6-PR stack adds review and CI time before the Phase 9 gate.
 **Amended (see D-214).** Nothing backs up the server. `server.mjs down` only deallocates the VM.
+**Amended (see D-227).** One address may sign in or sign up 300 times a minute, not 60.
 **Reopen if.** The 600 px / 2048 px files push worker or storage budgets past Phase 11 targets, or `expo-secure-store` introduces a startup latency regression on Android.
 
 ### D-214: No server backups
@@ -2486,6 +2493,7 @@ Changed since. These lines override the entry below:
 **Rule.** none in the spec or the handbook until S-66 builds it. The pass marks are in `docs/WorkSlices.md`, S-66's notes.
 **Cost.** One new dependency. On Bun, `ws` loads Bun's own copy, so the tests on Node check the package and the tests on Bun check what the server runs. At 25,000 sockets the memory gap is about 240 MB. The dev server runs both kinds of live update until S-67.
 **Amended (see D-224).** The runs are 1,000 to 14,000 phones on the sockets alone, with no new Realtime run.
+**Amended (see D-227).** A `changes` message also carries the longest time the phone may wait before it asks the feed.
 **Reopen if.** The sockets miss a pass mark, or May's 8-core run is short of memory for them.
 
 ### D-224: S-66 tests the sockets at 1,000 to 14,000 phones
@@ -2502,7 +2510,24 @@ Changed since. These lines override the entry below:
 **Rejected.** Raising the cap inside S-67, which puts a product change in a removal and ships a number nobody measured. Keeping 150 for good, whose reason is gone. Removing the cap, which leaves one event free to take the whole server.
 **Rule.** spec §4.17. S-88's pass marks are in `docs/WorkSlices.md`, S-88's notes.
 **Cost.** One more session on the dev server, and a load test that can fill one event past 150.
+**Amended (see D-226).** The second run is 1,500 Guests, not 2,000, and the cap becomes 1,500 when both runs pass. If only 1,000 passes, it is 1,000. The marks stay.
 **Reopen if.** 1,000 passes and 2,000 fails, which this rule answers with 500 although 1,000 was measured.
+
+### D-226: One event holds at most 1,500 Guests
+**Decision.** Amends D-33, D-102, D-142, D-143, D-144, D-148 and D-225. The most Guests one event holds becomes 1,500 `active` Guests, in place of 150. S-88 fills one event with 1,000 and then 1,500 Guests, in place of 1,000 and 2,000. D-225's marks stay. If 1,000 passes and 1,500 fails, the cap is 1,000, and if 1,000 fails it is 500. Ukasha set the number on 2027-01-02, as S-88 started: "update the docs to use 1500 as maximum number of guests in one event." The fallback to 1,000 came at the read-back.
+**Why.** The 150 came from Realtime's 200 connections, which S-67 removed (D-33, D-225). 1,500 is also under the roughly 1,850 connections at which the home network stopped in S-66 (`docs/Benchmarks.md` section 4.5), so the largest run can connect directly. A count that passed is a better fallback than one below it.
+**Rejected.** 2,000, D-225's upper count, whose run has to send its live connections over SSH with a script that was never in git. Falling to 500 after 1,000 has passed.
+**Rule.** spec §4.17 and arch:membership. S-88's runs are in `docs/WorkSlices.md`, S-88's notes.
+**Cost.** One published photo wakes up to 1,500 phones at once, and nobody has measured that.
+**Reopen if.** A run misses a mark.
+
+### D-227: Phones in a large event wait before they ask, and one address gets 300 sign-ins a minute
+**Decision.** Amends D-213 and D-223. With each change number the API sends the longest time a phone may wait before it asks the feed. It grows with the phones open in the event, to about 3 s at 1,500 and 0.3 s at 150, and each phone waits a random part of it. One address may sign in or sign up 300 times a minute, in place of 60. Ukasha decided both on 2027-01-02, at S-88's read-back.
+**Why.** One photo wakes every phone in the event, and they all ask at once. The API's top speed on the dev server was 1,498 requests a second (`docs/Benchmarks.md` section 3.7), so 1,500 phones would wait about a second. At 60 a minute, 1,500 Guests on one venue's Wi-Fi need about 25 minutes to sign up.
+**Rejected.** Running the load test without the wait, which was expected to miss the 300 ms mark. The same wait in every event, which slows small ones for nothing. Spreading the messages on the server, which counts against the delivery mark.
+**Rule.** arch §1, arch §7 and hb §13.3.
+**Cost.** A photo can show up to about 3 s later in a full event. Someone guessing passwords from one address gets five times as many tries.
+**Reopen if.** S-88's runs still miss the API mark, or someone guesses passwords against the live server.
 
 ## Open items that are not decisions yet
 
@@ -2514,6 +2539,5 @@ These are not settled and should not be treated as though they are.
 - **When the redesign starts.** D-215 runs it after Phase 14, which ends at the 16 May 2027 freeze on today's dates. Ukasha still has to set its latest start date, and whether D-188's order of what to protect when time runs short, which puts the redesign above video, compute and the rewrite, still holds.
 - **The judge-device plan in D-61.** Written down as a decision, not yet rehearsed. It is not real until the build is installed on the actual devices and someone has joined an event on them.
 - **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 17 rehearsal, which has to move it too.
-- **Realtime's 100 messages a second.** One photo published to a full event is 150 messages (D-163). Measure what Realtime does then before changing the limit.
 - **Which cloud GPU runs video.** D-194 picks Modal or Colab from S-68's timings, and Colab needs its CLI login to hold on a headless server.
 - **How long the CPU takes to encode HEVC.** D-193's estimate of 1 to 2 minutes per 1080p version is unmeasured. S-68 measures it.

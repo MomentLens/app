@@ -558,7 +558,7 @@ The worker answers `/health` on `127.0.0.1:8000`, and nginx does not proxy it. F
 
 **`/files/` is the photo space.** nginx takes and gives those bytes itself. Before the first byte it asks the API, at `/internal/files/check`, whether the link's signature is valid. A photo may be 40 MB and a client thumbnail 1 MB. When a link is valid and its file has left the disk, nginx asks `/internal/files/moved`, which redirects to R2. Nobody outside reaches `/internal/`. `provision.sh` states the link's format above the rules, and `scripts/provision.test.mjs` runs them in a real nginx. nginx logs nothing under `/files/`, because a link opens a photo until it expires (D-209).
 
-The site compresses JSON, speaks HTTP/2, and sends the API and Auth the caller's real address, which their limits count by. Sign-ins and sign-ups are held to 60 a minute from one address, with 30 at once. Token refreshes are never limited, because the app signs a guest out when one is refused and a venue's guests share one address (D-213).
+The site compresses JSON, speaks HTTP/2, and sends the API and Auth the caller's real address, which their limits count by. Sign-ins and sign-ups are held to 300 a minute from one address, with 30 at once (D-227). Token refreshes are never limited, because the app signs a guest out when one is refused and a venue's guests share one address (D-213).
 
 **TLS**: `provision.sh --email` gets the certificate. `node scripts/server.mjs up` renews it, because certbot's own timer waits up to 12 hours and the server is rarely up that long. It warns when a renewal fails. The domain is `api.momentlens.me` (`docs/ARCHITECTURE.md` §7). HTTPS is not optional, because iOS App Transport Security refuses plaintext.
 
