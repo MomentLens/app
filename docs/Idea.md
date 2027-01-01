@@ -781,12 +781,12 @@ These are the only two channels. Schedule Changes and Upload Activity notificati
 There is no `PlanTier` concept in v1. Subscriptions are entirely Future Work (§6.2). In their place, fixed constants are hard-coded into the app and API, with no user-facing limit UI, no upgrade flow, and no per-event selection:
 
 - Maximum event duration: **14 days**, from the first sub-event's start to the last sub-event's end (D-88). This is a *duration* cap, not to be confused with the unrelated 14-day event soft-delete window in §4.21
-- Maximum guest count per event: **150** active Guests. The Admin and Photographers do not count (D-102)
+- Maximum guest count per event: **1,500** active Guests. The Admin and Photographers do not count (D-102, D-226)
 - Maximum upload count per event: **2,000**
 - Maximum sub-events per event: **15** (§4.3)
 - Maximum reference photos per person in one event: **5** (§4.2, D-141)
 
-These are safety rails against a runaway event, not a monetization mechanism. 150 Guests was chosen to fit under Supabase Realtime's 200 connections (D-33), which live updates no longer use (D-223). It stays until S-88 measures larger events (D-225). The API enforces each one where it can be crossed: duration whenever a sub-event is added, edited or delayed, guests on admission and on an active Photographer's conversion to Guest, uploads at pre-flight (§4.8.2), sub-events when one is added, references when one is uploaded. Every operation that admits an active Guest or converts a Photographer to Guest takes the same event-row lock before counting and writes in one SQL function called in one statement. A conversion at capacity answers 422 `event_full` and leaves the role unchanged (arch:membership, D-143).
+These are safety rails against a runaway event, not a monetization mechanism. The Guest cap was 150 while live updates used Supabase Realtime, which allowed 200 connections (D-33). S-88 raises it to 1,500 once its load test passes with that many Guests in one event (D-225, D-226). The API enforces each one where it can be crossed: duration whenever a sub-event is added, edited or delayed, guests on admission and on an active Photographer's conversion to Guest, uploads at pre-flight (§4.8.2), sub-events when one is added, references when one is uploaded. Every operation that admits an active Guest or converts a Photographer to Guest takes the same event-row lock before counting and writes in one SQL function called in one statement. A conversion at capacity answers 422 `event_full` and leaves the role unchanged (arch:membership, D-143).
 
 ---
 
