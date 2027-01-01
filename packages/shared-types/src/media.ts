@@ -437,8 +437,11 @@ export const Uploader = z.object({
 });
 export type Uploader = z.infer<typeof Uploader>;
 
-/** The most rows one Uploaders or People filter-sheet page holds (D-213). */
-export const MAX_FILTER_LIST_PAGE = 50;
+/**
+ * The most rows one Uploaders or People filter-sheet page holds (D-213). The API reads the whole list
+ * for every page, so a full event's 1,500 Guests come in 3 calls rather than 30 (D-226).
+ */
+export const MAX_FILTER_LIST_PAGE = 500;
 
 /**
  * GET /events/{eventId}/media/uploaders query parameters (D-213).

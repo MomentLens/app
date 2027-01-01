@@ -1,15 +1,8 @@
 import type { PresignedImage } from '@momentlens/shared-types';
+import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { useState, type ReactElement } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/icon';
 import { SearchField } from '@/components/ui/search-field';
@@ -72,9 +65,7 @@ function FilterSheetContent({
       <SheetHandle />
       <SheetToolbar testID="uploader-sheet.filter" title="Filter" onClose={onClose} />
 
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32, gap: 16 }}>
+      <View className="px-4 pb-4">
         <View className={IOS ? 'flex-row rounded-xl bg-surfaceElevated p-1' : 'flex-row gap-2'}>
           <TabButton
             label="People"
@@ -87,24 +78,24 @@ function FilterSheetContent({
             onPress={() => setActiveTab('uploaders')}
           />
         </View>
+      </View>
 
-        {activeTab === 'people' ? (
-          <PeopleTab
-            eventId={eventId}
-            eventName={eventName}
-            people={people}
-            onSelectPeople={onSelectPeople}
-            onClose={onClose}
-          />
-        ) : (
-          <UploadersTab
-            eventId={eventId}
-            selectedUploaderId={selectedUploaderId}
-            onSelect={onSelect}
-            onClose={onClose}
-          />
-        )}
-      </ScrollView>
+      {activeTab === 'people' ? (
+        <PeopleTab
+          eventId={eventId}
+          eventName={eventName}
+          people={people}
+          onSelectPeople={onSelectPeople}
+          onClose={onClose}
+        />
+      ) : (
+        <UploadersTab
+          eventId={eventId}
+          selectedUploaderId={selectedUploaderId}
+          onSelect={onSelect}
+          onClose={onClose}
+        />
+      )}
     </View>
   );
 }
@@ -198,69 +189,41 @@ function PeopleTab({
   };
 
   return (
-    <>
-      <FindMyPhotosRow
-        checking={action === 'checking'}
-        selected={people?.kind === 'me'}
-        onPress={findMyPhotos}
-      />
-
-      <SearchField
-        testID="uploader-sheet.search-people"
-        placeholder={byPlatform('Search People', 'Search people')}
-        value={search}
-        onChangeText={setSearch}
-      />
-
-      <View className="gap-2">
-        <Text className="font-bodySecondary text-bodySecondary text-accentText">
-          {byPlatform("In This Event's Photos", "In this event's photos")}
-        </Text>
-
-        {peopleQuery.isPending ? (
-          <View className="items-center justify-center py-8">
-            <ActivityIndicator className="text-textSecondary" />
-          </View>
+    <PersonList
+      rows={listed}
+      selectedId={selectedPersonId}
+      onPress={(person, isSelected) => {
+        onSelectPeople(
+          isSelected ? undefined : { kind: 'person', userId: person.userId, name: person.fullName },
+        );
+        onClose();
+      }}
+      header={
+        <>
+          <FindMyPhotosRow
+            checking={action === 'checking'}
+            selected={people?.kind === 'me'}
+            onPress={findMyPhotos}
+          />
+          <SearchField
+            testID="uploader-sheet.search-people"
+            placeholder={byPlatform('Search People', 'Search people')}
+            value={search}
+            onChangeText={setSearch}
+          />
+        </>
+      }
+      empty={
+        peopleQuery.isPending ? (
+          <ListLoading />
         ) : peopleQuery.isError && !peopleQuery.data ? (
           <ListLoadFailed what="people" onRetry={() => void peopleQuery.refetch()} />
-        ) : listed.length === 0 ? (
-          <View className="items-center justify-center py-8">
-            <Text className="text-center font-body text-body text-textSecondary">
-              {search ? `No one matches "${search}"` : 'No one has been matched yet'}
-            </Text>
-          </View>
         ) : (
-          <ListCard>
-            {listed.map((person, index) => {
-              const isSelected = selectedPersonId === person.userId;
-              return (
-                <ListRow
-                  key={person.userId}
-                  name={person.fullName}
-                  avatar={person.avatar}
-                  count={person.photoCount}
-                  selected={isSelected}
-                  last={index === listed.length - 1}
-                  onPress={() => {
-                    onSelectPeople(
-                      isSelected
-                        ? undefined
-                        : { kind: 'person', userId: person.userId, name: person.fullName },
-                    );
-                    onClose();
-                  }}
-                />
-              );
-            })}
-          </ListCard>
-        )}
-      </View>
-
-      <Text className="font-caption text-caption text-textSecondary">
-        Only people matched in the photos show here. To find someone with no name, tap their face in
-        a photo.
-      </Text>
-    </>
+          <ListEmpty text={search ? `No one matches "${search}"` : 'No one has been matched yet'} />
+        )
+      }
+      footer="Only people matched in the photos show here. To find someone with no name, tap their face in a photo."
+    />
   );
 }
 
@@ -326,26 +289,109 @@ function ListLoadFailed({ what, onRetry }: { what: string; onRetry: () => void }
   );
 }
 
-function ListCard({ children }: { children: ReactNode }) {
+function ListLoading() {
   return (
-    <View className="overflow-hidden rounded-2xl border border-border bg-surface">{children}</View>
+    <View className="items-center justify-center py-8">
+      <ActivityIndicator className="text-textSecondary" />
+    </View>
   );
 }
 
+function ListEmpty({ text }: { text: string }) {
+  return (
+    <View className="items-center justify-center py-8">
+      <Text className="text-center font-body text-body text-textSecondary">{text}</Text>
+    </View>
+  );
+}
+
+interface Person {
+  userId: string;
+  fullName: string;
+  photoCount: number;
+  avatar: PresignedImage | null;
+  // Only an uploader has one.
+  role?: string;
+}
+
+// Both halves' list. A full event has up to 2,000 rows, and a Pixel 7 Pro took 8 s to draw 1,500 of
+// them at once, so only the rows near the screen are drawn (D-226).
+function PersonList<T extends Person>({
+  rows,
+  selectedId,
+  onPress,
+  header,
+  empty,
+  footer,
+}: {
+  rows: readonly T[];
+  selectedId?: string;
+  onPress: (person: T, isSelected: boolean) => void;
+  header: ReactElement;
+  empty: ReactElement;
+  footer?: string;
+}) {
+  return (
+    <FlashList
+      data={rows}
+      extraData={selectedId}
+      keyExtractor={(person) => person.userId}
+      maintainVisibleContentPosition={{ disabled: true }}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+      ListHeaderComponent={
+        <View className="gap-4 pb-2">
+          {header}
+          <Text className="font-bodySecondary text-bodySecondary text-accentText">
+            {byPlatform("In This Event's Photos", "In this event's photos")}
+          </Text>
+        </View>
+      }
+      ListEmptyComponent={empty}
+      ListFooterComponent={
+        footer ? (
+          <Text className="pt-4 font-caption text-caption text-textSecondary">{footer}</Text>
+        ) : null
+      }
+      renderItem={({ item, index }) => {
+        const isSelected = selectedId === item.userId;
+        return (
+          <ListRow
+            userId={item.userId}
+            name={item.fullName}
+            avatar={item.avatar}
+            caption={item.role === 'photographer' ? 'Photographer' : undefined}
+            count={item.photoCount}
+            selected={isSelected}
+            first={index === 0}
+            last={index === rows.length - 1}
+            onPress={() => onPress(item, isSelected)}
+          />
+        );
+      }}
+    />
+  );
+}
+
+// The rows draw the card's border between them, because the list has no view around them all.
 function ListRow({
+  userId,
   name,
   avatar,
   caption,
   count,
   selected,
+  first,
   last,
   onPress,
 }: {
+  userId: string;
   name: string;
   avatar?: PresignedImage | null;
   caption?: string;
   count: number;
   selected: boolean;
+  first: boolean;
   last: boolean;
   onPress: () => void;
 }) {
@@ -356,11 +402,12 @@ function ListRow({
       accessibilityLabel={`${name}, ${count} photos`}
       accessibilityState={{ selected }}
       onPress={onPress}
-      className={`flex-row items-center justify-between p-3.5 ${
-        !last ? 'border-b border-border' : ''
-      } ${selected ? 'bg-surfaceElevated' : ''}`}>
+      className={`flex-row items-center justify-between overflow-hidden border-x border-b border-border p-3.5 ${
+        first ? 'rounded-t-2xl border-t' : ''
+      } ${last ? 'rounded-b-2xl' : ''} ${selected ? 'bg-surfaceElevated' : 'bg-surface'}`}>
       <View className="flex-1 flex-row items-center gap-3">
-        <MemberAvatar name={name} avatar={avatar} size={36} />
+        {/* A row scrolled away is handed to another person. The key drops the last one's picture. */}
+        <MemberAvatar key={userId} name={name} avatar={avatar} size={36} />
         <View className="flex-1">
           <Text className="font-body font-semibold text-textPrimary" numberOfLines={1}>
             {name}
@@ -394,56 +441,30 @@ function UploadersTab({
   const listed = (uploadersQuery.data?.uploaders ?? []).filter((u) => matches(u.fullName, search));
 
   return (
-    <>
-      <SearchField
-        testID="uploader-sheet.search-uploaders"
-        placeholder="Search uploaders"
-        value={search}
-        onChangeText={setSearch}
-      />
-
-      <View className="gap-2">
-        <Text className="font-bodySecondary text-bodySecondary text-accentText">
-          {byPlatform("In This Event's Photos", "In this event's photos")}
-        </Text>
-
-        {uploadersQuery.isPending ? (
-          <View className="items-center justify-center py-8">
-            <ActivityIndicator className="text-textSecondary" />
-          </View>
+    <PersonList
+      rows={listed}
+      selectedId={selectedUploaderId}
+      onPress={(uploader, isSelected) => {
+        onSelect(isSelected ? undefined : { id: uploader.userId, name: uploader.fullName });
+        onClose();
+      }}
+      header={
+        <SearchField
+          testID="uploader-sheet.search-uploaders"
+          placeholder="Search uploaders"
+          value={search}
+          onChangeText={setSearch}
+        />
+      }
+      empty={
+        uploadersQuery.isPending ? (
+          <ListLoading />
         ) : uploadersQuery.isError && !uploadersQuery.data ? (
           <ListLoadFailed what="uploaders" onRetry={() => void uploadersQuery.refetch()} />
-        ) : listed.length === 0 ? (
-          <View className="items-center justify-center py-8">
-            <Text className="font-body text-body text-textSecondary">
-              {search ? `No uploaders match "${search}"` : 'No uploaders yet'}
-            </Text>
-          </View>
         ) : (
-          <ListCard>
-            {listed.map((uploader, index) => {
-              const isSelected = selectedUploaderId === uploader.userId;
-              return (
-                <ListRow
-                  key={uploader.userId}
-                  name={uploader.fullName}
-                  avatar={uploader.avatar}
-                  caption={uploader.role === 'photographer' ? 'Photographer' : undefined}
-                  count={uploader.photoCount}
-                  selected={isSelected}
-                  last={index === listed.length - 1}
-                  onPress={() => {
-                    onSelect(
-                      isSelected ? undefined : { id: uploader.userId, name: uploader.fullName },
-                    );
-                    onClose();
-                  }}
-                />
-              );
-            })}
-          </ListCard>
-        )}
-      </View>
-    </>
+          <ListEmpty text={search ? `No uploaders match "${search}"` : 'No uploaders yet'} />
+        )
+      }
+    />
   );
 }

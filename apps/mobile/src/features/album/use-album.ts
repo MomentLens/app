@@ -105,9 +105,9 @@ export function useSectionCounts(eventId: string, filters: IdentityFilters, enab
   });
 }
 
-// 40 pages of 50 rows are 2,000 people. An event holds 2,000 photos, so it has no more uploaders than
-// that, and 1,500 Guests leave room for the Photographers (spec §4.17, D-226). The limit only stops
-// a cursor that never ends.
+// An event holds 2,000 photos, so it has at most 2,000 uploaders, which are 4 pages of
+// MAX_FILTER_LIST_PAGE (spec §4.17, D-226). An API from before S-88 sends 50 rows a page, and then
+// they are 40. The limit only stops a cursor that never ends.
 const MAX_FILTER_PAGES = 40;
 
 // GET /events/{eventId}/media/uploaders for the filter sheet.

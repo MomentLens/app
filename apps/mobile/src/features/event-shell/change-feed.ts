@@ -316,7 +316,13 @@ class ChangeFeed {
   // Lists a change to a photo also changes, and the feed does not carry. Only the ones on screen
   // load, so a Guest's phone usually loads none.
   private refreshLists(): void {
-    void queryClient.invalidateQueries({ queryKey: ['uploaders', this.eventId] });
+    // Only marked, and loaded when the filter sheet next opens, as the People list is. Home holds it
+    // for one avatar while an uploader filter is on, and a full event's list is too long to load for
+    // every photo (D-226).
+    void queryClient.invalidateQueries({
+      queryKey: ['uploaders', this.eventId],
+      refetchType: 'none',
+    });
     void queryClient.invalidateQueries({
       queryKey: albumStatusQueryKey(this.eventId),
       exact: true,

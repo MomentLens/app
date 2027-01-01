@@ -907,12 +907,12 @@ describe('S-41 display image serving (2048 px), Admin-only Unknown filter, join 
     });
     expect(badEvCursor.status).toBe(400);
 
-    // 52 uploaders
+    // Two more uploaders than a page holds
     uploadersList = Array.from({ length: MAX_FILTER_LIST_PAGE + 2 }, (_, i) => ({
       userId: randomUUID(),
       fullName: `Uploader ${i}`,
       role: 'guest' as const,
-      photoCount: 100 - i,
+      photoCount: 1000 - i,
       avatarKey: null,
       dnpActive: false,
     }));
@@ -937,11 +937,11 @@ describe('S-41 display image serving (2048 px), Admin-only Unknown filter, join 
     expect(upPage2.uploaders).toHaveLength(2);
     expect(upPage2.nextCursor).toBeNull();
 
-    // 52 people
+    // Two more people than a page holds
     peopleList = Array.from({ length: MAX_FILTER_LIST_PAGE + 2 }, (_, i) => ({
       userId: randomUUID(),
       fullName: `Person ${i}`,
-      photoCount: 100 - i,
+      photoCount: 1000 - i,
       avatarKey: null,
       dnpActive: false,
     }));
