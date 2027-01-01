@@ -9,7 +9,7 @@ Two k6 tests of the dev server (`api.momentlens.me`), over HTTP and over the API
 
 Everything down to "Stress mode" is about the ladder. Each step of a ladder is one run: guests join, everyone stays connected for 5 minutes, and the run passes only if every endpoint stays inside its limits for all 5 minutes.
 
-Nothing here has a ceiling on load. `GUESTS` sets the number of guests, the seeder makes as many accounts and events as that needs, and a run larger than one machine can drive splits across several machines (see "Above one machine"). The one fixed number is spec ยง4.17's 150 Guests per event: more guests means more events, never fuller ones.
+Nothing here has a ceiling on load. `GUESTS` sets the number of guests, the seeder makes as many accounts and events as that needs, and a run larger than one machine can drive splits across several machines (see "Above one machine"). The ladder puts 150 Guests in an event, so more guests means more events, never fuller ones. A stress run takes another number ("One full event").
 
 ## The shared server comes first
 
@@ -17,7 +17,7 @@ The dev server runs about 2 hours a day on student credits, and its VM stays dea
 
 - The VM must be running. An agent asks before starting it, every time, as root `AGENTS.md` requires; a run on a server that is already up needs no ask.
 - Anyone using the server during a run sees it slow down.
-- The server has to run S-66 or later, with its migration pushed and `provision.sh` run since. Without them no live connection opens.
+- The server has to run S-88 or later, with S-66's migration pushed and `provision.sh` run since. Without the last two no live connection opens. An older API sends no longest wait, and the phones then take each message as a `catch_up`, as the app does.
 
 The scripts change nothing on the server: no setting, no limit, no deploy. Raising a limit after a run is a separate decision (see "The ladder").
 
@@ -28,7 +28,7 @@ One k6 virtual user is one phone with one account and one event open. `lib/phone
 - **Opens the event**, as the event layout and the Home tab do: `GET /events/{eventId}`, `GET /events/{eventId}/sub-events`, `GET /events/{eventId}/media` (the first 50 photos), then `POST /events/{eventId}/media/images` for the thumbnails of the loaded photos, 50 ids a call.
 - **Holds one live connection**, `GET /events/{eventId}/live`, a WebSocket on the API's own port with the access token in its header (D-223). The phone sends nothing on it and answers the API's pings.
 - **Browses** every 10 to 30 s (`THINK_MIN`, `THINK_MAX`). It scrolls to the next page and signs its thumbnails. At the end of the album it switches a sub-event filter or pulls to refresh. 15% of these actions (`FOREGROUND_SHARE`) are a return to the app after the phone was locked: the event and sub-events load again, and the phone asks the change feed what it missed.
-- **Asks the change feed on a live message**, `GET /events/{eventId}/changes?since=`, as `change-feed.ts` does (D-216): at once for a lone change, and in a burst once changes pause for 1 s and at least every 4 s. It asks once more 30 s after the last change, and each time its live connection opens. It edits its loaded pages from the answer and signs thumbnails for the new photos. One published photo makes every phone in its event do this, so a test without it reports too little. No album page loads, unless the feed answers `reset`.
+- **Asks the change feed on a live message**, `GET /events/{eventId}/changes?since=`, as `change-feed.ts` does (D-216): at once for a lone change, and in a burst once changes pause for 1 s and at least every 4 s. It adds a random part of the longest wait that the message names, up to 3 s in a full event, so the phones do not all ask together (D-227). It asks once more 30 s after the last change, spread the same way, and each time its live connection opens. It edits its loaded pages from the answer and signs thumbnails for the new photos. One published photo makes every phone in its event do this, so a test without it reports too little. No album page loads, unless the feed answers `reset`.
 - **Reconnects** when its live connection ends, after 1, 2, 5, then 10 s, each up to half as long again, then asks the feed and loads the event. After the API says it is restarting, it waits a random time up to 10 s. When the API closes it because the account holds too many, it waits for the next return to the app. While it has no connection it asks the feed and the event on a timer, as `connection-watch.ts` does.
 - **Refreshes** its access token after 50 minutes and its thumbnail URLs after 45, which matters only in runs longer than that.
 
@@ -117,7 +117,7 @@ A run lasts the ramp (`GUESTS / RAMP_PER_SEC` seconds), then `SETTLE`, then `HOL
 | `BASE_URL` | `https://api.momentlens.me` | Server under test |
 | `SUPABASE_PUBLISHABLE_KEY` | required | From `apps/mobile/.env` |
 | `SEED` | `.seed/<host>.json` | Seed file |
-| `RAMP_PER_SEC` | 1 | Guests that arrive each second. nginx refuses more than 60 sign-ins a minute from one address, after a burst of 30 (D-213), so a faster ramp needs machines on different addresses |
+| `RAMP_PER_SEC` | 1 | Guests that arrive each second. nginx refuses more than 300 sign-ins a minute from one address, after a burst of 30 (D-227), so a faster ramp needs machines on different addresses |
 | `SETTLE` | 30 | Seconds after the ramp before measuring starts |
 | `HOLD` | 300 | Seconds measured |
 | `UPLOADS_PER_MIN` | 10 | Photos a minute in each event |
@@ -205,7 +205,7 @@ The command does everything but start the server, which needs Ukasha's yes (hb ย
 
 1. Checks that this machine has enough open files, local ports and memory, and prints the commands that raise them.
 2. Downloads 40 photos of 1 to 39 faces each into `.photos/` (5 MB, once).
-3. Creates the accounts and events that are missing and signs every account in. The sign-ins go through an SSH tunnel to Auth, because nginx lets one address sign in 60 times a minute (D-213), and 14,000 phones have 2,850 accounts.
+3. Creates the accounts and events that are missing and signs every account in. The sign-ins go through an SSH tunnel to Auth, because nginx lets one address sign in 300 times a minute (D-227), and 14,000 phones have 2,850 accounts.
 4. Samples the server's CPU over SSH while k6 runs, reads the photos' publish times from the database, then writes `results/<run>-stress.md`.
 
 `--check` does the first step alone and changes nothing.
@@ -213,8 +213,9 @@ The command does everything but start the server, which needs Ukasha's yes (hb ย
 | Flag | Default | Meaning |
 |---|---|---|
 | `--phones` | required | Phones connected at the end, over all machines |
+| `--guests-per-event` | 150 | Guests in each event, up to 1,500 (D-226). Results with different numbers do not compare |
 | `--upload-share` | 0.05 | Share of the phones that upload |
-| `--max-uploads` | 2000 | Photos in the whole run, spread evenly over it. 0 means every uploading phone sends its next photo the moment the last one finishes |
+| `--max-uploads` | 2000 | Photos in the whole run, spread evenly over it. 0 means every uploading phone sends its next photo the moment the last one finishes. An event takes 2,000 photos, so a run in few events sends fewer, and the plan says how many |
 | `--steps`, `--step-seconds`, `--hold` | 10, 30, 60 | Number of steps, seconds in each, and seconds at full load |
 | `--machine` | `1/1` | This machine's part of a split run, such as `2/4` |
 | `--photos-per-event` | 0 | Photos in each album before the run |
@@ -225,7 +226,7 @@ The command does everything but start the server, which needs Ukasha's yes (hb ย
 
 How it differs from the ladder:
 
-- **One account is five phones**, one in each of five events, so 25,000 phones need 5,100 accounts and 167 events. Every event still holds 150 Guests. The API keeps 10 live connections an account, so five phones can all connect again before it notices that their old connections are gone.
+- **One account is five phones**, one in each of five events, so 25,000 phones need 5,100 accounts and 167 events. The API keeps 10 live connections an account, so five phones can all connect again before it notices that their old connections are gone.
 - **Nobody signs in during the run.** Real phones keep a session for weeks, and thousands of password checks at once would stop Auth before anything else was measured. The ladder measures sign-in.
 - **50 phones share a k6 user** and a few HTTP connections. Each phone keeps its own WebSocket, so 25,000 phones are 25,000 live connections.
 - **A photo counts against R2 and the worker.** 1,250 phones sending a 120 KB photo every second is 1.2 Gbit/s, more than a home connection carries. `--max-uploads` keeps the default run to about 6 photos a second. At 0.54 photos a second, measured in November before the worker found faces (`docs/Benchmarks.md` ยง4.2), 2,000 photos take it about an hour, so run the cleanup below as soon as the result is in.
@@ -236,7 +237,19 @@ How it differs from the ladder:
 - **Lost** is an update that a phone never heard, though its connection was open when the photo was published and for 5 s after, and the API sent no `catch_up` later on that connection. The phone may still have got the photo from the feed.
 - **The API's P95** covers every call the API answers, seen from this machine, so it includes the network.
 
-The result says whether each of D-224's marks was met. Only the 1,000-phone run has to meet them.
+The result says whether each of D-224's marks was met. They had to hold for S-66's 1,000 phones over seven events, and they have to hold for S-88's 1,000 and 1,500 phones in one event (D-225). Larger runs are recorded against the same marks.
+
+**One full event** (S-88, D-226). `--guests-per-event` equal to `--phones` puts every phone in one event, so one published photo wakes all of them:
+
+```bash
+node loadtest/run-stress.mjs --phones 1000 --guests-per-event 1000
+```
+
+Delete the events before a run with another number of Guests in each. The seeder stops and says so when they do not fit, because it would otherwise lose track of them:
+
+```bash
+node loadtest/cleanup.mjs --events --yes
+```
 
 **Machines.** On the 8 GB M1, k6 used 0.33 MB a phone at 50 phones to a user, against 1.2 MB at one. A phone also opens about three connections in all. macOS lets one program open 10,240 files, which stops this Mac at about 3,000 phones. With the limits raised as the command prints, its memory is enough for about 14,000. A run also goes through the router of whatever network it is on, and a home router can run out of its own connection table long before 25,000. The result says when the load machine ran out of room or fell behind, so its limits are never read as the server's. For 25,000 use rented machines near the server (S-61, D-194) with `--machine 1/4` to `4/4`, a copy of `.seed/` and `.photos/` on each, and `--skip-seed` on all but the first. Each machine reports its own part, and the phone counts in every table are the whole run's.
 
@@ -268,7 +281,7 @@ SUPABASE_PUBLISHABLE_KEY=mock node loadtest/run-stress.mjs --phones 900 --base-u
 | `cleanup.mjs` | Deletes a stress run's photos and events |
 | `photos.mjs`, `face-photos.json` | The face photos: the download, and the list of them |
 | `mock-server.mjs` | Stands in for the server, to check the scripts |
-| `stress.test.mjs` | Tests of the plan, the break points and the cleanup, run by `verify.mjs bench` |
+| `stress.test.mjs` | Tests of the plan, the phone's waits, the break points and the cleanup, run by `verify.mjs bench` |
 | `lib/config.js` | Settings both tests share, and the app's timings in one place |
 | `lib/ladder.js` | The ladder's own settings |
 | `lib/plan.mjs` | The stress run's phones, accounts, events and steps |

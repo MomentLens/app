@@ -45,7 +45,7 @@ export function runPhone(options) {
   return new Phone(options).run();
 }
 
-class Phone {
+export class Phone {
   constructor({ phaseNow, endAt, session, event, onConnection, onRefused }) {
     this.phaseNow = phaseNow;
     this.endAt = endAt;
@@ -79,6 +79,7 @@ class Phone {
     this.failures = 0;
     this.ranAt = -Infinity;
     this.firstPendingAt = null;
+    this.spread = null;
     this.gatherTimer = null;
     this.lastAskTimer = null;
     this.retryTimer = null;
@@ -298,18 +299,23 @@ class Phone {
 
   // --- The change feed, as change-feed.ts runs it ---------------------------------------------
 
-  // Something changed. With a number, the phone asks only if it is behind it.
-  wake(number) {
+  // Something changed. With a number, the phone asks only if it is behind it. Every phone in the
+  // event heard the same message, so each waits a random part of the longest wait (D-227).
+  wake(number, longestWaitMs) {
     if (Number.isFinite(number)) this.heard = Math.max(this.heard, number);
     else this.blind = true;
     if (config.feed) {
       this.cancel(this.lastAskTimer);
-      this.lastAskTimer = this.later(() => {
-        this.blind = true;
-        return this.ask();
-      }, APP.lastAskMs);
+      this.lastAskTimer = this.later(
+        () => {
+          this.blind = true;
+          return this.ask();
+        },
+        APP.lastAskMs + Math.random() * longestWaitMs,
+      );
     }
-    this.gather();
+    // The app before S-57 had no such wait.
+    this.gather(config.feed ? longestWaitMs : 0);
   }
 
   // Changes may have gone by unheard.
@@ -318,24 +324,37 @@ class Phone {
     this.gather();
   }
 
-  // A lone change is taken up at once. A burst is taken up once it pauses for 1 s, and at least
-  // every 4 s while it lasts. The app before S-57 waited the same way.
-  gather() {
+  // A lone change is taken up at once, or after this phone's part of the longest wait. A burst is
+  // taken up once it pauses for 1 s, and at least every 4 s while it lasts, plus that part. The part
+  // is drawn once for everything the next run covers. What only this phone knows of has no wait, and
+  // takes a photo that was waiting along with it.
+  gather(longestWaitMs = 0) {
     const now = Date.now();
-    if (this.gatherTimer === null && now - this.ranAt >= APP.maxWaitMs) {
-      this.takeUp();
+    if (longestWaitMs === 0) this.spread = 0;
+    else if (this.spread === null) this.spread = Math.random() * longestWaitMs;
+    if (this.firstPendingAt === null && now - this.ranAt >= APP.maxWaitMs) {
+      if (this.spread === 0) this.takeUp();
+      else if (this.gatherTimer === null) {
+        this.gatherTimer = this.later(() => this.takeUp(), this.spread);
+      }
       return;
     }
     if (this.firstPendingAt === null) this.firstPendingAt = now;
     this.cancel(this.gatherTimer);
-    const wait = Math.max(0, Math.min(APP.quietMs, this.firstPendingAt + APP.maxWaitMs - now));
-    this.gatherTimer = this.later(() => this.takeUp(), wait);
+    const due = Math.min(now + APP.quietMs, this.firstPendingAt + APP.maxWaitMs) + this.spread;
+    this.gatherTimer = this.later(() => this.takeUp(), Math.max(0, due - now));
+  }
+
+  // A run already on its way covers this too, and asking now would cut its wait short.
+  askIfBehind() {
+    if (this.gatherTimer === null && (this.blind || this.isBehind())) this.gather();
   }
 
   takeUp() {
     this.cancel(this.gatherTimer);
     this.gatherTimer = null;
     this.firstPendingAt = null;
+    this.spread = null;
     this.ranAt = Date.now();
     if (!config.feed) this.guard(() => this.refetchAlbum());
     else if (this.blind || this.isBehind()) this.guard(() => this.ask());
@@ -359,7 +378,7 @@ class Phone {
     const numbers = this.pages.map((page) => page.number);
     if (this.applied === undefined) this.applied = Math.min(...numbers);
     this.heard = Math.max(this.heard, ...numbers);
-    if (this.blind || this.isBehind()) this.gather();
+    this.askIfBehind();
   }
 
   async ask() {
@@ -381,7 +400,7 @@ class Phone {
     } finally {
       this.asking = false;
     }
-    if (!this.stopping && (this.blind || this.isBehind())) this.gather();
+    if (!this.stopping) this.askIfBehind();
   }
 
   // k6 gives status 0 when no answer came.
@@ -572,12 +591,12 @@ class Phone {
   // LiveMessage. The app takes a message it does not know as `catch_up`.
   onMessage(text) {
     if (this.stopping || !this.connection) return undefined;
-    const { type, changeNumber } = JSON.parse(text);
+    const { type, changeNumber, longestWaitMs } = JSON.parse(text);
     const at = Date.now() - this.connection.openedAt;
-    if (type === 'changes') {
+    if (type === 'changes' && Number.isInteger(longestWaitMs) && longestWaitMs >= 0) {
       liveMetrics.mediaMessages.add(1, { phase: this.phase() });
       this.connection.heard.push([changeNumber, at]);
-      this.wake(changeNumber);
+      this.wake(changeNumber, longestWaitMs);
       return undefined;
     }
     if (type !== 'event') {

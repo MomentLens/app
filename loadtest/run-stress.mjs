@@ -17,11 +17,10 @@ import { parseArgs } from 'node:util';
 import { readRun, stressMarkdown } from './lib/breaks.mjs';
 import { judgeLive, readLog } from './lib/live.mjs';
 import {
-  accountCount,
-  eventCount,
-  isUploader,
-  machineRange,
-  phoneAt,
+  GUESTS_PER_EVENT,
+  photosAtMost,
+  seating,
+  SPARE_UPLOADS,
   stepAt,
   totalSeconds,
 } from './lib/plan.mjs';
@@ -151,8 +150,8 @@ async function publishedSince(baseUrl, eventIds, sinceMs) {
   return JSON.parse(line);
 }
 
-// Signs the test accounts in past nginx, which lets one outside address sign in 60 times a minute
-// (D-213). 14,000 phones have 2,850 accounts. It needs the `momentlens` SSH alias and changes nothing.
+// Signs the test accounts in past nginx, which lets one outside address sign in 300 times a minute
+// (D-227). 14,000 phones have 2,850 accounts. It needs the `momentlens` SSH alias and changes nothing.
 const AUTH_PORT = 15431;
 async function withAuthTunnel(work) {
   const child = spawn(
@@ -193,6 +192,7 @@ async function main() {
   const { values: args } = parseArgs({
     options: {
       phones: { type: 'string' },
+      'guests-per-event': { type: 'string', default: String(GUESTS_PER_EVENT) },
       'upload-share': { type: 'string', default: '0.05' },
       'max-uploads': { type: 'string', default: '2000' },
       steps: { type: 'string', default: '10' },
@@ -216,8 +216,13 @@ async function main() {
   };
   if (args.phones === undefined) throw new Error('Say how many phones: --phones 25000');
   const phones = number('phones', 1);
+  const guestsPerEvent = number('guests-per-event', 1);
+  if (!Number.isInteger(guestsPerEvent)) throw new Error('--guests-per-event is a whole number');
+  const { accountCount, eventCount, isUploader, machineRange, phoneAt } = seating(guestsPerEvent);
   const share = number('upload-share', 0);
-  const maxUploads = number('max-uploads', 0);
+  const photosPerEvent = number('photos-per-event', 0);
+  const asked = number('max-uploads', 0);
+  const maxUploads = photosAtMost(asked, { phones, guestsPerEvent, photosPerEvent });
   const perUser = number('phones-per-user', 1);
   const plan = {
     steps: number('steps', 1),
@@ -230,11 +235,11 @@ async function main() {
   const users = Math.ceil((to - from) / perUser);
   console.log(
     [
-      `${phones} phones in ${eventCount(phones)} events, on ${accountCount(phones)} accounts`,
+      `${phones} phones in ${eventCount(phones)} events of at most ${guestsPerEvent}, on ${accountCount(phones)} accounts`,
       `This machine (${args.machine}): ${to - from} phones, ${uploaders} of them uploading, ${users} k6 users`,
       `${plan.steps} steps of ${plan.stepSeconds} s and a hold of ${plan.holdSeconds} s: ${totalSeconds(plan)} s`,
       maxUploads
-        ? `At most about ${maxUploads} photos in all`
+        ? `At most about ${maxUploads} photos in all${maxUploads < asked ? ', which is what the events have room for' : ''}`
         : 'Photos back to back, with no limit',
     ].join('\n'),
   );
@@ -269,13 +274,14 @@ async function main() {
   node('photos.mjs');
   if (!args['skip-seed']) {
     const budget = maxUploads
-      ? Math.min(2000, Math.ceil(maxUploads / eventCount(phones)) + 50)
+      ? Math.min(2000, Math.ceil(maxUploads / eventCount(phones)) + SPARE_UPLOADS)
       : 1000;
     const seed = (authUrl) =>
       node(
         'seed.mjs',
-        ...['--phones', String(phones), '--upload-share', String(share), '--base-url', baseUrl],
-        ...['--photos-per-event', args['photos-per-event'], '--upload-budget', String(budget)],
+        ...['--phones', String(phones), '--guests-per-event', String(guestsPerEvent)],
+        ...['--upload-share', String(share), '--base-url', baseUrl],
+        ...['--photos-per-event', String(photosPerEvent), '--upload-budget', String(budget)],
         ...['--auth-url', authUrl],
       );
     if (baseUrl === DEV_SERVER) await withAuthTunnel(seed);
@@ -300,6 +306,7 @@ async function main() {
   }
   const settings = {
     PHONES: phones,
+    GUESTS_PER_EVENT: guestsPerEvent,
     UPLOAD_SHARE: share,
     MAX_UPLOADS: maxUploads,
     STEPS: plan.steps,
@@ -341,7 +348,7 @@ async function main() {
   const run = readRun(data, { phones, plan, routes: used.routes, live });
   const csv = sampler ? readFileSync(csvFile, 'utf8') : '';
   const markdown = stressMarkdown(run, {
-    title: `Stress run, ${phones} phones, machine ${args.machine}`,
+    title: `Stress run, ${phones} phones, ${guestsPerEvent} to an event, machine ${args.machine}`,
     busiest: busiestBySteps(csv, startMs, plan),
     refusals: log.refusals,
     clockAheadMs,

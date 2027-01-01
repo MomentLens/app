@@ -112,7 +112,7 @@ export function readRun(data, { phones, plan, routes, live = null }) {
   };
 }
 
-// D-224's three marks. Only the 1,000-phone run has to meet them.
+// D-224's three marks. Its own 1,000-phone run had to meet them, and both of S-88's do (D-225).
 function liveMarkdown({ live, apiP95, rows }, { refusals = {}, clockAheadMs = 0, apiMemoryMb }) {
   const mark = (good) => (good ? 'met' : '**missed**');
   const { phones, sockets } = rows.at(-1);
@@ -122,7 +122,7 @@ function liveMarkdown({ live, apiP95, rows }, { refusals = {}, clockAheadMs = 0,
       .map(([name, count]) => `${name}: ${count}`)
       .join(', ');
   const lines = [
-    '| Live updates | Result | Mark for 1,000 phones |',
+    '| Live updates | Result | Mark |',
     '|---|---:|---|',
     `| Connections open at the end | ${sockets} of ${phones} | every phone, ${mark(sockets >= phones)} |`,
     `| Updates lost | ${live.lost} of ${live.expected} | none, ${mark(live.lost === 0 && live.expected > 0)} |`,

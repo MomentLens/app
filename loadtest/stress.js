@@ -11,20 +11,13 @@ import { ROUTES } from './lib/api.js';
 import { config, number, pick } from './lib/config.js';
 import { connectionLine } from './lib/live.mjs';
 import { runPhone, scriptErrors } from './lib/phone.js';
-import {
-  arrivalMs,
-  guestsIn,
-  isUploader,
-  machineRange,
-  phoneAt,
-  stepAt,
-  totalSeconds,
-  uploadersIn,
-  uploadPaceMs,
-} from './lib/plan.mjs';
+import { arrivalMs, GUESTS_PER_EVENT, seating, stepAt, totalSeconds } from './lib/plan.mjs';
 import { uploadOne } from './lib/upload.js';
 
 const phones = number('PHONES');
+const guestsPerEvent = number('GUESTS_PER_EVENT', GUESTS_PER_EVENT);
+const { guestsIn, isUploader, machineRange, phoneAt, uploadersIn, uploadPaceMs } =
+  seating(guestsPerEvent);
 const share = config.uploads ? number('UPLOAD_SHARE', 0.05) : 0;
 const maxUploads = number('MAX_UPLOADS', 2000);
 const perUser = number('PHONES_PER_USER', 50);
@@ -206,6 +199,7 @@ export function handleSummary(data) {
   const settings = {
     target: config.baseUrl,
     phones,
+    guestsPerEvent,
     machine: __ENV.MACHINE || '1/1',
     share,
     maxUploads,

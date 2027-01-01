@@ -1,24 +1,35 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 
 import { loggedMedia, savedToken } from './cleanup.mjs';
 import { findBreak, readRun, stressMarkdown } from './lib/breaks.mjs';
 import { connectionLine, judgeLive, p95, readLog } from './lib/live.mjs';
-import {
-  accountCount,
-  arrivalMs,
-  eventCount,
-  guestsIn,
-  isUploader,
-  machineRange,
-  phoneAt,
-  stepAt,
-  totalSeconds,
-  uploadPaceMs,
-} from './lib/plan.mjs';
+import { arrivalMs, photosAtMost, seating, stepAt, totalSeconds } from './lib/plan.mjs';
 import { busiestBySteps, clockAhead, peakMemoryMb, shortages } from './run-stress.mjs';
 
+// lib/phone.js runs inside k6. Here its k6 modules are empty, which is enough to test when it asks.
+registerHooks({
+  resolve: (name, context, next) =>
+    name.startsWith('k6') ? { url: `stub:${name}`, shortCircuit: true } : next(name, context),
+  load: (url, context, next) =>
+    url.startsWith('stub:')
+      ? {
+          format: 'module',
+          shortCircuit: true,
+          source: `class Metric { add() {} }
+            export { Metric as Counter, Metric as Rate, Metric as Trend, Metric as WebSocket };
+            export default {};`,
+        }
+      : next(url, context),
+});
+globalThis.__ENV = {};
+const { Phone } = await import('./lib/phone.js');
+
 const plan = { steps: 4, stepSeconds: 30, holdSeconds: 60 };
+// 150 Guests an event, which every result before S-88 used (D-196).
+const { accountCount, eventCount, guestsIn, isUploader, machineRange, phoneAt, uploadPaceMs } =
+  seating();
 
 test('25,000 phones need 167 events of at most 150 and 5,100 accounts', () => {
   assert.equal(eventCount(25_000), 167);
@@ -50,6 +61,37 @@ test('accountCount covers the highest account of any phone count', () => {
     for (let p = 0; p < phones; p += 1) highest = Math.max(highest, phoneAt(p).account);
     assert.equal(accountCount(phones), highest + 1, `${phones} phones`);
   }
+});
+
+test('one event can hold every phone of a run, each on its own account (S-88)', () => {
+  for (const phones of [1000, 1500]) {
+    const full = seating(phones);
+    assert.equal(full.eventCount(phones), 1);
+    assert.equal(full.accountCount(phones), phones);
+    assert.equal(full.guestsIn(0, phones), phones);
+    assert.deepEqual(full.phoneAt(phones - 1), { event: 0, slot: phones - 1, account: phones - 1 });
+    assert.equal(full.uploadersIn(0, 0.05), phones * 0.05);
+    assert.deepEqual(full.machineRange(phones, '1/1'), [0, phones]);
+  }
+  // Two machines never drive one event, so the second has nothing to do.
+  assert.deepEqual(seating(1500).machineRange(1500, '1/2'), [0, 1500]);
+  assert.deepEqual(seating(1500).machineRange(1500, '2/2'), [1500, 1500]);
+  // Above one event the accounts are shared as they are at 150.
+  const two = seating(1000);
+  assert.deepEqual(two.phoneAt(1000), { event: 1, slot: 0, account: 0 });
+  assert.equal(two.accountCount(1500), 1000);
+});
+
+test('a run sends no more photos than its events may hold', () => {
+  const room = { phones: 1000, guestsPerEvent: 1000 };
+  // 2,000 photos an event (spec §4.17), less the 50 that a run may send over its number.
+  assert.equal(photosAtMost(2000, { ...room, photosPerEvent: 0 }), 1950);
+  assert.equal(photosAtMost(2000, { ...room, photosPerEvent: 200 }), 1750);
+  assert.equal(photosAtMost(300, { ...room, photosPerEvent: 0 }), 300);
+  assert.equal(photosAtMost(2000, { phones: 1000, guestsPerEvent: 150, photosPerEvent: 0 }), 2000);
+  // 0 is "back to back, with no limit", and stays so. Full albums must not turn into it.
+  assert.equal(photosAtMost(0, { ...room, photosPerEvent: 0 }), 0);
+  assert.throws(() => photosAtMost(2000, { ...room, photosPerEvent: 1950 }), /no room/);
 });
 
 test('the upload share holds over the whole run', () => {
@@ -171,6 +213,87 @@ test('a machine too small for the run is named before it starts', () => {
   // S-66's largest run, on the 8 GB Mac with the limits RAISE prints (D-224).
   const agreed = { files: 60_000, ports: 55_536, memoryMb: 4915 };
   assert.deepEqual(shortages({ phones: 14_000, uploaders: 700 }, agreed), []);
+});
+
+// A phone with its album loaded at change 0, and the times it asked the feed, in ms from the start.
+// Math.random is 0.5, so this phone's part of a longest wait of 3,000 ms is 1,500 ms.
+function listening(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  t.mock.method(Math, 'random', () => 0.5);
+  const phone = new Phone({
+    phaseNow: () => '1',
+    endAt: Infinity,
+    session: { accessToken: 'x', userId: 'phone 0' },
+    event: { id: 'e', subEventIds: [] },
+  });
+  const asked = [];
+  phone.applied = 0;
+  phone.connection = { eventId: 'e', openedAt: Date.now(), heard: [] };
+  phone.recheckEvent = () => undefined;
+  // An answer that brings the phone up to date at once.
+  phone.ask = () => {
+    asked.push(Date.now() - 1_000_000);
+    phone.blind = false;
+    phone.applied = phone.heard;
+  };
+  return {
+    ...{ phone, asked },
+    // One at a time, because a long tick shows every timer inside it the time at its end.
+    tick: (ms) => {
+      for (let i = 0; i < ms; i += 1) t.mock.timers.tick(1);
+    },
+    hear: (changeNumber, longestWaitMs) =>
+      phone.onMessage(JSON.stringify({ type: 'changes', changeNumber, longestWaitMs })),
+  };
+}
+
+test('a phone waits its part before it asks, and later photos join that wait (D-227)', (t) => {
+  const { asked, tick, hear } = listening(t);
+  hear(1, 3000);
+  tick(1000);
+  hear(2, 3000);
+  tick(499);
+  assert.deepEqual(asked, []);
+  tick(1);
+  assert.deepEqual(asked, [1500]);
+});
+
+test('in a burst the wait comes on top of the pause, and a steady stream is still asked about', (t) => {
+  const { asked, tick, hear } = listening(t);
+  hear(1, 3000);
+  tick(1500);
+  for (let n = 2; n < 22; n += 1) {
+    hear(n, 3000);
+    tick(500);
+  }
+  // First heard again at 1,500, so 4,000 ms and this phone's 1,500 ms later.
+  assert.deepEqual(asked.slice(0, 2), [1500, 7000]);
+});
+
+test("the phone's own return to the app does not wait, and takes a waiting photo with it", (t) => {
+  const { phone, asked, tick, hear } = listening(t);
+  hear(1, 3000);
+  tick(200);
+  phone.catchUp();
+  assert.deepEqual(asked, [200]);
+  tick(5000);
+  assert.deepEqual(asked, [200]);
+});
+
+test('the ask 30 s after the last message is spread too', (t) => {
+  const { asked, tick, hear } = listening(t);
+  hear(1, 3000);
+  tick(31_499);
+  assert.deepEqual(asked, [1500]);
+  tick(1);
+  assert.deepEqual(asked, [1500, 31_500]);
+});
+
+test('a message without a wait is one this phone does not know, as in the app', (t) => {
+  const { phone, asked, hear } = listening(t);
+  hear(1, undefined);
+  assert.deepEqual(asked, [0]);
+  assert.deepEqual(phone.connection.heard, [[null, 0]]);
 });
 
 const EVENT = '99999999-8888-7777-6666-555555555555';
@@ -301,7 +424,7 @@ test('a change that a later one replaced is still judged, and one nobody can pla
   assert.deepEqual([live.lost, live.unknown, live.heard], [1, 1, 4]);
 });
 
-test("the result holds a run against D-224's marks", () => {
+test("the result holds a run against the live updates' marks", () => {
   const values = {
     'http_req_duration{server:api}': { 'p(95)': 210 },
     'realtime_sockets_opened{phase:1}': { count: 100 },
@@ -322,9 +445,23 @@ test("the result holds a run against D-224's marks", () => {
   assert.match(good, /210 ms \| under 300 ms, met/);
   assert.match(good, /bad handshake: 3/);
   assert.match(good, /312 MB/);
+  // The marks hold for S-88's 1,500 phones too (D-225), so the heading names no count.
+  assert.match(good, /\| Live updates \| Result \| Mark \|/);
   assert.match(result(101, [[1, 2509]]), /100 of 101 \| every phone, \*\*missed\*\*/);
   assert.match(result(100, [[1, 2509]]), /509 ms \| 508 ms or less, \*\*missed\*\*/);
   assert.match(result(100, []), /1 of 1 \| none, \*\*missed\*\*/);
+});
+
+test('a seeded event is used again only by a run with its own seats', () => {
+  const event = { guestStart: 0, joined: 1000 };
+  assert.equal(seating(1000).fits(event, 0), true);
+  // The 1,500 run adds 500 Guests to the 1,000 run's event.
+  assert.equal(seating(1500).fits(event, 0), true);
+  // A run of 150 an event would find 850 Guests too many.
+  assert.equal(seating().fits(event, 0), false);
+  // Event 6 at 150 an event starts from account 150, and at 1,000 from account 1,000.
+  assert.equal(seating().fits({ guestStart: 150, joined: 150 }, 5), true);
+  assert.equal(seating(1000).fits({ guestStart: 150, joined: 150 }, 5), false);
 });
 
 test("the server's clock is read from the quickest answer", () => {

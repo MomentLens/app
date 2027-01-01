@@ -14,18 +14,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import {
-  accountCount,
-  EVENTS_PER_ACCOUNT,
-  eventCount as eventsFor,
-  firstAccount,
-  GUESTS_PER_EVENT,
-  guestsIn,
-  uploadersIn,
-} from './lib/plan.mjs';
+import { EVENTS_PER_ACCOUNT, GUESTS_PER_EVENT, seating, UPLOADS_PER_EVENT } from './lib/plan.mjs';
 
-// Spec §4.17. The API refuses more, and this script never asks for more.
-const UPLOADS_PER_EVENT = 2000;
 // PRIVACY_POLICY_VERSION in packages/shared-types/src/consent.ts.
 const PRIVACY_POLICY_VERSION = 1;
 
@@ -34,6 +24,7 @@ const { values: args } = parseArgs({
   options: {
     guests: { type: 'string' },
     phones: { type: 'string' },
+    'guests-per-event': { type: 'string', default: String(GUESTS_PER_EVENT) },
     'upload-share': { type: 'string', default: '0.05' },
     'base-url': { type: 'string', default: 'https://api.momentlens.me' },
     'auth-url': { type: 'string' },
@@ -55,19 +46,27 @@ function count(name, min) {
 
 if ((args.guests === undefined) === (args.phones === undefined)) {
   console.error('Usage: node loadtest/seed.mjs --guests N | --phones N [--upload-share 0.05]');
+  console.error('       [--guests-per-event 150, with --phones only]');
   console.error('       [--base-url URL] [--auth-url URL] [--concurrency 16]');
   console.error('       [--photos-per-event 0] [--upload-budget 1000] [--new-events]');
   process.exit(2);
 }
 const phones = args.phones === undefined ? null : count('phones', 1);
-const guests = phones === null ? count('guests', 1) : accountCount(phones);
+const guestsPerEvent = count('guests-per-event', 1);
+// guests.js puts 150 in every event and takes no other number.
+if (phones === null && guestsPerEvent !== GUESTS_PER_EVENT) {
+  console.error('--guests-per-event goes with --phones.');
+  process.exit(2);
+}
+const seats = seating(guestsPerEvent);
+const guests = phones === null ? count('guests', 1) : seats.accountCount(phones);
 const uploadShare = Number(args['upload-share']);
 const concurrency = count('concurrency', 1);
 const photosPerEvent = count('photos-per-event', 0);
 const uploadBudget = count('upload-budget', 0);
 const baseUrl = args['base-url'].replace(/\/+$/, '');
 // Where sign-ins and sign-ups go. run-stress.mjs passes the server's inside address, because nginx
-// lets one outside address sign in 60 times a minute (D-213).
+// lets one outside address sign in 300 times a minute (D-227).
 const authUrl = (args['auth-url'] ?? baseUrl).replace(/\/+$/, '');
 const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 if (!publishableKey) {
@@ -96,11 +95,12 @@ const shape =
         prefix: 'lt',
       }
     : {
-        events: eventsFor(phones),
+        events: seats.eventCount(phones),
         admin: (slot) => Math.floor(slot / EVENTS_PER_ACCOUNT),
-        guestStart: firstAccount,
-        joined: (slot) => guestsIn(slot, phones),
-        verified: (slot) => Math.min(guestsIn(slot, phones), uploadersIn(slot, uploadShare)),
+        guestStart: seats.firstAccount,
+        joined: (slot) => seats.guestsIn(slot, phones),
+        verified: (slot) =>
+          Math.min(seats.guestsIn(slot, phones), seats.uploadersIn(slot, uploadShare)),
         prefix: 'lt-phone',
       };
 const eventCount = shape.events;
@@ -122,6 +122,21 @@ async function loadSeed() {
 }
 
 const seed = await loadSeed();
+
+// A replaced event leaves this file, and cleanup.mjs deletes only what the file names. So an event
+// that seats its Guests in another way is deleted by the developer first, and never dropped here.
+if (phones !== null && !args['new-events']) {
+  const other = seed.events
+    .slice(0, shape.events)
+    .filter((event, slot) => !seats.fits(event, slot));
+  if (other.length) {
+    console.error(
+      `${other.length} events in ${seedFile} are from a run with another --guests-per-event.`,
+    );
+    console.error('Delete them first: node loadtest/cleanup.mjs --events --yes');
+    process.exit(1);
+  }
+}
 
 async function writePrivate(file, value) {
   await mkdir(dirname(file), { recursive: true });
