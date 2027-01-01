@@ -534,8 +534,16 @@ test(
     const path = `/events/${EVENT}/live`;
     assert.equal((await w.upgrade(path)).status, 401);
     assert.equal(w.upgraded.length, 1);
-    // Every other address stays plain HTTP, whatever the caller asks for.
-    for (const other of [`/events/${EVENT}`, `/events/${EVENT}/live/x`, `/x${path}`, '/health']) {
+    // Every other address stays plain HTTP, whatever the caller asks for. Realtime's WebSocket is
+    // among them now that S-67 took its route out: it reaches the API like any unknown address,
+    // which answers 404 on the server.
+    for (const other of [
+      `/events/${EVENT}`,
+      `/events/${EVENT}/live/x`,
+      `/x${path}`,
+      '/health',
+      '/realtime/v1/websocket',
+    ]) {
       assert.equal((await w.upgrade(other, { Authorization: 'Bearer good' })).status, 200, other);
     }
     assert.equal(w.upgraded.length, 1);
@@ -543,6 +551,15 @@ test(
     assert.equal((await w.curl(path)).body.url, path);
   },
 );
+
+test('neither nginx site routes anything to Realtime', () => {
+  // S-67 took Realtime out. The public site has no /realtime/ location, so the address falls to
+  // `location /` and the API answers it 404; the loopback site has none either, so its catch-all
+  // returns 404. Nothing is left that could reach a Realtime container or open its tenant API.
+  assert.doesNotMatch(text, /location[^\n]*\/realtime\//);
+  assert.doesNotMatch(text, /proxy_pass[^\n]*:4000/);
+  assert.doesNotMatch(text, /realtime-dev\.supabase-realtime/);
+});
 
 // /etc/nginx/nginx.conf as Ubuntu 24.04 ships it, down to the http block.
 const UBUNTU_CONF = `user www-data;

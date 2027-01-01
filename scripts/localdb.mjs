@@ -21,8 +21,9 @@
 // (bench/ab/rig.mjs). The suites need every migration, so leave it unset for them.
 //
 // It needs Docker and Node; psql runs inside the container. The suites still need what
-// scripts/verify.mjs names: pnpm for rls, the worker's Python for worker-sql. The Realtime delivery
-// test skips here (RLS_LOCAL_DB) and r2-bucket.test.ts does not run; both run through the tunnel.
+// scripts/verify.mjs names: pnpm for rls, the worker's Python for worker-sql. r2-bucket.test.ts does
+// not run here and goes through the tunnel. RLS_LOCAL_DB below is what tells a suite it is on the
+// throwaway Postgres; the Realtime delivery test that used to skip on it went with Realtime (S-67).
 import { spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync,

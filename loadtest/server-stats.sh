@@ -4,8 +4,7 @@
 #
 #   ssh momentlens 'sudo bash -s -- 600' < loadtest/server-stats.sh > loadtest/results/<run>-server.csv
 #
-# The argument is how many seconds to sample. At the end, Realtime's log lines about limits go to
-# stderr, so they show in the terminal.
+# The argument is how many seconds to sample.
 #
 # cpu_pct is CPU time over wall time as a percent of one core, so 400 means all four cores, for
 # systemd units and Docker containers alike.
@@ -15,9 +14,7 @@ set -euo pipefail
 DURATION="${1:-600}"
 INTERVAL=5
 UNITS=(momentlens-api momentlens-worker nginx)
-REALTIME=realtime-dev.supabase-realtime
 DB=supabase-db
-START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 unit_ns() { systemctl show -p CPUUsageNSec --value "$1" 2>/dev/null || echo 0; }
 
@@ -51,6 +48,3 @@ while [ "$(date +%s)" -lt "$end" ]; do
   echo "$now,host,tcp_443_established,$(ss -Htn state established '( sport = :443 )' | wc -l),"
   echo "$now,host,postgres_connections,$(docker exec "$DB" psql -U postgres -tAc 'select count(*) from pg_stat_activity' 2>/dev/null || echo NA),"
 done
-
-echo "Realtime log lines about limits since $START_ISO:" >&2
-docker logs --since "$START_ISO" "$REALTIME" 2>&1 | grep -iE 'limit|too many|rate|exceed' | tail -n 50 >&2 || true

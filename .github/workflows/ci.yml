@@ -247,8 +247,8 @@ jobs:
     # and compares the answers (D-222), and runs the worker's SQL test (D-123), all against a throwaway
     # Postgres from the image the dev server runs, with a committed auth.uid() shim and a
     # stand-in for the Auth endpoints the tests call (scripts/localdb.mjs, D-195, D-197). It never
-    # reaches the dev project and holds no secret. The Realtime delivery test and r2-bucket.test.ts
-    # need the real services, so the developer runs them through the tunnel (hb §13.4). A PR that
+    # reaches the dev project and holds no secret. r2-bucket.test.ts needs the real services, so the
+    # developer runs it through the tunnel (hb §13.4). A PR that
     # touches none of the suites' paths passes without starting Postgres.
     name: RLS and worker SQL, dev project
     runs-on: ubuntu-latest

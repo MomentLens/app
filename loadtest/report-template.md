@@ -5,7 +5,7 @@ Copy this file to `loadtest/results/<date>-report.md` (git ignores that folder) 
 ## Setup
 
 - Server: Azure `<size>` in UAE North, `<branch and commit deployed>`.
-- Realtime limits: `<defaults (D-163), or what was raised and the D-nn that raised it>`.
+- Live connection limits: `<nginx's worker_connections and open files from provision.sh, or what was raised and the D-nn that raised it>`. Supabase Realtime's own limits (D-163) no longer apply: S-67 removed it.
 - Load machines: `<this Mac on <connection>, or the list of machines and each one's ACCOUNT_OFFSET>`.
 - Round trip with 1 guest: P95 `<n>` ms for `GET /events/{eventId}/media`. Every P95 below includes this network time.
 - Model: think time `<THINK_MIN>` to `<THINK_MAX>` s, `FOREGROUND_SHARE` `<n>`, `<n>` uploads a minute per event, `<n>` photos per event before the run.
@@ -15,7 +15,7 @@ Copy this file to `loadtest/results/<date>-report.md` (git ignores that folder) 
 
 One row per run. A run passes when every threshold passes.
 
-| Run | Guests | Events | WebSockets held | Requests a second | Worst endpoint P95 / P99 | Errors | Realtime closes | Delivery lag P95 | Result |
+| Run | Guests | Events | WebSockets held | Requests a second | Worst endpoint P95 / P99 | Errors | Live socket closes | Delivery lag P95 | Result |
 |---|---|---|---|---|---|---|---|---|---|
 | | | | | | | | | | |
 
@@ -31,13 +31,8 @@ Server at the hold's peak, from `results/<run>-server.csv` (`cpu_pct` is a perce
 | momentlens-worker (unit) | | |
 | nginx (unit) | | |
 | supabase-db | | |
-| supabase-rest | | |
 | supabase-auth | | |
-| realtime-dev.supabase-realtime | | |
-| supabase-envoy | | |
 | Host load average, available memory, TCP connections on 443, Postgres connections | | |
-
-Realtime log lines about limits: `<paste, or none>`
 
 ## What broke first
 

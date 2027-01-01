@@ -163,7 +163,6 @@ No package file names these, so `docs:check` does not read this table. Change a 
 | uv | 0.13.9 on the server | `scripts/provision.sh` | https://docs.astral.sh/uv/ |
 | supabase/postgres | 17.6.1.136 | the commit in `infra/supabase/setup.sh`, and `scripts/localdb.mjs` | https://github.com/supabase/postgres |
 | supabase/gotrue (Auth) | v2.197.0 | the commit in `infra/supabase/setup.sh` | https://github.com/supabase/auth/tree/v2.197.0 |
-| supabase/realtime | v2.143.3 | the commit in `infra/supabase/setup.sh` | https://github.com/supabase/realtime/tree/v2.143.3 |
 
 ## Held back
 
