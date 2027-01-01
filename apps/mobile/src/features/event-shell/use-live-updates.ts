@@ -21,6 +21,7 @@ const STALE_AFTER_MS = 30_000;
 
 // Keeps one open event up to date over its live connection (D-223), and returns what stops it.
 // - `changes` wakes the change feed, which brings Home's album up to date (change-feed.ts, D-216).
+//   Each phone waits a random part of the message's longest wait first (D-227).
 //   The feed's answer also settles My Media's status badges.
 // - `event` refetches GET /events/{eventId} and the Admin's album status, and never writes the cache
 //   itself: only the API's answer releases waiting_album photos (arch §4.3, D-161).
@@ -104,7 +105,7 @@ function startLiveUpdates(eventId: string, userId: string): () => void {
     onLost: () => watch.lost(),
     onMessage(message) {
       if (message.type === 'changes') {
-        wake(eventId, message.changeNumber);
+        wake(eventId, message.changeNumber, message.longestWaitMs);
         return;
       }
       if (message.type === 'catch_up') catchUp(eventId);

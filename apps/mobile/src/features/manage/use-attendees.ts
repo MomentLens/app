@@ -234,7 +234,7 @@ export function attendeeProblem(error: unknown): string {
     if (error.code === 'membership_changed')
       return 'This attendee changed on another phone. Review the refreshed list before trying again.';
     if (error.code === 'event_full')
-      return 'This event already has 150 Guests. The role stayed unchanged.';
+      return 'This event already has the most Guests it can hold. The role stayed unchanged.';
     if (error.status === 403) return 'You can no longer manage attendees in this event.';
     if (error.status === 404) return 'The event or attendee is no longer available.';
     if (error.status === 401)
