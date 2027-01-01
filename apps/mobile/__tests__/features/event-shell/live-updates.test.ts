@@ -121,9 +121,9 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-it('wakes the feed with the number, and loads no album itself (D-216)', () => {
-  socket().deps.onMessage({ type: 'changes', changeNumber: 41, longestWaitMs: 0 });
-  expect(mockWake.mock.calls).toEqual([['event', 41]]);
+it('wakes the feed with the number and the longest wait, and loads no album itself (D-216)', () => {
+  socket().deps.onMessage({ type: 'changes', changeNumber: 41, longestWaitMs: 3000 });
+  expect(mockWake.mock.calls).toEqual([['event', 41, 3000]]);
   expect(mockInvalidate).not.toHaveBeenCalled();
   expect(mockRecheck).not.toHaveBeenCalled();
 });

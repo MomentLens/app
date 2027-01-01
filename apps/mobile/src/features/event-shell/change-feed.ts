@@ -74,6 +74,9 @@ class ChangeFeed {
   private patching = false;
   private ranAt = -Infinity;
   private firstPendingAt: number | null = null;
+  // This phone's part of the longest wait, drawn once for everything the next run covers. Drawing
+  // again for each photo would favour the shortest or the longest part, and bunch the phones up.
+  private spread: number | undefined;
   private gatherTimer: ReturnType<typeof setTimeout> | undefined;
   private lastAskTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -97,17 +100,22 @@ class ChangeFeed {
     };
   }
 
-  // Something changed. With a number, the feed asks only if this phone is behind it.
-  wake(number?: number): void {
+  // Something changed. With a number, the feed asks only if this phone is behind it. With a longest
+  // wait, every phone in the event heard the same message, and each waits a random part of it so
+  // they do not all ask at once (D-227).
+  wake(number?: number, longestWaitMs = 0): void {
     if (!this.isCurrent()) return;
     if (number === undefined) this.blind = true;
     else this.heard = Math.max(this.heard, number);
     clearTimeout(this.lastAskTimer);
-    this.lastAskTimer = setTimeout(() => {
-      this.blind = true;
-      void this.request();
-    }, LAST_ASK_MS);
-    this.gather();
+    this.lastAskTimer = setTimeout(
+      () => {
+        this.blind = true;
+        void this.request();
+      },
+      LAST_ASK_MS + Math.random() * longestWaitMs,
+    );
+    this.gather(longestWaitMs);
   }
 
   // Changes may have gone by unheard: the app was hidden, offline, or without its connection.
@@ -153,6 +161,7 @@ class ChangeFeed {
     clearTimeout(this.retryTimer);
     this.gatherTimer = undefined;
     this.firstPendingAt = null;
+    this.spread = undefined;
     this.failures = 0;
     this.blind = false;
   }
@@ -200,7 +209,7 @@ class ChangeFeed {
     if (!numbers.length) return;
     this.applied ??= Math.min(...numbers);
     this.heard = Math.max(this.heard, ...numbers);
-    if (this.blind || this.isBehind()) this.gather();
+    this.askIfBehind();
   }
 
   // Another role sees another album, or none (D-08), so nothing the old role loaded stays.
@@ -251,12 +260,26 @@ class ChangeFeed {
 
   // --- Asking -------------------------------------------------------------------------------
 
-  private gather(): void {
+  // A run already on its way covers this too, and asking now would cut its wait short.
+  private askIfBehind(): void {
+    if (this.gatherTimer === undefined && (this.blind || this.isBehind())) this.gather();
+  }
+
+  private gather(longestWaitMs = 0): void {
     const now = Date.now();
-    // Nothing changed for a while, so there is nothing to gather: a lone photo shows at once. The
-    // short wait joins calls made together, such as two listeners hearing one return to the app.
-    if (this.gatherTimer === undefined && now - this.ranAt >= MAX_WAIT_MS) {
+    // What only this phone knows of, such as its own delete or its return to the app, needs no
+    // spreading, and takes a photo that was waiting along with it.
+    if (longestWaitMs === 0) this.spread = 0;
+    else this.spread ??= Math.random() * longestWaitMs;
+    // Nothing changed for a while, so there is nothing to gather: a lone photo shows at once, or
+    // after this phone's wait. The short wait joins calls made together, such as two listeners
+    // hearing one return to the app.
+    if (this.firstPendingAt === null && now - this.ranAt >= MAX_WAIT_MS) {
       if (this.starting) return;
+      if (this.spread > 0) {
+        this.gatherTimer ??= setTimeout(() => this.run(), this.spread);
+        return;
+      }
       this.starting = true;
       void Promise.resolve().then(() => {
         this.starting = false;
@@ -266,14 +289,17 @@ class ChangeFeed {
     }
     this.firstPendingAt ??= now;
     clearTimeout(this.gatherTimer);
-    const wait = Math.max(0, Math.min(QUIET_MS, this.firstPendingAt + MAX_WAIT_MS - now));
-    this.gatherTimer = setTimeout(() => this.run(), wait);
+    // The spread moves the limit as well. Added to the time left instead, it would start over with
+    // each photo, and a steady stream of them would never be asked about.
+    const due = Math.min(now + QUIET_MS, this.firstPendingAt + MAX_WAIT_MS) + this.spread;
+    this.gatherTimer = setTimeout(() => this.run(), Math.max(0, due - now));
   }
 
   private run(): void {
     clearTimeout(this.gatherTimer);
     this.gatherTimer = undefined;
     this.firstPendingAt = null;
+    this.spread = undefined;
     this.ranAt = Date.now();
     this.refreshLists();
     // An album that never loaded, or is still waiting to load again, has no pages to edit.
@@ -331,7 +357,7 @@ class ChangeFeed {
       return;
     }
     this.flight = undefined;
-    if (this.blind || this.isBehind()) this.gather();
+    this.askIfBehind();
   }
 
   // The number has not moved, so the next request covers what this one missed.
@@ -425,9 +451,10 @@ export function openChangeFeed(eventId: string, listener?: AnswerListener): () =
 }
 
 // Tells an open event that its album changed, with the change's number when the caller knows it.
-// Whatever carries live updates calls this and nothing else.
-export function wake(eventId: string, number?: number): void {
-  feeds.get(eventId)?.wake(number);
+// Whatever carries live updates calls this and nothing else, and passes on the longest wait the API
+// sent. Without one the feed asks as soon as it can, for a change this phone made itself.
+export function wake(eventId: string, number?: number, longestWaitMs?: number): void {
+  feeds.get(eventId)?.wake(number, longestWaitMs);
 }
 
 // Asks an open event for whatever this phone may have missed.

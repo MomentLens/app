@@ -250,6 +250,123 @@ describe('a live update', () => {
   });
 });
 
+describe('the wait before asking, in a large event (D-227)', () => {
+  const half = () => jest.spyOn(Math, 'random').mockReturnValue(0.5);
+
+  it('asks after its random part of the longest wait', async () => {
+    await show();
+    half();
+    wake(eventId, 41, 3_000);
+    await pass(1_499);
+    expect(changes).not.toHaveBeenCalled();
+    await pass(1);
+    expect(sinces()).toStrictEqual([40]);
+  });
+
+  it('holds back the lists and an unloaded album too, not only the feed', async () => {
+    await show();
+    half();
+    const lists = jest.spyOn(queryClient, 'invalidateQueries');
+    const albums = jest.spyOn(queryClient, 'refetchQueries');
+    wake(eventId, 41, 3_000);
+    await pass(1_499);
+    expect(lists).not.toHaveBeenCalled();
+    expect(albums).not.toHaveBeenCalled();
+    await pass(1);
+    expect(lists).toHaveBeenCalled();
+    expect(albums).toHaveBeenCalled();
+  });
+
+  it('takes more photos into the same wait, and draws it once', async () => {
+    await show();
+    const random = half();
+    wake(eventId, 41, 3_000);
+    await pass(1_000);
+    random.mockReturnValue(0.99);
+    changes.mockResolvedValue(answer({ changeNumber: 42 }));
+    wake(eventId, 42, 3_000);
+    await pass(500);
+    expect(sinces()).toStrictEqual([40]);
+    await pass(5_000);
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds the wait to the pause that gathers a burst', async () => {
+    await show();
+    wake(eventId, 41);
+    await pass();
+    half();
+    changes.mockResolvedValue(answer({ changeNumber: 42 }));
+    wake(eventId, 42, 3_000);
+    await pass(2_499);
+    expect(changes).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it('still asks while photos keep coming faster than the wait', async () => {
+    await show();
+    wake(eventId, 41);
+    await pass();
+    half();
+    for (let number = 42; number < 54; number += 1) {
+      wake(eventId, number, 3_000);
+      await pass(500);
+    }
+    // Four seconds of gathering and half of three: 5.5 s after the first of them.
+    expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it('spreads the last ask as well, or every phone would ask together 30 seconds later', async () => {
+    await show();
+    half();
+    wake(eventId, 41, 3_000);
+    await pass(31_499);
+    expect(changes).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks at once for what this person did, even during a wait', async () => {
+    await show();
+    half();
+    wake(eventId, 41, 3_000);
+    await pass(100);
+    wake(eventId);
+    await pass();
+    expect(changes).toHaveBeenCalledTimes(1);
+    await pass(5_000);
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the wait when an earlier request ends during it', async () => {
+    await show();
+    let finish!: (value: ListChangesResponse) => void;
+    changes.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    wake(eventId, 41);
+    await pass(5_000);
+    half();
+    wake(eventId, 42, 3_000);
+    await pass(100);
+    changes.mockResolvedValue(answer({ changeNumber: 42 }));
+    finish(answer({ changeNumber: 41 }));
+    await pass(1_399);
+    expect(changes).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(sinces()).toStrictEqual([40, 41]);
+  });
+
+  it('asks nothing after the screen closes during the wait', async () => {
+    const tree = await show();
+    half();
+    wake(eventId, 41, 3_000);
+    await renderer.act(async () => tree.unmount());
+    trees = [];
+    await pass(60_000);
+    expect(changes).not.toHaveBeenCalled();
+  });
+});
+
 describe('pages and answers that cross', () => {
   it('asks again from the lowest number after a page lands with an older one', async () => {
     album.mockResolvedValueOnce(listed({ media: [photo(9)], nextCursor: 'next' }));

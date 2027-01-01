@@ -322,7 +322,10 @@ describe('attendee actions', () => {
     change.mockRejectedValue(new ApiError('full', 422, 'event_full'));
     expect(
       await saveAttendeeAction(EVENT, filters, TARGET, { kind: 'role', role: 'photographer' }),
-    ).toMatchObject({ ok: false, problem: expect.stringContaining('150') });
+    ).toEqual({
+      ok: false,
+      problem: 'This event already has the most Guests it can hold. The role stayed unchanged.',
+    });
     expect(change).toHaveBeenCalledTimes(1);
     expect(loadedAttendee(EVENT, filters, TARGET.userId)?.role).toBe('guest');
   });
