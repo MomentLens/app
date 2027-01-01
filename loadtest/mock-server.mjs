@@ -217,7 +217,10 @@ function publish(eventId, mediaId) {
   if (!published.has(eventId)) published.set(eventId, []);
   const changeNumber = published.get(eventId).push(photo(mediaId, now.toISOString()));
   publishedAt.push({ eventId, number: changeNumber, at: now.getTime() });
-  const text = frame(1, Buffer.from(JSON.stringify({ type: 'changes', changeNumber })));
+  // apps/api/src/live/hub.ts: 2 ms for each phone open in the event, and 3,000 ms at most (D-227).
+  const longestWaitMs = Math.min(3000, 2 * (live.get(eventId)?.size ?? 0));
+  const message = { type: 'changes', changeNumber, longestWaitMs };
+  const text = frame(1, Buffer.from(JSON.stringify(message)));
   for (const socket of live.get(eventId) ?? []) {
     messages += 1;
     if (!lose || messages % lose) socket.write(text);

@@ -9,7 +9,7 @@ import { stepAt } from './plan.mjs';
 // An update published this close to the end of a connection may still have been on its way.
 const GRACE_MS = 5000;
 
-// D-224's marks for the 1,000-phone run. The larger runs are recorded against the same numbers.
+// D-224's marks. S-88's runs of 1,000 and 1,500 phones in one event have to meet them too (D-225).
 export const MARKS = { lagP95: 508, apiP95: 300 };
 
 // One connection, as stress.js logs it. `heard` holds [number, ms since it opened], and null in place

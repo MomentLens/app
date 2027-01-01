@@ -297,7 +297,7 @@ test('Auth counts sign-ins by an address the caller cannot choose', { skip }, as
 });
 
 test(
-  'a burst of sign-ins is refused, and 150 refreshes from one address are not',
+  'one address gets 30 sign-ins at once and 300 a minute, and its refreshes are not counted',
   { skip },
   async (t) => {
     const { curl } = await start(t);
@@ -308,13 +308,22 @@ test(
         out.push(...(await Promise.all(Array.from({ length: 10 }, () => curl(path)))));
       return out;
     };
-    const signIns = await many('/auth/v1/token?grant_type=password', 50);
+    const began = Date.now();
+    const signIns = await many('/auth/v1/token?grant_type=password', 100);
     const refused = signIns.filter((r) => r.status === '429');
-    assert.ok(refused.length >= 10 && refused.length <= 19, `${refused.length} of 50 refused`);
+    // 31 at once, then 5 a second for as long as sending them took.
+    const most = 31 + ((Date.now() - began) / 1000) * 5;
+    const first = 100 - refused.length;
+    assert.ok(first >= 31 && first <= most + 1, `${first} of 100 let in, at most ${most}`);
     assert.equal(refused[0].body.error_code, 'over_request_rate_limit');
     // While that address is still over its limit.
     const refreshes = await many(REFRESH, 150);
     assert.deepEqual(new Set(refreshes.map((r) => r.status)), new Set(['200']));
+    // Two seconds make room for ten more. At the 60 a minute before D-227 it was two.
+    await new Promise((done) => setTimeout(done, 2000));
+    const later = await many('/auth/v1/token?grant_type=password', 20);
+    const letIn = later.filter((r) => r.status === '200').length;
+    assert.ok(letIn >= 8, `${letIn} of 20 let in after 2 s`);
   },
 );
 
