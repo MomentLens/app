@@ -172,17 +172,21 @@ it('settles this phone’s queue from an answer, and reads every status after a 
   expect(mockRefresh).toHaveBeenCalledTimes(1);
 });
 
-it('asks the feed on a timer while there is no connection, and stops on unmount', async () => {
+it('asks the feed and the event on a timer while there is no connection, and stops on unmount', async () => {
   await act(() => socket().deps.onOpen(false));
   mockCatchUp.mockClear();
   socket().deps.onLost();
   await act(() => void jest.advanceTimersByTime(12_999));
   expect(mockCatchUp).not.toHaveBeenCalled();
+  expect(mockRecheck).not.toHaveBeenCalled();
   await act(() => void jest.advanceTimersByTime(1));
   expect(mockCatchUp).toHaveBeenCalledTimes(1);
+  // An event deleted meanwhile refuses the connection, and its feed still answers (D-185).
+  expect(mockRecheck.mock.calls).toEqual([['event']]);
   await act(() => tree.unmount());
   await act(() => void jest.advanceTimersByTime(600_000));
   expect(mockCatchUp).toHaveBeenCalledTimes(1);
+  expect(mockRecheck).toHaveBeenCalledTimes(1);
   expect(socket().stop).toHaveBeenCalledTimes(1);
   expect(mockCloseFeed).toHaveBeenCalledTimes(1);
 });

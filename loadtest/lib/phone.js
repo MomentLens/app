@@ -548,7 +548,7 @@ class Phone {
     this.later(() => this.connect(), wait);
   }
 
-  // connection-watch.ts: without its connection the phone asks the feed on a timer.
+  // connection-watch.ts: without its connection the phone asks the feed and the event on a timer.
   askWhileDown() {
     if (this.downTimer !== null) return;
     const wait = (attempt) => {
@@ -556,6 +556,7 @@ class Phone {
       this.downTimer = this.later(
         () => {
           this.catchUp();
+          this.guard(() => this.recheckEvent());
           wait(attempt + 1);
         },
         ms * (1 + Math.random() / 2),

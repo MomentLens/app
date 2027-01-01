@@ -145,7 +145,7 @@ export class LiveSocket {
       if (this.ws === ws) this.deps.onMessage(read(event.data));
     });
     // An error always ends in a close. A refusal before the connection opened, such as a 403, comes
-    // as a close with no code, and the feed's own request then says what is wrong.
+    // as a close with no code, and the timer's requests then say what is wrong (use-live-updates.ts).
     ws.addEventListener('close', (event) => {
       if (this.ws !== ws) return;
       this.ws = undefined;

@@ -27,8 +27,10 @@ const STALE_AFTER_MS = 30_000;
 // - `catch_up` does both.
 // The feed is also asked each time the connection opens, the first time too, because a photo
 // published between the album's load and the connection is otherwise not heard of. While there is no
-// connection it is asked on a timer (connection-watch.ts). The feed itself asks on return to the
-// foreground, and the event query refetches then too.
+// connection both the feed and the event are asked on a timer (connection-watch.ts). The feed alone
+// would not do: an event deleted meanwhile refuses the connection, and its feed still answers for 14
+// days (D-185). The feed itself asks on return to the foreground, and the event query refetches then
+// too.
 function startLiveUpdates(eventId: string, userId: string): () => void {
   let active = true;
   let statusFlight: AbortController | undefined;
@@ -80,7 +82,10 @@ function startLiveUpdates(eventId: string, userId: string): () => void {
 
   const useful = () => AppState.currentState !== 'background' && onlineManager.isOnline();
   const watch = new ConnectionWatch({
-    refetch: () => catchUp(eventId),
+    refetch() {
+      catchUp(eventId);
+      recheckEvent(eventId);
+    },
     useful,
     random: () => Math.random(),
     onReconnecting: (value) => setReconnecting(eventId, value),
