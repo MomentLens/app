@@ -12,7 +12,8 @@ export const config = {
   // machines split a large run by giving each its own ACCOUNT_OFFSET (README, "Above one machine").
   guests: number('GUESTS'),
   accountOffset: number('ACCOUNT_OFFSET', 0),
-  // Guests that join a second. nginx lets one address sign in 60 times a minute after a burst of 30 (D-213).
+  // Guests that join a second. nginx lets one address sign in 300 times a minute after a burst
+  // of 30 (D-227).
   rampPerSecond: number('RAMP_PER_SEC', 1),
   settleSeconds: number('SETTLE', 30),
   holdSeconds: number('HOLD', 300),

@@ -26,7 +26,7 @@ export function loggedMedia(log) {
 }
 
 // The access token a run's seed.mjs saved for an account, while it has a minute or more left. nginx
-// lets one address sign in 60 times a minute, and a run of 6,000 phones has 300 uploaders.
+// lets one address sign in 300 times a minute, after 30 at once (D-227).
 export function savedToken(token, now = Date.now()) {
   try {
     const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
