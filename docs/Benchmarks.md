@@ -82,6 +82,19 @@ From the November audit, 2026-11-13: a development build with its JavaScript ser
 | API's "complete" to the worker's publish | 0.84 to 1.89 s | 5 |
 | One 4 to 6 KB thumbnail from R2 | 719 ms mean | 5 |
 
+### 2.5 The filter sheet with a full event's people, 2027-01-02 (S-88, D-226)
+
+Pixel 7 Pro, the test app with production-mode JavaScript, made-up rows that share one profile picture, and no network. From the tap on Uploaders until the rows are drawn, three openings of each size. Before, the sheet drew every row at once. After `5d400ea` FlashList draws only the rows near the screen.
+
+| Rows | Before | After |
+|---:|---:|---:|
+| 75 | 545 to 560 ms | 265 to 326 ms |
+| 300 | 1,602 to 1,807 ms | 277 to 300 ms |
+| 1,500 | 7,998 to 8,116 ms | 253 to 306 ms |
+
+- With 1,500 rows, two typed letters took 128 and 175 ms to show their results, and 26 of 192 frames were late in three fast scrolls.
+- Not measured: iOS, a slower Android phone, and rows that each load their own picture.
+
 ## 3. The API
 
 ### 3.1 On the dev server, 150 guests
