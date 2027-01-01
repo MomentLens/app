@@ -3,11 +3,12 @@
 from uuid import UUID, uuid4
 
 import numpy as np
-from fakes import FakeStorage, FakeStore, drain, make_worker
+import pytest
+from fakes import FakeR2, FakeStorage, FakeStore, drain, make_worker, photo_space
 
 from app.db import DnpSubject
 from app.jobs import REGISTRY
-from app.storage import StorageUnavailable
+from app.storage import DELETE_AHEAD, Storage, StorageUnavailable
 
 
 def keys_of(media_id, subject_id):
@@ -234,3 +235,156 @@ def test_three_failures_on_a_gone_row_archive_it_so_it_can_be_sent_again():
     assert msg_id in store.state.archived
     assert any(key in storage.objects for key in keys)
     assert [call["kind"] for call in worker.report.calls] == ["failed"]
+
+
+# --- several deletions waiting, over the real Storage (S-88) ---------------------------------
+
+
+def waiting(count, *, deleted=True):
+    """`count` deleted photos whose messages wait one after another."""
+    store, r2 = FakeStore(), FakeR2()
+    photos = [photo(store, r2, deleted=deleted) for _ in range(count)]
+    return store, r2, photos
+
+
+def test_deletions_waiting_together_go_to_r2_in_one_call():
+    store, r2, photos = waiting(5)
+    worker = make_worker(store, Storage(r2, "bucket"))
+
+    drain(worker)
+
+    assert r2.objects == {}
+    assert len(r2.batches) == 1
+    assert sorted(r2.batches[0]) == sorted(key for _, keys, _ in photos for key in keys)
+    # Each folder is listed once, and every photo still has its own message and transaction.
+    assert sorted(r2.listed) == sorted(f"{media_id}/" for media_id, _, _ in photos)
+    assert not any(has_rows(store, media_id) for media_id, _, _ in photos)
+    assert store.state.messages == {}
+    assert store.state.archived == {}
+
+
+def test_more_than_one_batch_of_deletions_is_emptied_batch_by_batch():
+    store, r2, _ = waiting(DELETE_AHEAD + 3)
+    drain(make_worker(store, Storage(r2, "bucket")), limit=2 * DELETE_AHEAD)
+    assert r2.objects == {}
+    assert len(r2.batches) == 2
+    assert store.state.messages == {}
+
+
+def test_a_live_photo_among_the_waiting_ones_keeps_its_files():
+    store, r2, photos = waiting(2)
+    live, live_keys, live_msg = photo(store, r2, deleted=False)
+    photo(store, r2)
+    worker = make_worker(store, Storage(r2, "bucket"))
+
+    drain(worker)
+
+    assert sorted(r2.objects) == sorted(live_keys)
+    assert has_rows(store, live)
+    assert list(store.state.archived) == [live_msg]
+    assert [call["kind"] for call in worker.report.calls] == ["not_deleted"]
+
+
+def test_a_photo_whose_row_is_gone_is_emptied_with_the_others():
+    store, r2, photos = waiting(3)
+    del store.state.media[photos[1][0]]
+    drain(make_worker(store, Storage(r2, "bucket")))
+    assert r2.objects == {}
+    assert len(r2.batches) == 1
+
+
+def test_only_deletions_with_no_other_job_between_them_are_emptied_ahead():
+    """The job between may still write files for the later photo."""
+    store, storage = FakeStore(), FakeStorage()
+    first, _, _ = photo(store, storage)
+    second, _, _ = photo(store, storage)
+    store.send({"job": "no_such_job"})
+    third, _, _ = photo(store, storage)
+
+    drain(make_worker(store, storage))
+
+    assert storage.emptied_ahead == [
+        [f"{first}/", f"{second}/"],
+        [f"{second}/"],
+        [],
+        [f"{third}/"],
+    ]
+
+
+def test_a_file_r2_would_not_delete_fails_its_own_photo_alone():
+    store, r2, photos = waiting(3)
+    stuck, keys, msg_id = photos[1]
+    r2.keep = {keys[2]: "InvalidRequest"}
+    worker = make_worker(store, Storage(r2, "bucket"))
+
+    drain(worker)
+
+    # Its rows stay and somebody hears of it. Marked done, the file would stay with nobody told.
+    assert list(r2.objects) == [keys[2]]
+    assert has_rows(store, stuck)
+    assert list(store.state.archived) == [msg_id]
+    # Failing ahead cost no try, so it had all three of its own.
+    assert store.state.archived[msg_id].read_ct == 3
+    assert [call["kind"] for call in worker.report.calls] == ["failed"]
+    assert not has_rows(store, photos[0][0]) and not has_rows(store, photos[2][0])
+
+
+def test_a_photo_read_again_is_deleted_alone():
+    """Ahead of a second try nothing else is risked: what stopped the worker may be the batch."""
+    store, storage = FakeStore(), FakeStorage()
+    _, _, msg_id = photo(store, storage)
+    photo(store, storage)
+    store.state.messages[msg_id].read_ct = 1
+
+    make_worker(store, storage).step()
+
+    assert storage.emptied_ahead == [[]]
+
+
+def test_deletions_waiting_together_leave_the_disk_too(tmp_path):
+    store, r2, photos = waiting(3)
+    space = photo_space(tmp_path)
+    for media_id, _, _ in photos:
+        space.write(f"{media_id}/upload.jpg", b"bytes")
+    # The disk goes first, or the copier could send the file again after R2 lost it (D-209).
+    r2.before_delete = lambda key: None if space.read(key) is None else 1 / 0
+
+    drain(make_worker(store, Storage(r2, "bucket", space)))
+
+    assert r2.objects == {}
+    assert space.objects() == []
+    assert store.state.messages == {}
+
+
+def test_what_was_emptied_ahead_is_forgotten_once_another_job_runs():
+    """A job that runs in between may have written a file, so the folder is listed again."""
+    r2 = FakeR2()
+    storage = Storage(r2, "bucket")
+    r2.objects = {"a/1": b"", "b/1": b""}
+    storage.empty_ahead(["a/", "b/"])
+    assert r2.objects == {}
+    storage.empty_ahead([])
+    r2.objects["b/2"] = b""
+    assert storage.empty("b/") == 1
+    assert r2.objects == {}
+
+
+def test_more_files_than_r2_takes_in_one_call_are_split():
+    r2 = FakeR2()
+    r2.objects = {f"a/{i}": b"" for i in range(1001)}
+    assert Storage(r2, "bucket").empty("a/") == 1001
+    assert [len(keys) for keys in r2.batches] == [1000, 1]
+
+
+def test_r2_refusing_a_file_for_now_is_an_outage():
+    r2 = FakeR2()
+    for code in ("InternalError", "SlowDown", "AccessDenied"):
+        r2.objects, r2.keep = {"a/1": b""}, {"a/1": code}
+        with pytest.raises(StorageUnavailable):
+            Storage(r2, "bucket").empty("a/")
+
+
+def test_an_empty_folder_asks_r2_to_delete_nothing():
+    r2 = FakeR2()
+    assert Storage(r2, "bucket").empty("a/") == 0
+    assert r2.batches == []

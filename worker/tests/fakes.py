@@ -454,6 +454,10 @@ class FakeStore:
             r["upload_key"] for r in rows if r["variant_version"] == 0 and r["deleted_at"] is None
         ]
 
+    def without_live(self, media_ids: list[UUID]) -> list[UUID]:
+        media = self.state.media
+        return [i for i in media_ids if i not in media or media[i]["deleted_at"] is not None]
+
     def delete(self, msg_id: int) -> None:
         self.fault("delete")
         self.state.messages.pop(msg_id, None)
@@ -739,6 +743,17 @@ class FakeStorage:
         self.probes = 0
         # What the loop last asked to fetch ahead, one entry per message.
         self.ahead: list[list[str]] = []
+        # The photos' folders the loop last asked to empty ahead, one entry per message.
+        self.emptied_ahead: list[list[str]] = []
+
+    def empty_ahead(self, prefixes: list[str]) -> None:
+        self.emptied_ahead.append(list(prefixes))
+
+    def empty(self, prefix: str) -> int:
+        keys = self.list(prefix)
+        for key in keys:
+            self.delete(key)
+        return len(keys)
 
     def read_ahead(self, keys: list[str], *, max_bytes: int | None = None) -> None:
         self.ahead.append(list(keys))
@@ -794,6 +809,10 @@ class FakeR2:
         # Keys whose PUT R2 answers with a 400.
         self.refuse: set[str] = set()
         self.before_delete: Any = lambda _key: None
+        # Every batch of keys one call deleted, and the keys it answers with an error code.
+        self.batches: list[list[str]] = []
+        self.keep: dict[str, str] = {}
+        self.listed: list[str] = []
 
     def _answer(self) -> None:
         if self.down:
@@ -824,8 +843,21 @@ class FakeR2:
         self.before_delete(Key)
         self.objects.pop(Key, None)
 
+    def delete_objects(self, *, Bucket: str, Delete: dict[str, Any]) -> dict[str, Any]:
+        self._answer()
+        keys = [item["Key"] for item in Delete["Objects"]]
+        assert 1 <= len(keys) <= 1000, "R2 takes 1 to 1,000 keys in one call"
+        self.batches.append(keys)
+        for key in keys:
+            if key not in self.keep:
+                self.before_delete(key)
+                self.objects.pop(key, None)
+        errors = [{"Key": k, "Code": self.keep[k], "Message": "no"} for k in keys if k in self.keep]
+        return {"Errors": errors} if errors else {}
+
     def list_objects_v2(self, *, Bucket: str, Prefix: str) -> dict[str, Any]:
         self._answer()
+        self.listed.append(Prefix)
         return {
             "IsTruncated": False,
             "Contents": [

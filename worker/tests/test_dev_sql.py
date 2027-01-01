@@ -1337,6 +1337,13 @@ def test_upload_keys_leave_out_photos_a_job_has_handled(conn, store, media_id):
     assert store.upload_keys([media_id]) == []
 
 
+def test_without_live_keeps_deleted_and_gone_photos_in_order(conn, store, media_id):
+    gone = uuid4()
+    assert store.without_live([gone, media_id]) == [gone]
+    conn.execute("update public.media set deleted_at = now() where id = %s", (media_id,))
+    assert store.without_live([media_id, gone]) == [media_id, gone]
+
+
 # --- S-40: attempt tokens, worker-only thumbnails, content_hash and dnp_shared (D-212) -------
 
 
