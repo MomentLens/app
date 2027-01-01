@@ -230,6 +230,7 @@ Entries marked ⚠ are ones where the team knowingly accepted a risk. Know these
 **Cost.** None practically. Both numbers are far above anything a demo will produce.
 **Amended (see D-102).** The 150 counts active Guests. The Admin and Photographers do not count.
 **Amended (see D-163).** Supabase runs self-hosted on the server now, so the free plan's numbers no longer apply. The pinned Realtime image defaults to 200 concurrent connections and 100 messages a second, and every message delivered to a phone counts toward the second. A full event's 150 Guests stay under the first. One photo published to all of them is 150 messages, over the second, and what happens then is Open.
+**Amended (see D-225).** The 150 no longer rests on Realtime's 200 connections, which S-67 removes. S-88 picks the new cap.
 
 ---
 
@@ -2494,6 +2495,14 @@ Changed since. These lines override the entry below:
 **Rule.** none in the spec or the handbook. The counts, the pass marks and the Mac's limits are in `docs/WorkSlices.md`, S-66's notes.
 **Cost.** The sockets are compared with a number from another day and another load. 14,000 phones is an estimate from memory use, about 4.6 GB of the Mac's 8, so the larger runs may measure the Mac or the home router.
 **Reopen if.** The 1,000 run misses a pass mark, or the Mac breaks before the server does.
+
+### D-225: 150 Guests stays until larger events are measured
+**Decision.** Amends D-33. The cap stays at 150 active Guests while S-67 removes Realtime. S-88 then tests 1,000 and 2,000 Guests in one event. If both runs pass, the cap becomes 2,000. If either fails, it becomes 500. Ukasha decided this on 2027-01-01, at S-67's read-back: "Test it with 1000, and then 2000. If any of them fails then drop to 500."
+**Why.** The cap was 500 until D-33 cut it to fit Realtime's connection limit, and that limit goes with Realtime. The live sockets held 8,400 phones on 2027-01-01, but never more than 150 in one event (`docs/Benchmarks.md` section 4.5). One published photo wakes every open phone in its event, and each then asks the API what changed, so the cost of a photo grows with the size of its event.
+**Rejected.** Raising the cap inside S-67, which puts a product change in a removal and ships a number nobody measured. Keeping 150 for good, whose reason is gone. Removing the cap, which leaves one event free to take the whole server.
+**Rule.** spec §4.17. S-88's pass marks are in `docs/WorkSlices.md`, S-88's notes.
+**Cost.** One more session on the dev server, and a load test that can fill one event past 150.
+**Reopen if.** 1,000 passes and 2,000 fails, which this rule answers with 500 although 1,000 was measured.
 
 ## Open items that are not decisions yet
 

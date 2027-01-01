@@ -340,7 +340,8 @@ From about 16 January 2027 (tentative), with the fall finals (25 January to 7 Fe
 | S-87 | **Stored photo counts**: a table that keeps the number of album-visible photos in each sub-event, kept right by triggers on `media`, and `list_album` and `list_changes` reading it in place of counting the event's photos on every first album page and every feed answer that carries changes | D-220, D-216, D-73, §4.9, arch §1 | U | S-57, S-62 |
 | S-65 | **The API on Bun**: Express, postgres.js and every route as they are, the runtime moved from Node to Bun 1.5.0 in `provision.sh`, `deploy.sh`, `verify.mjs`, `doctor.mjs` and CI, with every API test file, the RLS suite and every GET route giving the same answers on both | D-221, D-222, D-192, D-164, D-73, arch §1, HB §13 | U | S-62 |
 | S-66 | **Live sockets**: WebSocket pub/sub with an album topic per event and an own-uploads topic per Photographer, the membership and role check on subscribe, the socket closed on removal, block, role change and event deletion, LISTEN/NOTIFY carrying ids and change numbers only, the app woken to S-57's feed and catching up from its last number after a reconnect, and A/B step 4 against Supabase Realtime | D-224, D-223, D-192, D-222, D-73, §4.9, §4.10, arch §1 | U | S-65, S-57 |
-| S-67 | **Cutover from Realtime**: every API test file, the RLS suite and the negative tests with the live sockets in place, and the migration that drops the two SELECT policies and the `photo_unpublished` broadcast with the Realtime container | D-223, D-192, D-222, D-73, arch §1, HB §13.4 | U | S-66 |
+| S-67 | **Cutover from Realtime**: every API test file, the RLS suite and the negative tests with the live sockets in place, and the migration that drops the two SELECT policies and the `photo_unpublished` broadcast with the Realtime container, its two nginx routes, the function `active_event_role` and the two tables' publication entries | D-225, D-223, D-192, D-222, D-73, arch §1, arch §7, HB §13.3.1, HB §13.3.4, HB §13.4 | U | S-66 |
+| S-88 | **Larger events**: a load test that fills one event with 1,000 and then 2,000 Guests on the dev server, and the Guest cap set from the result in the API, the spec and the load test | D-225, D-33, D-224, D-102, §4.17 | U | S-67 |
 
 **S-60's part 1 shipped early** (D-207, measured on 2026-12-23): uploads fetched ahead and derived files sent side by side, stored faces read in binary, the album and uploader queries, the API's own link signer and remembered tokens. On the server, 10 photos in an event already holding 2,000 went from 34.9 to 11.0 s, and one API process from 49 to 264 album opens a second. Still to do: the disk store below, and whichever query S-32's measurements still name as slow.
 
@@ -391,6 +392,14 @@ From about 16 January 2027 (tentative), with the fall finals (25 January to 7 Fe
 **S-67 rewrites root invariant 14** in `AGENTS.md` to "RLS denies everything" in the same PR as the migration, and updates the stack list and `docs/ARCHITECTURE.md` §1 and §7.
 
 **S-67 stops on the stop date.** If its gate is not green by then, Express ships, the branch stays unmerged, and S-67's issue closes with the reason, which lets Phase 13 start (D-192).
+
+**S-67 takes Realtime off the dev server before it merges**, in one session from `feat/s-67`: the migration, the deploy, then `provision.sh`. Ukasha chose this on 2027-01-01, so that the gate is proved on the real server. Bringing Realtime back after that needs a new migration (D-116).
+
+**S-88's rule** (D-225). Every phone is in one event. 1,000 runs first, then 2,000. Each run uses S-66's three marks: no update is lost, delivery has a P95 of 508 ms or less, and the API's P95 is under 300 ms. Both pass: the cap becomes 2,000. Either fails: it becomes 500, and a run at 500 has to meet the marks before that ships. Nothing waits on S-88, Phase 13 included.
+
+**S-88's load test needs two changes first.** `loadtest/lib/plan.mjs` never puts more than 150 Guests in an event, and the API refuses the 151st, so the branch raises both for the test and runs on the dev server alone. The home network stopped new connections at about 1,850 phones in S-66 (`docs/Benchmarks.md` section 4.5), so the 2,000 run sends its live connections over SSH, as the 8,400 run did. That script was never in git and has to be written again.
+
+**S-88 also looks at what else grows with an event's Guests**: the attendee and join-request lists, and the push notices that go to every member. The cap of 2,000 photos an event stays (spec §4.17).
 
 ---
 
@@ -586,7 +595,7 @@ Ranked by impact, highest first. Nobody had started any of these on 2026-12-25. 
     - It should refuse, or at least say so, when the branch holds a migration the database lacks. `server.mjs` compares the two only in `migrate`, so the blur-job migration was forgotten after PR 334 merged. On 29 November, the day of the avatar migration, 52 profile requests failed with a database column error.
     - When `/health` does not answer, `deploy.sh` stops and leaves the broken version running. It should go back to the previous commit and restart.
 20. **Compress the API's answers.** nginx compresses HTML only. With JSON added, an album page goes from 15.2 to 2.6 KB and 50 image links from 30.8 to 4.0 KB, for under 0.1 ms, measured on 2026-12-23. HTTP/2 is off too, and nobody has measured what it would save. `provision.sh` never changes an nginx file that exists, so the live one needs the same edit by hand. (S-41)
-21. **Close Realtime to people who are not signed in.** The app's public key is enough to open a channel, send messages on it and take connections, and the server allows 200 in all. One laptop could stop every phone's live updates. It cannot read a photo or an event. Members' phones also receive `content_hash`, `upload_key` and `public_key` with each `media` change. S-66 removes both. (S-66)
+21. **Close Realtime to people who are not signed in.** The app's public key is enough to open a channel, send messages on it and take connections, and the server allows 200 in all. One laptop could stop every phone's live updates. It cannot read a photo or an event. Members' phones also receive `content_hash`, `upload_key` and `public_key` with each `media` change. S-67 removes both. (S-67)
 22. **Turn on GitHub's free protections**: secret scanning, push protection and Dependabot, all off on a public repo. Pin actions by commit, as `setup-uv` is. (S-41)
 23. **Keep unfixed security holes out of public files.** Issues 303 to 307 and `audits/2026-12-delta/` describe some. Use GitHub's private advisories for new ones. (Ukasha)
 
