@@ -1079,8 +1079,9 @@ export async function getAlbumStatus(
 
 // PUT /events/{eventId}/album, for the event's Admin only (D-161). The store is called only after
 // the check, so a refused caller changes nothing. A repeat sets the same state again, and an
-// archived event takes it (D-142). Each write reaches open phones through Realtime on event, which
-// makes them refetch the event; pre-flight reads the state on every call (D-122).
+// archived event takes it (D-142). Each write reaches open phones as a change on the live
+// connection, which makes them refetch the event; pre-flight reads the state on every call
+// (D-122, D-223).
 //
 // Album Lifecycle goes to every active member but the Admin, and only when the write changed the
 // state, an archived event included (arch:event, D-186).
@@ -1153,7 +1154,8 @@ const LIFECYCLE_REFUSAL = "Only the event's Admin deletes or archives it";
 // window's, so the Admin's repeat inside the 14 days answers the time already set rather than 404,
 // and a repeat from day 15 is 404 like every other request. A Guest of a deleted event gets 403
 // wrong_role, a Photographer 404. Deleting an archived event, or one in progress, is allowed
-// (spec §5.6). The phone refetches into the deleted state on the Realtime update this write makes.
+// (spec §5.6). The phone refetches into the deleted state on the live change this write makes
+// (D-223).
 // Album Lifecycle goes to every active Guest, and to no Photographer, only when this call set
 // deleted_at, so a repeat sends nothing (D-185, D-186).
 export async function deleteEvent(

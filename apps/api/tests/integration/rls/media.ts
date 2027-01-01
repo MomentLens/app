@@ -1,4 +1,4 @@
-// RLS and SQL tests for media uploads, album queries, Realtime SELECT policy, flags, and deletes.
+// RLS and SQL tests for media uploads, album queries, flags, and deletes.
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { describe, expect } from '@jest/globals';
@@ -1475,7 +1475,7 @@ export function registerMediaRlsTests(ctx: RlsEventHarness): void {
       return { event, subEventId: found.id };
     }
 
-    it('enforces active_event_role and the media SELECT policy for Realtime across roles and statuses', async () => {
+    it("shows no client a media row, whatever their role and whatever the photo's state", async () => {
       const [a, g, p, pen, blk, rem, out] = await Promise.all([
         createNamedUser('Admin'),
         createNamedUser('Guest'),
@@ -1624,57 +1624,40 @@ export function registerMediaRlsTests(ctx: RlsEventHarness): void {
       ]);
       expect(seeded.error).toBeNull();
 
-      // Non-member, pending, blocked, removed, outsider: receive NOTHING (empty array)
-      for (const user of [pen, blk, rem, out]) {
+      // media_select_realtime existed for Realtime alone, and S-67 dropped both (D-225). `media`
+      // has no policy now, so every client reads an empty table: the Admin, the Guest and the
+      // Photographer included, published photos, their own unprocessed ones and soft-deleted ones
+      // alike. The album comes from the API (root invariant 14).
+      const seededIds = [
+        unfinishedId,
+        adminUnprocessedId,
+        guestUnprocessedId,
+        adminPublishedId,
+        photoPublishedId,
+        softDeletedId,
+      ];
+      for (const user of [a, g, p, pen, blk, rem, out]) {
         const client = await signedInClient(user);
         const res = await client.from('media').select('id').eq('event_id', event.id);
         expect(res.error).toBeNull();
         expect(res.data).toEqual([]);
+        // Asked for by id, one at a time, in case a filter hid a row the policy would have shown.
+        for (const id of seededIds) {
+          const one = await client.from('media').select('id').eq('id', id);
+          expect(one.error).toBeNull();
+          expect(one.data).toEqual([]);
+        }
       }
+      const fromAnon = await anon.from('media').select('id').eq('event_id', event.id);
+      expect(fromAnon.error).toBeNull();
+      expect(fromAnon.data).toEqual([]);
 
-      // Guest sees:
-      // - guestUnprocessedId (their own unprocessed row)
-      // - adminPublishedId (published row)
-      // - photoPublishedId (published row)
-      // - softDeletedId (soft delete reaches members)
-      // But NOT:
-      // - unfinishedId (no uploaded_at)
-      // - adminUnprocessedId (another user's unprocessed row)
-      const guestClient = await signedInClient(g);
-      const guestRes = await guestClient.from('media').select('id').eq('event_id', event.id);
-      expect(guestRes.error).toBeNull();
-      const guestIds = new Set(guestRes.data!.map((r: { id: string }) => r.id));
-      expect(guestIds.has(guestUnprocessedId)).toBe(true);
-      expect(guestIds.has(adminPublishedId)).toBe(true);
-      expect(guestIds.has(photoPublishedId)).toBe(true);
-      expect(guestIds.has(softDeletedId)).toBe(true);
-      expect(guestIds.has(unfinishedId)).toBe(false);
-      expect(guestIds.has(adminUnprocessedId)).toBe(false);
-
-      // Photographer sees ONLY their own uploads:
-      // - photoPublishedId
-      // But NOT adminPublishedId, guestUnprocessedId, softDeletedId, etc.
-      const photoClient = await signedInClient(p);
-      const photoRes = await photoClient.from('media').select('id').eq('event_id', event.id);
-      expect(photoRes.error).toBeNull();
-      expect(photoRes.data!.map((r: { id: string }) => r.id)).toEqual([photoPublishedId]);
-
-      // Admin sees:
-      // - adminUnprocessedId (own unprocessed)
-      // - adminPublishedId
-      // - photoPublishedId
-      // - softDeletedId
-      // But NOT unfinishedId or guestUnprocessedId
-      const adminClient = await signedInClient(a);
-      const adminRes = await adminClient.from('media').select('id').eq('event_id', event.id);
-      expect(adminRes.error).toBeNull();
-      const adminIds = new Set(adminRes.data!.map((r: { id: string }) => r.id));
-      expect(adminIds.has(adminUnprocessedId)).toBe(true);
-      expect(adminIds.has(adminPublishedId)).toBe(true);
-      expect(adminIds.has(photoPublishedId)).toBe(true);
-      expect(adminIds.has(softDeletedId)).toBe(true);
-      expect(adminIds.has(unfinishedId)).toBe(false);
-      expect(adminIds.has(guestUnprocessedId)).toBe(false);
+      // The rows are really there: the API's login reads all six.
+      const present = await admin.from('media').select('id').eq('event_id', event.id);
+      expect(present.error).toBeNull();
+      expect(new Set((present.data as { id: string }[]).map((r) => r.id))).toEqual(
+        new Set(seededIds),
+      );
     });
 
     it('protects list_album and list_uploaders from publishable key and authenticated clients', async () => {

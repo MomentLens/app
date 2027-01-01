@@ -2196,16 +2196,6 @@ export const BUGS = [
     tests: 'refuses a blocked person',
   },
   {
-    id: 'sql-role-admits-pending',
-    inv: [14],
-    surface: 'rls',
-    what: 'The Realtime policies count a pending member as a member',
-    fn: 'active_event_role',
-    find: "and m.status = 'active'",
-    put: "and m.status in ('active','pending')",
-    tests: 'enforces active_event_role',
-  },
-  {
     id: 'sql-complete-publishes',
     inv: [1],
     what: 'Completion publishes the photo before the worker has seen it',
@@ -2637,79 +2627,6 @@ export const BUGS = [
     tests: 'for 14 days|either side of day 14',
   },
   {
-    id: 'sql-policy-unprocessed',
-    inv: [1, 14],
-    surface: 'rls',
-    what: 'Realtime sends a Guest unprocessed photos',
-    policy: 'media_select_realtime',
-    find: "when 'guest' then processed_at is not null or uploader_user_id = auth.uid()",
-    put: "when 'guest' then true",
-    tests: 'enforces active_event_role',
-  },
-  {
-    id: 'sql-policy-admin-unprocessed',
-    inv: [1, 14],
-    surface: 'rls',
-    what: 'Realtime sends the Admin unprocessed photos',
-    policy: 'media_select_realtime',
-    find: "when 'admin' then processed_at is not null or uploader_user_id = auth.uid()",
-    put: "when 'admin' then true",
-    tests: 'enforces active_event_role',
-  },
-  {
-    id: 'sql-policy-photographer',
-    inv: [14],
-    surface: 'rls',
-    what: 'Realtime sends a Photographer every photo',
-    policy: 'media_select_realtime',
-    find: "when 'photographer' then uploader_user_id = auth.uid()",
-    put: "when 'photographer' then true",
-    tests: 'enforces active_event_role',
-  },
-  {
-    id: 'sql-policy-unfinished',
-    inv: [14],
-    surface: 'rls',
-    what: 'Realtime sends photos whose upload never finished',
-    policy: 'media_select_realtime',
-    find: `uploaded_at is not null
-    and (`,
-    put: `true
-    and (`,
-    tests: 'enforces active_event_role',
-  },
-  {
-    id: 'sql-policy-anyone',
-    inv: [14],
-    surface: 'rls',
-    what: 'Realtime sends photos to people outside the event',
-    policy: 'media_select_realtime',
-    find: 'else false',
-    put: 'else true',
-    tests: 'enforces active_event_role',
-  },
-  {
-    id: 'sql-policy-event-anyone',
-    inv: [14],
-    surface: 'rls',
-    what: 'Realtime sends every event to everyone',
-    policy: 'event_select_realtime',
-    find: 'public.active_event_role(id) is not null',
-    put: 'true',
-    tests: 'shows an event row to its active members only',
-  },
-  {
-    id: 'sql-role-any-user',
-    inv: [14],
-    surface: 'rls',
-    what: "The policies take someone else's membership for the caller's",
-    fn: 'active_event_role',
-    find: `    and m.user_id = auth.uid()
-`,
-    put: '',
-    tests: 'enforces active_event_role',
-  },
-  {
     id: 'sql-membership-readable',
     inv: [14],
     surface: 'rls',
@@ -2718,7 +2635,7 @@ export const BUGS = [
       'create policy extra_leak on public.membership for select to authenticated using (true);',
     undo: 'drop policy extra_leak on public.membership;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-invite-readable',
@@ -2728,7 +2645,7 @@ export const BUGS = [
     plant: 'create policy extra_leak on public.invite for select to authenticated using (true);',
     undo: 'drop policy extra_leak on public.invite;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-venue-readable',
@@ -2738,7 +2655,7 @@ export const BUGS = [
     plant: 'create policy extra_leak on public.venue for select to authenticated using (true);',
     undo: 'drop policy extra_leak on public.venue;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-subject-own-row',
@@ -2749,7 +2666,7 @@ export const BUGS = [
       'create policy extra_leak on public.subject for select to authenticated using (user_id = auth.uid());',
     undo: 'drop policy extra_leak on public.subject;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-reference-own-rows',
@@ -2760,7 +2677,7 @@ export const BUGS = [
       'create policy extra_leak on public.face_reference for select to authenticated using (exists (select 1 from public.subject s where s.id = subject_id));',
     undo: 'drop policy extra_leak on public.face_reference;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-profile-own-update',
@@ -2771,7 +2688,7 @@ export const BUGS = [
       'create policy extra_leak on public.profile for update to authenticated using (user_id = auth.uid());',
     undo: 'drop policy extra_leak on public.profile;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-membership-own-update',
@@ -2782,7 +2699,7 @@ export const BUGS = [
       'create policy extra_leak on public.membership for update to authenticated using (user_id = auth.uid());',
     undo: 'drop policy extra_leak on public.membership;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-media-own-update',
@@ -2793,7 +2710,7 @@ export const BUGS = [
       'create policy extra_leak on public.media for update to authenticated using (uploader_user_id = auth.uid());',
     undo: 'drop policy extra_leak on public.media;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-blur-region-readable',
@@ -2804,7 +2721,7 @@ export const BUGS = [
       'create policy extra_leak on public.manual_blur_region for select to authenticated using (true);',
     undo: 'drop policy extra_leak on public.manual_blur_region;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-photo-flag-readable',
@@ -2815,7 +2732,7 @@ export const BUGS = [
       'create policy extra_leak on public.photo_flag for select to authenticated using (true);',
     undo: 'drop policy extra_leak on public.photo_flag;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-verification-insert',
@@ -2826,7 +2743,7 @@ export const BUGS = [
       'create policy extra_leak on public.venue_verification for insert to authenticated with check (user_id = auth.uid());',
     undo: 'drop policy extra_leak on public.venue_verification;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-face-rls-off',
@@ -2836,7 +2753,7 @@ export const BUGS = [
     plant: 'alter table public.face disable row level security;',
     undo: 'alter table public.face enable row level security;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-dnp-subject-rls-off',
@@ -2846,7 +2763,7 @@ export const BUGS = [
     plant: 'alter table public.dnp_subject disable row level security;',
     undo: 'alter table public.dnp_subject enable row level security;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-activate-dnp-client',
@@ -2866,7 +2783,7 @@ export const BUGS = [
     plant: 'grant execute on function public.list_people(uuid, uuid) to authenticated;',
     undo: 'revoke execute on function public.list_people(uuid, uuid) from authenticated;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-enqueue-reprocess-client',
@@ -2876,7 +2793,7 @@ export const BUGS = [
     plant: 'grant execute on function public.enqueue_reprocess(uuid, uuid) to authenticated;',
     undo: 'revoke execute on function public.enqueue_reprocess(uuid, uuid) from authenticated;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-delete-media-client',
@@ -2886,7 +2803,7 @@ export const BUGS = [
     plant: 'grant execute on function public.delete_media(uuid, uuid) to authenticated;',
     undo: 'revoke execute on function public.delete_media(uuid, uuid) from authenticated;',
     tests:
-      'two SELECT policies|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
+      'no policy at all|neither|no rows|blocks|denies|refuses direct|keeps the new functions|publishable key|gives the app keys',
   },
   {
     id: 'sql-album-count-shared-person',

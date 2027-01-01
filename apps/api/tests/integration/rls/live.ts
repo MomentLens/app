@@ -198,14 +198,14 @@ export function registerLiveRlsTests(ctx: RlsEventHarness): void {
       ]);
     });
 
-    it('adds no policy: phones still read two tables and no more (root invariant 14)', async () => {
+    // S-66 added the notices while Realtime's two policies were still there, so this checked that it
+    // added no third one. S-67 dropped both with Realtime, and the live connection checks the
+    // membership itself, so the answer is now no policy at all (D-223, D-225).
+    it('adds no policy: phones read no table at all (root invariant 14)', async () => {
       const rows = await owner`
         select tablename, cmd from pg_catalog.pg_policies
         where schemaname = 'public' order by tablename`;
-      expect([...rows]).toEqual([
-        { tablename: 'event', cmd: 'SELECT' },
-        { tablename: 'media', cmd: 'SELECT' },
-      ]);
+      expect([...rows]).toEqual([]);
     });
   });
 }
