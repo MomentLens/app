@@ -31,7 +31,7 @@ A slice is not done when the screen renders. It is done when all of these are tr
 
 - [ ] **Schema.** zod schema in `packages/shared-types`, in its own PR at the bottom of the slice's code stack, unless the card says the slice has no schema stage (D-116, D-146)
 - [ ] **RLS.** RLS policy written, or noted as not applicable. Only `media` and `event` have one; everything else is enforced in the service layer (D-73)
-- [ ] **Negative tests.** A negative test for each human-read surface the slice touches (an RLS policy, the image-serving endpoint's authorization check, the upload queue's state machine, auth and invite-token handling), and a negative authorization test for every new endpoint: another user, another event, the wrong role (D-68, D-73)
+- [ ] **Negative tests.** A negative test for each human-read surface the slice touches (an RLS policy, the image-serving endpoint's authorization check, the upload queue's state machine, auth and invite-token handling, the live socket's subscribe check), and a negative authorization test for every new endpoint: another user, another event, the wrong role (D-68, D-73)
 - [ ] **States.** Loading, empty, and error states exist beside the happy path (Handbook §15)
 - [ ] **Device.** Works on a physical device, not only a simulator, if it touches camera, GPS, or the queue (Handbook §10)
 - [ ] **Opens.** The slice's head, run on the Pixel or the iOS simulator against the dev server, opens to its first screen and signs in with a test account, so nobody is left without a working app until a later slice lands. `n/a` only for a slice that changes nothing under `apps/mobile`, `apps/api`, `packages/shared-types` or `supabase/migrations` (D-201)
@@ -425,7 +425,7 @@ From about 1 April 2027 (tentative), with the Phase III document week (8 to 15 A
 
 # Phase 14: distributed compute
 
-From the end of April to the 16 May freeze (tentative). D-194 holds the rules. Remote machines only compute: Postgres stays on the server's loopback, and S-78's task endpoint gets a human read like the four surfaces in `AGENTS.md`.
+From the end of April to the 16 May freeze (tentative). D-194 holds the rules. Remote machines only compute: Postgres stays on the server's loopback, and S-78's task endpoint gets a human read like the five surfaces in `AGENTS.md`.
 
 | ID | Slice | Spec | Owner | Depends on |
 |---|---|---|---|---|

@@ -456,7 +456,7 @@ It repeats no account-wide setting, because a switch on an event's screen reads 
 │      in My Media → pre-flight (SHA-256 dedup + server-side verification)    │
 │      → direct to R2 via presigned URL → pgmq job → FastAPI worker (detect,  │
 │      embed, write public + per-subject variants) → processed_at is set and  │
-│      the row becomes album-visible → Realtime updates every device          │
+│      the row becomes album-visible → the API wakes every open phone         │
 │                          ↓                                                  │
 │  [5] PHOTOGRAPHER DELIVERY (typically post-event, often the same night)     │
 │      Photographer uploads through the identical pipeline, exempt only from  │

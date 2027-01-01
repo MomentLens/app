@@ -80,7 +80,7 @@ These five fail silently when they are wrong, so a person reads them and each ha
 - The image-serving endpoint's authorization check
 - The upload queue's state machine
 - Auth and invite-token handling
-- The live socket's subscribe check, once S-66 builds it (D-192, D-223)
+- The live socket's subscribe check, `apps/api/src/live/` (D-192, D-223)
 
 ---
 

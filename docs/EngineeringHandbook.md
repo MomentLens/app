@@ -949,7 +949,7 @@ Reading the codebase is a separate activity on its own schedule. Phase 17 reserv
 
 **Rule 1: the dangerous surfaces get read before they merge.**
 
-The list: any RLS policy, the image-serving endpoint's authorization check, the upload queue's state machine, and auth or invite-token handling. Nothing outside that list requires it (D-68).
+The list: any RLS policy, the image-serving endpoint's authorization check, the upload queue's state machine, auth or invite-token handling, and the live socket's subscribe check. Nothing outside that list requires it (D-68, D-223).
 
 Agents write plausible SQL. Plausible RLS is the worst possible failure mode, because a policy that is subtly too permissive looks identical to a correct one and does not throw an error. It just quietly returns rows it should not. The same is true of an authorization check that derives identity from the wrong place.
 
