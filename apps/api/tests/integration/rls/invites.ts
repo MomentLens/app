@@ -699,6 +699,49 @@ export function registerInviteRlsTests(ctx: RlsEventHarness): void {
       await expect(activeGuests(event.id)).resolves.toBe(2);
     });
 
+    it("does not count another event's Guests toward the cap", async () => {
+      const [a, g1, g2, g3] = [
+        await createNamedUser(),
+        await createNamedUser(),
+        await createNamedUser(),
+        await createNamedUser(),
+      ];
+      const [full, other] = [await createdEvent(a.id), await createdEvent(a.id)];
+      await addMember(full.id, g1.id, 'guest', 'active');
+      await addMember(full.id, g2.id, 'guest', 'active');
+      const { guest } = await liveInvites(other.id);
+      await expect(invites.join(g3.id, { token: guest.token }, 1)).resolves.toMatchObject({
+        outcome: 'created',
+      });
+      await expect(activeGuests(other.id)).resolves.toBe(1);
+      await expect(activeGuests(full.id)).resolves.toBe(2);
+    });
+
+    // An event can hold more Guests than the cap if the cap is ever lowered (D-142, D-226).
+    it('admits nobody to an event already above the cap, and removes nobody', async () => {
+      const [a, g1, g2, x] = [
+        await createNamedUser(),
+        await createNamedUser(),
+        await createNamedUser(),
+        await createNamedUser(),
+      ];
+      const event = await createdEvent(a.id, request({ approvalMode: 'manual' }));
+      await addMember(event.id, g1.id, 'guest', 'active');
+      await addMember(event.id, g2.id, 'guest', 'active');
+      await addMember(event.id, x.id, 'guest', 'pending');
+      await expect(
+        store.updateSettings(event.id, { approvalMode: 'auto' }, 1),
+      ).resolves.toMatchObject({ outcome: 'updated', admitted: 0 });
+      await expect(membershipRow(event.id, x.id)).resolves.toMatchObject({ status: 'pending' });
+      const { guest } = await liveInvites(event.id);
+      const late = await createNamedUser();
+      await expect(invites.join(late.id, { token: guest.token }, 1)).resolves.toEqual({
+        outcome: 'full',
+      });
+      await expect(membershipRow(event.id, late.id)).resolves.toBeNull();
+      await expect(activeGuests(event.id)).resolves.toBe(2);
+    });
+
     it('lets exactly one of two joins in when one place is left', async () => {
       const [a, g1, g2, g3] = [
         await createNamedUser(),
@@ -2014,7 +2057,7 @@ export function registerInviteRlsTests(ctx: RlsEventHarness): void {
         await createNamedUser('Photographer'),
       ];
       const event = await createdEvent(a.id, request({ approvalMode: 'manual' }));
-      // CAP - 1 active Guests, then two pending Guests: the 149-plus-2 case at a cap of 3.
+      // CAP - 1 active Guests, then two pending Guests: the 1,499-plus-2 case at a cap of 3.
       await addMember(event.id, x.id, 'guest', 'active');
       await addMember(event.id, y.id, 'guest', 'active');
       await addRequest(event.id, g1.id, 'guest');

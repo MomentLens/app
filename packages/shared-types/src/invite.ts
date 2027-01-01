@@ -125,8 +125,8 @@ export type JoinEventRequest = z.infer<typeof JoinEventRequest>;
  * - A 404 `not_found` when the invite died after Join Confirmation showed it, and the app shows
  *   Join Error.
  * - A 403 `blocked` when the Admin blocked the caller, and the app shows Join Blocked (D-115).
- * - A 422 `event_full` when the caller would be the 151st `active` Guest, shown inline on Join
- *   Confirmation. A Photographer does not count, and a request to a `manual` event past 150 is
+ * - A 422 `event_full` when the caller would be the 1,501st `active` Guest, shown inline on Join
+ *   Confirmation. A Photographer does not count, and a request to a `manual` event past 1,500 is
  *   let in as `pending`, because the cap applies at approval (spec §4.17).
  * - A 403 `consent_required` when the caller has not accepted `PRIVACY_POLICY_VERSION` (D-213).
  * - A 429 `rate_limited` when the caller exceeds the per-account join rate limit (D-213).

@@ -5,7 +5,7 @@ import { ApiError } from './errors';
 
 // In-memory sliding-window rate limits (backlog #6, Q8, D-213 amending D-115).
 //
-// - Failed invite lookups count per IP, so guessing codes is slow and 150 guests opening a valid
+// - Failed invite lookups count per IP, so guessing codes is slow and 1,500 guests opening a valid
 //   invite over a venue's Wi-Fi do not count. Past the limit every lookup from that address waits,
 //   valid ones included, because only the lookup itself can tell them apart.
 // - Authenticated writes count per account (req.user.id), never per IP, so one guest on shared

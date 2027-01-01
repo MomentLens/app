@@ -214,7 +214,7 @@ it('lists pending requests with null avatars, the places left, and no avatar rea
       },
     ],
     nextCursor: null,
-    guestPlacesLeft: 138,
+    guestPlacesLeft: 1488,
   });
   expect(list).toHaveBeenCalledWith(EVENT, ADMIN, null);
   expect(presignGet).not.toHaveBeenCalled();
@@ -263,9 +263,10 @@ it('presigns non-DNP pending avatars and hides a DNP returning requester avatar 
 });
 
 it.each([
-  [150, 0],
-  [151, 0],
-  [0, 150],
+  [1499, 1],
+  [1500, 0],
+  [1501, 0],
+  [0, 1500],
 ])('answers %i active Guests with %i places left', async (activeGuests, left) => {
   list.mockResolvedValueOnce({ outcome: 'listed', activeGuests, rows: [] });
   const body = ListPendingRequestsResponse.parse(await (await send(listing, 'admin')).json());
@@ -390,7 +391,7 @@ describe.each(writes)('$name outcomes', (action) => {
       ADMIN,
       action.name,
       [{ userId: TARGET, expected: { id: ROW, version: '1' } }],
-      150,
+      1500,
     );
   });
 });
@@ -414,7 +415,7 @@ it('approves a batch and returns each active membership without a profile', asyn
       { userId: TARGET, expected: { id: ROW, version: '1' } },
       { userId: SECOND, expected: { id: SECOND, version: '7' } },
     ],
-    150,
+    1500,
   );
   expect(presignGet).not.toHaveBeenCalled();
 });

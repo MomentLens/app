@@ -11,6 +11,13 @@ export const MAX_SOCKETS_PER_ACCOUNT = 10;
 // A phone that stops reading leaves its messages in the API's memory. Past this it is cut off.
 export const MAX_UNSENT_BYTES = 64 * 1024;
 
+// One photo makes every phone in the event ask the API what changed. Each waits a random part of this
+// long for every phone open there, 0.3 s at 150 and 3 s at 1,500, so they do not all ask at once
+// (D-227). The limit is the wait at the Guest cap. Connections are counted, not people, and one
+// account may hold ten.
+export const WAIT_MS_PER_PHONE = 2;
+export const MAX_LONGEST_WAIT_MS = 3000;
+
 // How many memberships one statement checks after the API's link to Postgres returns.
 const RECHECK_BATCH = 1000;
 
@@ -122,14 +129,21 @@ export function createHub({
     }
   }
 
-  function tell(connection: Connection, notice: LiveNotice) {
+  // Worked out once for each notice and sent to everyone who hears it, so it never depends on who is
+  // listening (root invariant 4). A phone whose membership is still being read does not count.
+  function longestWait(eventId: string): number {
+    let phones = 0;
+    for (const connection of byEvent.get(eventId) ?? [])
+      if (connection.socket !== null) phones += 1;
+    return Math.min(phones * WAIT_MS_PER_PHONE, MAX_LONGEST_WAIT_MS);
+  }
+
+  function tell(connection: Connection, notice: LiveNotice, longestWaitMs: number) {
     if (notice.kind === 'event') {
       send(connection, EVENT);
     } else if (notice.kind === 'media') {
       if (connection.role === 'photographer' && notice.uploaderId !== connection.userId) return;
-      // 0 asks at once, as before the field. S-88's api build sets it from the event's open
-      // connections (D-227).
-      send(connection, { type: 'changes', changeNumber: notice.changeNumber, longestWaitMs: 0 });
+      send(connection, { type: 'changes', changeNumber: notice.changeNumber, longestWaitMs });
     }
   }
 
@@ -150,8 +164,9 @@ export function createHub({
     if (connection.behind) {
       connection.behind = false;
       send(connection, CATCH_UP);
-    } else {
-      for (const notice of held) tell(connection, notice);
+    } else if (held.length > 0) {
+      const wait = longestWait(connection.eventId);
+      for (const notice of held) tell(connection, notice, wait);
     }
   }
 
@@ -180,6 +195,7 @@ export function createHub({
     },
 
     receive(notice) {
+      const wait = notice.kind === 'media' ? longestWait(notice.eventId) : 0;
       // A copy, because closing a connection takes it out of the set.
       for (const connection of [...(byEvent.get(notice.eventId) ?? [])]) {
         if (notice.kind === 'membership' && notice.userId !== connection.userId) continue;
@@ -192,7 +208,7 @@ export function createHub({
           const { accessChanged, eventDeleted } = LIVE_CLOSE;
           close(connection, notice.kind === 'membership' ? accessChanged : eventDeleted);
         } else if (!connection.behind) {
-          tell(connection, notice);
+          tell(connection, notice, wait);
         }
       }
     },

@@ -39,7 +39,7 @@ export type ListPendingRequestsRequest = z.infer<typeof ListPendingRequestsReque
  * GET /events/{eventId}/join-requests. An empty page is valid and `nextCursor: null` ends
  * pagination.
  *
- * `guestPlacesLeft` is how many more Guests the event can make `active` under the 150 cap when
+ * `guestPlacesLeft` is how many more Guests the event can make `active` under the 1,500 cap when
  * this page was read, never below 0. The Admin and Photographers do not count (spec §4.17,
  * D-102). The app shows it after an approve answers 422 `event_full`, because the error body has
  * no room for it (D-144).
@@ -83,7 +83,7 @@ const PendingRequestTargets = z
  *
  * - A target with no row in this event, one that is not `pending`, the Admin included, or a stale
  *   `expectedVersion` refuses the batch with 409 `membership_changed`.
- * - Guests that would take the event past 150 `active` Guests refuse it with 422 `event_full`.
+ * - Guests that would take the event past 1,500 `active` Guests refuse it with 422 `event_full`.
  *   Photographers do not count (D-102).
  * - A duplicate `userId`, or more than 50 targets, is 400 `invalid_request`.
  * - A refusal writes nothing. The app refetches the list after a 409, a 422 or an uncertain

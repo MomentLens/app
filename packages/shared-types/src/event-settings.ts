@@ -62,7 +62,7 @@ export type GetEventSettingsResponse = z.infer<typeof GetEventSettingsResponse>;
  *   never changes, the cover has its own two endpoints, and S-31 opens the album.
  * - An empty `description` clears it.
  * - `approvalMode: 'auto'` on a `manual` event admits every pending Photographer, then pending
- *   Guests oldest `requested_at` first until the event holds 150 `active` Guests. The rest stay
+ *   Guests oldest `requested_at` first until the event holds 1,500 `active` Guests. The rest stay
  *   `pending`. Switching to `manual` changes no membership (D-142).
  * - The app sends only the fields the Admin changed. It never queues the PATCH, two of the
  *   Admin's phones resolve as last write wins, and an archived event takes one (D-121, D-100).

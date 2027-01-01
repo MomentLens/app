@@ -104,7 +104,7 @@ export type ListAttendeesResponse = z.infer<typeof ListAttendeesResponse>;
  * Every mutation requires the target's loaded `accessVersion` as `expectedVersion`. An absent
  * target in this event is 404 `not_found`, a protected Admin target is 400 `invalid_request`,
  * and a non-active target or stale version is 409 `membership_changed`. A refusal writes
- * nothing. Photographer-to-Guest at the 150 Guest cap answers 422 `event_full` unchanged.
+ * nothing. Photographer-to-Guest at the 1,500 Guest cap answers 422 `event_full` unchanged.
  *
  * A matching-version same-role request succeeds without advancing the version. A completed
  * change invalidates its old token. The app never queues a mutation or retries one whose result
