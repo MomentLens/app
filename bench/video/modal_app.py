@@ -100,10 +100,10 @@ class One(Work):
 def drive(request: dict) -> list[dict]:
     """Sends every task at once and waits for all. Each time is from the request to its answer,
     which comes after the last file is in R2."""
-    worker = modal.Cls.from_name(APP, request.get("cls", "Five"))()
-    method = getattr(worker, request.get("method", "clip"))
+    found = modal.Cls.from_name(APP, request.get("cls", "Five"))
     # The server's worker keeps its connection to Modal open, so making one is not on the clock.
-    worker.hydrate()
+    found.hydrate()
+    method = getattr(found(), request.get("method", "clip"))
     begun = time.monotonic()
 
     def one(task: dict) -> dict:
