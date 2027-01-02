@@ -2166,6 +2166,7 @@ Changed since. These lines override the entry below:
 **Why.** A video published without the photo treatment shows the face Do Not Publish exists to hide. HEVC is about a third smaller than H.264 at the same quality and decodes in hardware on about 96% of phones (2024 data), every iPhone since the A9 chip among them. AV1 decodes in hardware only on recent phones, on iPhone from the 15 Pro.
 **Rejected.** Video only in events with no Do Not Publish subject. Video visible only to its uploader and the Admin. H.264, which plays everywhere but costs a third more data. AV1. HLS, which needs a signed playlist per viewer per version and adds nothing for clips of 60 s. Re-encoding or trimming on the phone.
 **Cost.** N+1 HEVC encodes per clip, and about 1,800 detections for a 60 s clip on the GPU, which S-68 times. On the CPU, an unmeasured estimate is 1 to 2 minutes per 1080p version on the VM. Apple's players reject an HEVC MP4 tagged `hev1`, which is ffmpeg's default, and no real iPhone checks this before demo day, so the simulator is the only guard. A phone set to record 4K has every clip rejected until its owner switches to 1080p.
+**Amended (see D-228).** CSRT is not in the worker's `opencv-python-headless` 5.1.0.95. `opencv-contrib-python-headless` at the same version has it, and S-74 asks for that change.
 **Reopen if.** S-68 measures the CPU path at over 10 minutes for a clip with two subjects, or a phone the team tests fails to play HEVC.
 
 ### D-194: Workers share the load, and remote machines only compute
@@ -2187,6 +2188,7 @@ Changed since. These lines override the entry below:
 **Rejected.** Remote workers connecting to Postgres directly over TLS with their own roles, which this entry chose on 2026-12-04: it opened the database holding face embeddings to the internet. A lease API inside the Express API, which moves every commit into the API. Every worker taking every job at all times, which spends GPU time on load the VM handles.
 **Cost.** The server's worker must run while any task is out. The task endpoint is a new surface to harden. A remote GPU sees each clip and the event's reference embeddings for the length of a task. Modal needs a payment card. Whether `colab --auth=adc` stays signed in on a headless server is unknown until S-68.
 **Amended (see D-218).** Servers are rented from 5 May 2027 at the earliest, still at most $30 a month. S-79 tunes its thresholds on the dev server, and S-82 checks them. The cloud GPU is not a rented server here: S-68 still tries Modal inside its free $30 monthly credit, and Colab is used if Modal turns out to cost money.
+**Amended (see D-228).** S-68 scores the whole job. Colab's login file carries Google's `cloud-platform` scope, so while it is on the server, whoever reads it can act on Ukasha's Google Cloud account. Modal's $0 spend limit does not stop storage charges, so nothing is kept in a Modal Volume.
 **Reopen if.** S-68 finds that neither provider reliably starts a GPU within 5 minutes, or a task's round trip costs more than its encode.
 
 ### D-195: A slice one developer owns ships as one PR, and CI runs the RLS and worker SQL suites
@@ -2529,6 +2531,14 @@ Changed since. These lines override the entry below:
 **Cost.** A photo can show up to about 3 s later in a full event. Someone guessing passwords from one address gets five times as many tries.
 **Reopen if.** S-88's runs still miss the API mark, or someone guesses passwords against the live server.
 
+### D-228: The cloud GPU is picked on the whole job, and Colab's login is tested on the server
+**Decision.** Amends D-193 and D-194. S-68 picks Modal or Colab by the time and the cost of the whole job, from the server's request to the last blurred file in R2, not by one stage. It tests Colab's login on the dev server. Ukasha decided both on 2027-01-02, at S-68's read-back: "Select the one which is faster and efficient end-to-end. Not just in one thing."
+**Why.** A provider can start fast and still finish last, if its links to R2 or its encoder are slow. The server has to start the GPU itself, because no laptop is on during an event, so the login has to last there.
+**Rejected.** Modal by default, with Colab only if Modal fails. Testing the login in a container on the Mac, which keeps the credential off the server but does not show that Google accepts it from Azure.
+**Rule.** none in the spec or the handbook. The three timings and the tie rule are in `docs/WorkSlices.md`, S-68's notes.
+**Cost.** Colab gets the same full set of runs as Modal. A Google credential sits on the server during the test, and for good if Colab wins.
+**Reopen if.** Colab wins and its login cannot be limited to an account that holds nothing else.
+
 ## Open items that are not decisions yet
 
 These are not settled and should not be treated as though they are.
@@ -2539,5 +2549,5 @@ These are not settled and should not be treated as though they are.
 - **When the redesign starts.** D-215 runs it after Phase 14, which ends at the 16 May 2027 freeze on today's dates. Ukasha still has to set its latest start date, and whether D-188's order of what to protect when time runs short, which puts the redesign above video, compute and the rewrite, still holds.
 - **The judge-device plan in D-61.** Written down as a decision, not yet rehearsed. It is not real until the build is installed on the actual devices and someone has joined an event on them.
 - **How the standby carries the database.** The database lives on the server's disk (D-163), so a swap to D-79's standby has to move it. Settle it before the Phase 17 rehearsal, which has to move it too.
-- **Which cloud GPU runs video.** D-194 picks Modal or Colab from S-68's timings, and Colab needs its CLI login to hold on a headless server.
+- **Which cloud GPU runs video.** S-68 picks Modal or Colab by the time and cost of the whole job (D-228), and Colab needs its CLI login to last on the dev server.
 - **How long the CPU takes to encode HEVC.** D-193's estimate of 1 to 2 minutes per 1080p version is unmeasured. S-68 measures it.
