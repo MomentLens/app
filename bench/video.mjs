@@ -2,7 +2,7 @@
 // S-68's video spike: blurring a 60 s clip on Modal, on Colab and on the dev server, and sending
 // one from a phone (D-193, D-194, D-228). Each step records one result of kind `video`.
 //
-//   node bench/video.mjs modal|colab|server|track|put --clip <file> [--plan cold,warm,...] [--repeat 5]
+//   node bench/video.mjs modal|colab|server|mac|track|put --clip <file> [--plan cold,warm,...] [--repeat 5]
 //   node bench/video.mjs score <modal result> <colab result>
 //   node bench/video.mjs clean
 //
