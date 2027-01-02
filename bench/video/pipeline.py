@@ -55,6 +55,10 @@ ENCODERS = {
 }
 
 
+# A named tuple of errors, because Colab's Python 3.13 needs the brackets that ruff removes for 3.14.
+NO_GPU = (OSError, ValueError, IndexError, subprocess.CalledProcessError)
+
+
 class WrongDevice(RuntimeError):
     """A GPU was asked for and the CPU did the work, so the time would be wrong."""
 
@@ -520,7 +524,7 @@ def gpu_memory_mb() -> int | None:
     try:
         query = ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
         return int(subprocess.check_output(query, text=True).split()[0])
-    except OSError, ValueError, IndexError, subprocess.CalledProcessError:
+    except NO_GPU:
         return None
 
 

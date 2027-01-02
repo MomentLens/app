@@ -42,7 +42,7 @@ const RUNS = join(ROOT, 'bench', '.runs', 'video');
 const KEYS = join(RUNS, `keys-${process.pid}.txt`);
 const PREFIX = 'spike/s-68/';
 const CLIP_S = 60;
-// Modal's GPU type, which video/modal_app.py reads too. Each type is its own Modal app.
+// The cloud GPU's type, which video/modal_app.py reads too. Each type is its own Modal app.
 const GPU = process.env.S68_GPU ?? 'L4';
 // D-228: nearer than this, the cheaper provider wins.
 const TIE = 0.1;
@@ -412,7 +412,7 @@ async function stepColab({ store, clip, source, plan, repeat }) {
     models,
     tasks: await Promise.all(Array.from({ length: count }, () => makeTask(store, source, options))),
   });
-  const fresh = (file) => ['run', '--gpu', 'L4', '--timeout', '600', file];
+  const fresh = (file) => ['run', '--gpu', GPU, '--timeout', '600', file];
   const scenarios = {};
   const metrics = {};
   const keep = (name, runs) => {
@@ -437,7 +437,7 @@ async function stepColab({ store, clip, source, plan, repeat }) {
   if (plan.includes('warm') || plan.includes('matrix')) {
     const session = `s68-${randomBytes(3).toString('hex')}`;
     const exec = (file) => ['exec', '-s', session, '--timeout', '600', '-f', file];
-    execFileSync('colab', colab('new', '-s', session, '--gpu', 'L4'), { stdio: 'inherit' });
+    execFileSync('colab', colab('new', '-s', session, '--gpu', GPU), { stdio: 'inherit' });
     try {
       keep('warm_up', await colabJob(await job(1), exec));
       if (plan.includes('warm')) {
@@ -520,8 +520,12 @@ async function serverImage(store) {
 }
 
 async function stepServer({ store, clip, source, plan }) {
+  // Without SYS_NICE, Docker blocks the call x265 makes to start its threads, and it encodes on one.
   const run = (command, input) =>
-    ssh(`sudo docker run --rm -i --network host ${IMAGE} ${command}`, input).then(lastJson);
+    ssh(
+      `sudo docker run --rm -i --network host --cap-add SYS_NICE ${IMAGE} ${command}`,
+      input,
+    ).then(lastJson);
   const pipeline = 'python -W ignore pipeline.py';
   const before = cpuCredits();
   const scenarios = {};
@@ -532,16 +536,19 @@ async function stepServer({ store, clip, source, plan }) {
     if (plan.includes('csrt')) {
       const command = `${pipeline} csrt clip.mp4 ${clipBox(clip.name).join(',')}`;
       extra.trackers = [await run(`sh -c 'cat > clip.mp4 && ${command}'`, readFileSync(clip.path))];
+      keepRaw('server', 'csrt', extra.trackers);
       metrics.video_csrt_fps = single(extra.trackers[0].fps, {
         unit: 'frames/s',
         better: 'higher',
       });
     }
-    if (plan.includes('sweep'))
+    if (plan.includes('sweep')) {
       extra.encoder_sweep = await run(
         `sh -c 'cat > clip.mp4 && ${pipeline} sweep clip.mp4 cpu'`,
         readFileSync(clip.path),
       );
+      keepRaw('server', 'sweep', extra.encoder_sweep);
+    }
     const cases = [
       ...(plan.includes('every') ? [5, 10, 15].map((every) => ({ every, subjects: 0 })) : []),
       ...(plan.includes('matrix')
@@ -553,7 +560,11 @@ async function stepServer({ store, clip, source, plan }) {
         : []),
     ];
     for (const options of cases) {
-      const task = await makeTask(store, source, { ...options, device: 'cpu' });
+      const task = await makeTask(store, source, {
+        ...options,
+        device: 'cpu',
+        model_dir: '/models',
+      });
       const result = await run(`${pipeline} run`, JSON.stringify(task));
       const name = `cpu_${task.models}_${task.subjects}_every_${task.every}`;
       keepRaw('server', name, [result]);
@@ -627,7 +638,7 @@ const STEPS = {
   },
   colab: {
     run: stepColab,
-    device: 'Colab L4',
+    device: `Colab ${GPU}`,
     plan: ['cold', 'warm', 'matrix', 'burst', 'burst_one_gpu'],
   },
   server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'every', 'matrix', 'csrt'] },
