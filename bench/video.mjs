@@ -353,6 +353,31 @@ async function stepTrack({ clip, source }) {
 
 const colab = (...args) => ['--config', join(RUNS, 'colab-sessions.json'), ...args];
 
+// The Colab sessions this run started, by name. Nobody else's is ever stopped: a person may have a
+// notebook open on the same account.
+const colabOurs = new Set();
+
+function colabName() {
+  const name = `s68-${randomBytes(3).toString('hex')}`;
+  colabOurs.add(name);
+  return name;
+}
+
+// Ends them and asks Colab until it lists none of them. A stop can fail on the network, and a
+// session nobody stopped goes on spending units.
+async function colabRelease() {
+  for (let i = 0; i < 10; i += 1) {
+    const list = spawnSync('colab', colab('sessions'), { encoding: 'utf8' });
+    const left = [...colabOurs].filter((name) => list.stdout.includes(`[${name}]`));
+    if (list.status === 0 && !left.length) return colabOurs.clear();
+    for (const name of left) spawnSync('colab', colab('stop', '-s', name));
+    if (i) await sleep(5000);
+  }
+  throw new Error(
+    `Colab may still run ${[...colabOurs].join(', ')}. Stop each with: colab stop -s`,
+  );
+}
+
 function colabPins() {
   const lines = readFileSync(join(ROOT, 'worker', 'requirements.txt'), 'utf8').split('\n');
   const pin = (name) => lines.find((l) => l.startsWith(`${name}==`));
@@ -399,7 +424,15 @@ async function colabJob(job, args) {
   }
 }
 
-async function stepColab({ store, clip, source, plan, repeat }) {
+async function stepColab(options) {
+  try {
+    return await colabScenarios(options);
+  } finally {
+    await colabRelease();
+  }
+}
+
+async function colabScenarios({ store, clip, source, plan, repeat }) {
   const folder = randomBytes(6).toString('hex');
   const models = {};
   for (const file of Object.values(MODEL_FILES).flat()) {
@@ -412,7 +445,7 @@ async function stepColab({ store, clip, source, plan, repeat }) {
     models,
     tasks: await Promise.all(Array.from({ length: count }, () => makeTask(store, source, options))),
   });
-  const fresh = (file) => ['run', '--gpu', GPU, '--timeout', '600', file];
+  const fresh = (file) => ['run', '-s', colabName(), '--gpu', GPU, '--timeout', '600', file];
   const scenarios = {};
   const metrics = {};
   const keep = (name, runs) => {
@@ -435,28 +468,25 @@ async function stepColab({ store, clip, source, plan, repeat }) {
     );
   }
   if (plan.includes('warm') || plan.includes('matrix')) {
-    const session = `s68-${randomBytes(3).toString('hex')}`;
+    const session = colabName();
     const exec = (file) => ['exec', '-s', session, '--timeout', '600', '-f', file];
     execFileSync('colab', colab('new', '-s', session, '--gpu', GPU), { stdio: 'inherit' });
-    try {
-      keep('warm_up', await colabJob(await job(1), exec));
-      if (plan.includes('warm')) {
-        for (let i = 0; i < repeat; i += 1) keep('warm', await colabJob(await job(1), exec));
-        whole(
-          'warm',
-          scenarios.warm.map((r) => r.request_s),
-        );
-      }
-      if (plan.includes('matrix'))
-        for (const name of ['s86', 'buffalo_l'])
-          for (const subjects of [0, 1, 2])
-            keep(
-              `${name}_${subjects}`,
-              await colabJob(await job(2, { models: name, subjects }), exec),
-            );
-    } finally {
-      spawnSync('colab', colab('stop', '-s', session), { stdio: 'inherit' });
+    keep('warm_up', await colabJob(await job(1), exec));
+    if (plan.includes('warm')) {
+      for (let i = 0; i < repeat; i += 1) keep('warm', await colabJob(await job(1), exec));
+      whole(
+        'warm',
+        scenarios.warm.map((r) => r.request_s),
+      );
     }
+    if (plan.includes('matrix'))
+      for (const name of ['s86', 'buffalo_l'])
+        for (const subjects of [0, 1, 2])
+          keep(
+            `${name}_${subjects}`,
+            await colabJob(await job(2, { models: name, subjects }), exec),
+          );
+    await colabRelease();
   }
   if (plan.includes('burst_one_gpu')) {
     const runs = await colabJob(await job(5), fresh);

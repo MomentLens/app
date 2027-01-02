@@ -57,6 +57,7 @@ ENCODERS = {
 
 # Named, because Colab's Python 3.13 needs the brackets that ruff takes away for 3.14.
 NO_GPU = (OSError, ValueError, IndexError, subprocess.CalledProcessError)
+GPU_LOCK = threading.Lock()
 
 
 class WrongDevice(RuntimeError):
@@ -209,7 +210,26 @@ def load_models(name: str, folder: str, device: str) -> Models:
     for part, used in models.providers().items():
         if used != wanted:
             raise WrongDevice(f"The {part} ran on {used}, not {wanted}")
+    if device == "gpu":
+        for model in [*models.passes, models.recognizer]:
+            one_at_a_time(model.session)
     return models
+
+
+def one_at_a_time(session) -> None:
+    """Lets one thread at a time run a model on the GPU.
+
+    With two sessions or two input sizes at once, cuDNN 9 stops with CUDNN_BACKEND_API_FAILED
+    (seen on Colab's T4, 2027-01-03). The GPU works on one frame at a time anyway, so the threads
+    still prepare the next frames side by side.
+    """
+    run = session.run
+
+    def alone(*args, **kwargs):
+        with GPU_LOCK:
+            return run(*args, **kwargs)
+
+    session.run = alone
 
 
 def overlaps(one: np.ndarray, many: np.ndarray) -> np.ndarray:
@@ -267,32 +287,31 @@ class Track:
         self.crops = self.crops[-FACES_PER_TRACK:]
 
 
-def follow_back(track: Track, index: int, recent: deque) -> None:
+def half(frame: np.ndarray) -> np.ndarray:
+    """A half-size BGR picture for CSRT, from the frame's own half-size colour."""
+    height, width = frame.shape[0] * 2 // 3, frame.shape[1]
+    y = cv2.resize(frame[:height], (width // 2, height // 2), interpolation=cv2.INTER_AREA)
+    u, v = frame[height:].reshape(2, height // 2, width // 2)
+    return cv2.cvtColor(cv2.merge([y, v, u]), cv2.COLOR_YCrCb2BGR)
+
+
+def follow_back(track: Track, index: int, recent: list[tuple[int, np.ndarray]]) -> None:
     """From a face's first detection back to the frame it entered at (D-193), with CSRT.
 
-    The tracker runs on a half-size picture. It stops where it loses the face, at a scene cut
-    (`recent` is cleared there), or at the last frame the detector looked at.
+    `recent` holds half-size pictures, made once for every face that needs them. The tracker stops
+    where it loses the face, at a scene cut (the frames before it are not in `recent`), or at the
+    last frame the detector looked at.
     """
-    if not recent:
-        return
     x1, y1, x2, y2 = track.boxes[index][:4] / 2
-    first = recent[-1][1]
-    height, width = first.shape[0] * 2 // 3 // 2, first.shape[1] // 2
-
-    def small(frame: np.ndarray) -> np.ndarray:
-        image = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
-        return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-
-    start_x, start_y = max(0, int(x1)), max(0, int(y1))
-    box = (start_x, start_y, max(4, int(x2) - start_x), max(4, int(y2) - start_y))
-    if box[0] + box[2] > width or box[1] + box[3] > height:
-        box = (box[0], box[1], min(box[2], width - box[0]), min(box[3], height - box[1]))
+    height, width = recent[-1][1].shape[:2]
+    x, y = max(0, int(x1)), max(0, int(y1))
+    box = (x, y, min(int(x2), width) - x, min(int(y2), height) - y)
     if min(box[2:]) < 4:
         return
     tracker = cv2.TrackerCSRT_create()
-    tracker.init(small(recent[-1][1]), box)
-    for i, frame in reversed(list(recent)[:-1]):
-        found, (x, y, w, h) = tracker.update(small(frame))
+    tracker.init(recent[-1][1], box)
+    for i, picture in reversed(recent[:-1]):
+        found, (x, y, w, h) = tracker.update(picture)
         if not found:
             return
         track.boxes[i] = np.array([x * 2, y * 2, (x + w) * 2, (y + h) * 2, 0.0])
@@ -314,6 +333,7 @@ def find_tracks(clip: Path, info: dict, models: Models, device: str, every: int)
         done.extend(lost)
         live = [t for t in live if not any(t is x for x in lost)]
         free = list(live)
+        entered: list[Track] = []
         for box, crop in sorted(faces, key=lambda f: -f[0][4]):
             home = None
             if free:
@@ -325,16 +345,21 @@ def find_tracks(clip: Path, info: dict, models: Models, device: str, every: int)
                 home = Track()
                 live.append(home)
                 home.add(index, box, crop)
-                if every > 1:
-                    started = time.monotonic()
-                    follow_back(home, index, deque(frame_log))
-                    csrt_s += time.monotonic() - started
+                entered.append(home)
             else:
                 home.add(index, box, crop)
+        if entered and len(frame_log) > 1:
+            # Every new face is followed on its own, so the CPU's cores share them.
+            started = time.monotonic()
+            pictures = [(i, half(frame)) for i, frame in frame_log]
+            list(trackers.map(lambda t: follow_back(t, index, pictures), entered))
+            csrt_s += time.monotonic() - started
 
-    # insightface's SCRFD keeps no state between calls once its anchors are cached, which
-    # load_models did, so frames can be detected side by side on the GPU.
-    with ThreadPoolExecutor(6 if device == "gpu" else 2) as pool:
+    # Frames are prepared side by side, and run on the GPU one at a time.
+    with (
+        ThreadPoolExecutor(6 if device == "gpu" else 2) as pool,
+        ThreadPoolExecutor(os.cpu_count()) as trackers,
+    ):
         for index, frame in enumerate(frames(clip, info, device)):
             count += 1
             tiny = cv2.resize(

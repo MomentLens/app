@@ -126,6 +126,7 @@ node bench/video.mjs clean
 - **Tools.** `modal` 1.7.1 and `google-colab-cli` 0.8.1, both from `uv tool install`, and ffmpeg on the Mac. The face models go in `bench/.runs/video/models/`: `det_10g.onnx` and `w600k_r50.onnx` from buffalo_l, `det_500m.onnx` and `edgeface_base.onnx` from S-86.
 - **Modal** runs only with its spend limit at $0 (D-194). A deployed app costs nothing while idle. Remove it with `modal app stop`.
 - **`server`** needs the VM up, which needs a yes each time. It builds a Docker image there and deletes it after.
+- **Colab** is asked for the GPU in `S68_GPU`, as Modal is. The step stops only the sessions it started, and ends only once Colab lists none of them.
 - **`put`** sends each byte through the phone's own connection: curl on the Mac opens each connection through `adb shell nc`. Turn the phone's Wi-Fi off first. The script refuses a phone that is not on mobile data.
 - **A GPU run that used the CPU fails.** The script checks the encoder and ONNX Runtime's provider in every result.
 - **Objects** go under `spike/s-68/` in the dev bucket. A step deletes its own when it ends. `clean` deletes what stopped steps left, so run it when no step is running.
