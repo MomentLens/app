@@ -6,6 +6,7 @@ will do. It does not prove that the blur is right: S-73's tests do that.
     python pipeline.py run < task.json             one clip, the result as JSON on the last line
     python pipeline.py sweep clip.mp4 gpu|cpu      encoder settings against each other
     python pipeline.py coverage every.npz kth.npz  how many faces a Kth-frame run still covers
+    python pipeline.py csrt clip.mp4 x1,y1,x2,y2   the CPU's tracker on one box, in fractions
 
 A task is {source, outputs, subjects, device, models, model_dir, every, encoder}. `source` is a
 local path or a presigned GET. `outputs` maps a file's name (public.mp4, subject1.mp4, tracks.npz,
@@ -664,6 +665,32 @@ def coverage(every: Path, other: Path) -> dict:
     return {"faces": len(truth), "covered": covered, "share": covered / max(1, len(truth))}
 
 
+def csrt(clip: Path, box: list[float]) -> dict:
+    """OpenCV's CSRT following one box on a half-size picture, as S-74 would on the CPU."""
+    info = probe(clip)
+    width, height = info["width"] // 2, info["height"] // 2
+    x1, y1, x2, y2 = (round(v * s) for v, s in zip(box, [width, height] * 2, strict=True))
+    tracker, count, found, spent = cv2.TrackerCSRT_create(), 0, 0, 0.0
+    started = time.monotonic()
+    for frame in frames(clip, info, "cpu"):
+        image = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+        image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+        begun = time.monotonic()
+        if count:
+            found += bool(tracker.update(image)[0])
+        else:
+            tracker.init(image, (x1, y1, x2 - x1, y2 - y1))
+        spent += time.monotonic() - begun
+        count += 1
+    return {
+        "model": "csrt",
+        "frames": count,
+        "frames_found": found,
+        "fps": round(count / spent, 1),
+        "stages": {"track_s": round(spent, 2), "total_s": round(time.monotonic() - started, 2)},
+    }
+
+
 def main() -> None:
     command, *rest = sys.argv[1:]
     if command == "run":
@@ -672,6 +699,8 @@ def main() -> None:
         answer = sweep(Path(rest[0]), rest[1])
     elif command == "coverage":
         answer = coverage(Path(rest[0]), Path(rest[1]))
+    elif command == "csrt":
+        answer = csrt(Path(rest[0]), [float(v) for v in rest[1].split(",")])
     else:
         raise SystemExit(__doc__)
     print(json.dumps(answer))

@@ -10,6 +10,7 @@ Scripts that measure D-188's metric set, as D-196 defines it, into `results/` as
 | `server.mjs` | p50 and p95 per endpoint, requests a second per core, Realtime p95 delivery, closes and errors | the dev server, at 150 Guests for 5 minutes |
 | `worker.mjs` | photos a second, upload-to-published p50 and p95 | the dev server's worker |
 | `ab.mjs` | S-62's six versions of the API against each other: same answers, failures, CPU, P95 and memory (D-220) | a throwaway database, on this machine or beside the dev server's API |
+| `video.mjs` | S-68's video work: one clip blurred on Modal, on Colab and on the dev server's CPU, the two face trackers, and a clip's upload from a phone (D-193, D-228) | Modal, Colab, the dev server or a phone, and the dev bucket |
 | `report.mjs` | tables and SVG charts from `results/` | nothing |
 | `setup.mjs` | makes the bench accounts and events | the dev server |
 
@@ -106,6 +107,31 @@ node bench/ab.mjs record --device "dev server"
 - **`record`** writes one result to `results/`. It refuses when a gate or a run is missing, when they measured different commits, when a version differs from its tag, or when the VM ended with under 20 CPU credits. Run it where `az` is signed in: copy `bench/.runs/ab/*.json` there from the server first.
 - **A Mac's numbers are a hint.** macOS cannot keep a program to one core, and it compresses the memory of a process that waits, so its memory column means nothing.
 
+## Video (S-68)
+
+`video.mjs` cuts a clip to what the app will send (upright, 1080p, 30 frames a second, 60 s), then times the work S-73 will do with it: find the faces, join them into people, blur, encode N+1 HEVC files, and store them in R2.
+
+```bash
+S68_GPU=A10 modal deploy bench/video/modal_app.py
+S68_GPU=A10 node bench/video.mjs modal --clip <file>
+S68_GPU=A10 modal deploy bench/video/sam2_speed.py
+S68_GPU=A10 node bench/video.mjs track --clip <file>
+node bench/video.mjs colab --clip <file>
+node bench/video.mjs server --clip <file>
+node bench/video.mjs put --clip <file> --serial <from adb devices>
+node bench/video.mjs clean
+```
+
+- **Clips.** Only a file listed in `video/clips.sha256` runs. The clips show real people, so they stay out of git.
+- **Tools.** `modal` 1.7.1 and `google-colab-cli` 0.8.1, both from `uv tool install`, and ffmpeg on the Mac. The face models go in `bench/.runs/video/models/`: `det_10g.onnx` and `w600k_r50.onnx` from buffalo_l, `det_500m.onnx` and `edgeface_base.onnx` from S-86.
+- **Modal** runs only with its spend limit at $0 (D-194). A deployed app costs nothing while idle. Remove it with `modal app stop`.
+- **`server`** needs the VM up, which needs a yes each time. It builds a Docker image there and deletes it after.
+- **`put`** sends each byte through the phone's own connection: curl on the Mac opens each connection through `adb shell nc`. Turn the phone's Wi-Fi off first. The script refuses a phone that is not on mobile data.
+- **A GPU run that used the CPU fails.** The script checks the encoder and ONNX Runtime's provider in every result.
+- **Objects** go under `spike/s-68/` in the dev bucket. A step deletes its own when it ends. `clean` deletes what stopped steps left, so run it when no step is running.
+- **`--plan cold,warm`** runs part of a step, and `--repeat 3` sets how often. Every clip's numbers also go to `bench/.runs/video/raw.jsonl` as it finishes, so a step that stops late loses nothing.
+- **Times.** `video_cold_s`, `video_warm_s` and `video_burst_s` run from the request to the answer, which comes after the last file is in R2. `video_cold_ready_s` is the part before the clip's own work: waiting for a GPU, the container and the models.
+
 ## What each number means
 
 - **Cold start**: from `wm_create_activity`, when Android's system server takes the launch, to the app's `first-usable` mark, when the launch animation is gone and Events shows its list. Both are logcat times on the phone's clock.
@@ -120,7 +146,7 @@ node bench/ab.mjs record --device "dev server"
 
 `docs/Benchmarks.md` collects these results with the stress runs, the worker, the builds and CI. A PR that commits a result here adds it there too.
 
-One JSON file per run, named `<date>-<commit>-<kind>-<device>.json`. Each holds the commit, whether the tree was dirty and which files differed, the device and its OS fingerprint, the app's ART compile state, the CPU credits, the tool versions, and every metric with its unit, sample count and which direction is better. `video` and `cost` stay `null` until S-68.
+One JSON file per run, named `<date>-<commit>-<kind>-<device>.json`. Each holds the commit, whether the tree was dirty and which files differed, the device and its OS fingerprint, the app's ART compile state, the CPU credits, the tool versions, and every metric with its unit, sample count and which direction is better. `video` holds each clip's stages and settings in a result of kind `video`, and is `null` in the others.
 
 `lib/result.mjs` refuses to write a result holding a URL, a JWT or an R2 signature, anywhere in it (invariant 3), and writes nothing for a run that fails or is stopped. A run on a tree with uncommitted changes is recorded and flagged dirty, and the report never uses it as a baseline.
 
@@ -142,4 +168,8 @@ The v1 baseline is the run made on the commit `main` holds after S-32 merges. A 
 | `ab/replay.mjs` | The fake Postgres |
 | `ab/score.mjs` | The rule for a winner |
 | `ab/seed.sql`, `ab/kept.sql` | Made-up data, and the kept photo counts, for the throwaway database |
+| `video/pipeline.py` | One clip in, N+1 blurred files out, on any machine. Also the encoder settings, CSRT, and what detecting less often misses |
+| `video/modal_app.py`, `video/colab_job.py` | The same pipeline on Modal and on Colab |
+| `video/sam2_speed.py` | SAM 2.1 tiny and small following one box |
+| `video/put.mjs` | Uploads through the phone's connection |
 | `lib/ui.mjs` | Reads a `uiautomator dump` and finds where to tap by exact label |

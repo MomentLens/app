@@ -13,6 +13,7 @@ import { single } from './lib/stats.mjs';
 import {
   assertDevice,
   assertListed,
+  clipBox,
   pickProvider,
   readClips,
   runMetrics,
@@ -41,7 +42,8 @@ describe('a clip has to be in clips.sha256', () => {
     writeFileSync(path, 'abc');
     const digest = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
     assert.equal(assertListed(path, new Map([[digest, 'a']])).name, 'a');
-    assert.ok(readClips().size > 0);
+    for (const name of readClips().values()) assert.equal(clipBox(name).length, 4);
+    assert.throws(() => clipBox('nobody'), /no face box/);
   });
 });
 

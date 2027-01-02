@@ -2,7 +2,7 @@
 // S-68's video spike: blurring a 60 s clip on Modal, on Colab and on the dev server, and sending
 // one from a phone (D-193, D-194, D-228). Each step records one result of kind `video`.
 //
-//   node bench/video.mjs modal|colab|server|put --clip <file> [--plan cold,warm,...] [--repeat 5]
+//   node bench/video.mjs modal|colab|server|track|put --clip <file> [--plan cold,warm,...] [--repeat 5]
 //   node bench/video.mjs score <modal result> <colab result>
 //   node bench/video.mjs clean
 //
@@ -56,6 +56,17 @@ export function readClips(path = join(HERE, 'clips.sha256')) {
   return new Map(
     lines.filter((l) => l.trim() && !l.startsWith('#')).map((l) => l.trim().split(/\s+/, 2)),
   );
+}
+
+export function clipBox(name, path = join(HERE, 'clips.sha256')) {
+  const line = readFileSync(path, 'utf8')
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/))
+    .find((l) => l[1] === name);
+  const box = line?.[2]?.split(',').map(Number) ?? [];
+  if (box.length !== 4 || !box.every((v) => v >= 0 && v <= 1))
+    throw new Error(`${name} has no face box in bench/video/clips.sha256`);
+  return box;
 }
 
 export function assertListed(path, clips = readClips()) {
@@ -324,6 +335,20 @@ async function stepModal({ store, clip, source, plan, repeat }) {
   };
 }
 
+// SAM 2 following one box for the whole clip (S-74).
+async function stepTrack({ clip, source }) {
+  const request = JSON.stringify({ source, box: clipBox(clip.name) });
+  const runs = lastJson(await pipe(modalPython, [join(HERE, 'sam2_speed.py')], request));
+  keepRaw('track', 'sam2', runs);
+  const metrics = {};
+  for (const r of runs) {
+    const name = `video_${r.model.replace(/[^a-z0-9]+/g, '_')}`;
+    metrics[`${name}_fps`] = single(r.fps, { unit: 'frames/s', better: 'higher' });
+    metrics[`${name}_total_s`] = single(r.stages.total_s, { unit: 's' });
+  }
+  return { metrics, video: { clip: describe(clip), trackers: runs } };
+}
+
 // --- Colab ---
 
 const colab = (...args) => ['--config', join(RUNS, 'colab-sessions.json'), ...args];
@@ -501,11 +526,19 @@ async function stepServer({ store, clip, source, plan }) {
   const before = cpuCredits();
   const scenarios = {};
   const metrics = {};
-  let sweep = null;
+  const extra = {};
   try {
     await serverImage(store);
+    if (plan.includes('csrt')) {
+      const command = `${pipeline} csrt clip.mp4 ${clipBox(clip.name).join(',')}`;
+      extra.trackers = [await run(`sh -c 'cat > clip.mp4 && ${command}'`, readFileSync(clip.path))];
+      metrics.video_csrt_fps = single(extra.trackers[0].fps, {
+        unit: 'frames/s',
+        better: 'higher',
+      });
+    }
     if (plan.includes('sweep'))
-      sweep = await run(
+      extra.encoder_sweep = await run(
         `sh -c 'cat > clip.mp4 && ${pipeline} sweep clip.mp4 cpu'`,
         readFileSync(clip.path),
       );
@@ -533,7 +566,7 @@ async function stepServer({ store, clip, source, plan }) {
   const after = cpuCredits();
   return {
     metrics,
-    video: { clip: describe(clip), scenarios, encoder_sweep: sweep },
+    video: { clip: describe(clip), scenarios, ...extra },
     conditions: {
       cpu_credits_before: before.credits,
       cpu_credits_before_at: before.at,
@@ -597,7 +630,8 @@ const STEPS = {
     device: 'Colab L4',
     plan: ['cold', 'warm', 'matrix', 'burst', 'burst_one_gpu'],
   },
-  server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'every', 'matrix'] },
+  server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'every', 'matrix', 'csrt'] },
+  track: { run: stepTrack, device: `Modal ${GPU} trackers`, plan: [] },
   put: { run: stepPut, device: 'Pixel 7 Pro uploads', plan: [] },
 };
 
