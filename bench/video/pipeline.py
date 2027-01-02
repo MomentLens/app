@@ -55,7 +55,7 @@ ENCODERS = {
 }
 
 
-# A named tuple of errors, because Colab's Python 3.13 needs the brackets that ruff removes for 3.14.
+# Named, because Colab's Python 3.13 needs the brackets that ruff takes away for 3.14.
 NO_GPU = (OSError, ValueError, IndexError, subprocess.CalledProcessError)
 
 
