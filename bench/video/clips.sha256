@@ -1,6 +1,6 @@
-# The clips S-68 measures with: SHA-256, then the name a result uses, then one face's
-# box in the first frame as fractions, for the trackers. The clips stay out of git, because they show real people. bench/video.mjs refuses
-# any other file. pexels-crowd is pexels.com video 29028274, "Guests dance joyfully at a vibrant
-# wedding celebration", under the Pexels licence, in its 2560x1440 size.
+# The clips S-68 measures with: SHA-256, then the name a result uses, then one face's box in the
+# first frame as fractions, for the trackers. bench/video.mjs refuses any other file. The clips stay
+# out of git, because they show real people. pexels-crowd is pexels.com video 29028274, "Guests
+# dance joyfully at a vibrant wedding celebration", under the Pexels licence, at 2560x1440.
 1b77f171686293da87dd9f2c317a8eed5f4db29dd347d7a384897d5d6134ab1c  pixel-doorway  0.551,0.408,0.659,0.491
 7b4266270dcbb1c7c3937824065dd654c23bf251586f1bb6ac5134d1e8fec3d2  pexels-crowd  0.342,0.163,0.521,0.604

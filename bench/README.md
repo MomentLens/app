@@ -118,6 +118,7 @@ S68_GPU=A10 modal deploy bench/video/sam2_speed.py
 S68_GPU=A10 node bench/video.mjs track --clip <file>
 node bench/video.mjs colab --clip <file>
 node bench/video.mjs server --clip <file>
+node bench/video.mjs mac --clip <file>
 node bench/video.mjs put --clip <file> --serial <from adb devices>
 node bench/video.mjs clean
 ```
@@ -125,7 +126,10 @@ node bench/video.mjs clean
 - **Clips.** Only a file listed in `video/clips.sha256` runs. The clips show real people, so they stay out of git.
 - **Tools.** `modal` 1.7.1 and `google-colab-cli` 0.8.1, both from `uv tool install`, and ffmpeg on the Mac. The face models go in `bench/.runs/video/models/`: `det_10g.onnx` and `w600k_r50.onnx` from buffalo_l, `det_500m.onnx` and `edgeface_base.onnx` from S-86.
 - **Modal** runs only with its spend limit at $0 (D-194). A deployed app costs nothing while idle. Remove it with `modal app stop`.
-- **`server`** needs the VM up, which needs a yes each time. It builds a Docker image there and deletes it after.
+- **`server`** needs the VM up, which needs a yes each time, and `AZURE_VM_ID`. It builds a Docker image there and deletes it after. `--plan k1,k5` looks for faces on every frame, then on every 5th.
+- **`mac`** uses the Neural Engine and the Mac's own encoder, from a file to files, with no network in the time.
+- **Each machine has its own settings**, in `ENCODERS` and `load_models` in `video/pipeline.py`. The steps measure each at its best, so their times do not compare the machines on equal terms.
+- **`S68_REGION` and `S68_ROUTE`** pin Modal's GPU to a region and its requests to an entry point, each as an app of its own. Neither helped (`docs/Benchmarks.md`, section 5.7).
 - **Colab** is asked for the GPU in `S68_GPU`, as Modal is. The step stops only the sessions it started, and ends only once Colab lists none of them.
 - **`put`** sends each byte through the phone's own connection: curl on the Mac opens each connection through `adb shell nc`. Turn the phone's Wi-Fi off first. The script refuses a phone that is not on mobile data.
 - **A GPU run that used the CPU fails.** The script checks the encoder and ONNX Runtime's provider in every result.

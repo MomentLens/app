@@ -262,9 +262,7 @@ const modal = (request) =>
 function modalContainers() {
   const r = spawnSync('modal', ['container', 'list', '--json'], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error('modal container list failed');
-  return JSON.parse(r.stdout).filter((c) =>
-    JSON.stringify(c).includes(`"${MODAL_APP}"`),
-  ).length;
+  return JSON.parse(r.stdout).filter((c) => JSON.stringify(c).includes(`"${MODAL_APP}"`)).length;
 }
 
 async function modalIdle() {

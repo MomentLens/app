@@ -1,0 +1,1067 @@
+{
+  "format": 1,
+  "kind": "video",
+  "commit": "2fb722490a07ddba907f5e72594679848c2e7bc1",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2027-01-02T21:18:01.117Z",
+  "finished_at": "2027-01-02T21:23:44.244Z",
+  "device": {
+    "name": "Modal A10 crowd"
+  },
+  "conditions": {
+    "plan": ["warm", "matrix"],
+    "repeat": 1
+  },
+  "tools": {
+    "node": "v26.13.1",
+    "modal": "modal client version: 1.7.1"
+  },
+  "metrics": {
+    "video_warm_s": {
+      "value": 25.968,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 25.968,
+      "p90": 25.968,
+      "p95": 25.968,
+      "min": 25.968,
+      "max": 25.968
+    },
+    "video_warm_download_s": {
+      "value": 0.78,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.78,
+      "p90": 0.78,
+      "p95": 0.78,
+      "min": 0.78,
+      "max": 0.78
+    },
+    "video_warm_analyse_s": {
+      "value": 12.214,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 12.214,
+      "p90": 12.214,
+      "p95": 12.214,
+      "min": 12.214,
+      "max": 12.214
+    },
+    "video_warm_embed_s": {
+      "value": 2.92,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.92,
+      "p90": 2.92,
+      "p95": 2.92,
+      "min": 2.92,
+      "max": 2.92
+    },
+    "video_warm_join_s": {
+      "value": 0.641,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.641,
+      "p90": 0.641,
+      "p95": 0.641,
+      "min": 0.641,
+      "max": 0.641
+    },
+    "video_warm_render_s": {
+      "value": 6.63,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 6.63,
+      "p90": 6.63,
+      "p95": 6.63,
+      "min": 6.63,
+      "max": 6.63
+    },
+    "video_warm_upload_s": {
+      "value": 1.688,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.688,
+      "p90": 1.688,
+      "p95": 1.688,
+      "min": 1.688,
+      "max": 1.688
+    },
+    "video_warm_total_s": {
+      "value": 24.879,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 24.879,
+      "p90": 24.879,
+      "p95": 24.879,
+      "min": 24.879,
+      "max": 24.879
+    },
+    "video_s86_0_download_s": {
+      "value": 1.623,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.623,
+      "p90": 1.623,
+      "p95": 1.623,
+      "min": 1.623,
+      "max": 1.623
+    },
+    "video_s86_0_analyse_s": {
+      "value": 12.849,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 12.849,
+      "p90": 12.849,
+      "p95": 12.849,
+      "min": 12.849,
+      "max": 12.849
+    },
+    "video_s86_0_embed_s": {
+      "value": 2.93,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.93,
+      "p90": 2.93,
+      "p95": 2.93,
+      "min": 2.93,
+      "max": 2.93
+    },
+    "video_s86_0_join_s": {
+      "value": 0.619,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.619,
+      "p90": 0.619,
+      "p95": 0.619,
+      "min": 0.619,
+      "max": 0.619
+    },
+    "video_s86_0_render_s": {
+      "value": 3.368,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 3.368,
+      "p90": 3.368,
+      "p95": 3.368,
+      "min": 3.368,
+      "max": 3.368
+    },
+    "video_s86_0_upload_s": {
+      "value": 1.71,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.71,
+      "p90": 1.71,
+      "p95": 1.71,
+      "min": 1.71,
+      "max": 1.71
+    },
+    "video_s86_0_total_s": {
+      "value": 23.105,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 23.105,
+      "p90": 23.105,
+      "p95": 23.105,
+      "min": 23.105,
+      "max": 23.105
+    },
+    "video_s86_1_download_s": {
+      "value": 2.468,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.468,
+      "p90": 2.468,
+      "p95": 2.468,
+      "min": 2.468,
+      "max": 2.468
+    },
+    "video_s86_1_analyse_s": {
+      "value": 12.75,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 12.75,
+      "p90": 12.75,
+      "p95": 12.75,
+      "min": 12.75,
+      "max": 12.75
+    },
+    "video_s86_1_embed_s": {
+      "value": 2.932,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.932,
+      "p90": 2.932,
+      "p95": 2.932,
+      "min": 2.932,
+      "max": 2.932
+    },
+    "video_s86_1_join_s": {
+      "value": 0.619,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.619,
+      "p90": 0.619,
+      "p95": 0.619,
+      "min": 0.619,
+      "max": 0.619
+    },
+    "video_s86_1_render_s": {
+      "value": 6.684,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 6.684,
+      "p90": 6.684,
+      "p95": 6.684,
+      "min": 6.684,
+      "max": 6.684
+    },
+    "video_s86_1_upload_s": {
+      "value": 2.007,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.007,
+      "p90": 2.007,
+      "p95": 2.007,
+      "min": 2.007,
+      "max": 2.007
+    },
+    "video_s86_1_total_s": {
+      "value": 27.467,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 27.467,
+      "p90": 27.467,
+      "p95": 27.467,
+      "min": 27.467,
+      "max": 27.467
+    },
+    "video_s86_2_download_s": {
+      "value": 0.68,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.68,
+      "p90": 0.68,
+      "p95": 0.68,
+      "min": 0.68,
+      "max": 0.68
+    },
+    "video_s86_2_analyse_s": {
+      "value": 12.624,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 12.624,
+      "p90": 12.624,
+      "p95": 12.624,
+      "min": 12.624,
+      "max": 12.624
+    },
+    "video_s86_2_embed_s": {
+      "value": 2.929,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.929,
+      "p90": 2.929,
+      "p95": 2.929,
+      "min": 2.929,
+      "max": 2.929
+    },
+    "video_s86_2_join_s": {
+      "value": 0.639,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.639,
+      "p90": 0.639,
+      "p95": 0.639,
+      "min": 0.639,
+      "max": 0.639
+    },
+    "video_s86_2_render_s": {
+      "value": 9.161,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 9.161,
+      "p90": 9.161,
+      "p95": 9.161,
+      "min": 9.161,
+      "max": 9.161
+    },
+    "video_s86_2_upload_s": {
+      "value": 3.051,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 3.051,
+      "p90": 3.051,
+      "p95": 3.051,
+      "min": 3.051,
+      "max": 3.051
+    },
+    "video_s86_2_total_s": {
+      "value": 29.092,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 29.092,
+      "p90": 29.092,
+      "p95": 29.092,
+      "min": 29.092,
+      "max": 29.092
+    },
+    "video_buffalo_l_0_download_s": {
+      "value": 3.317,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 3.317,
+      "p90": 3.317,
+      "p95": 3.317,
+      "min": 3.317,
+      "max": 3.317
+    },
+    "video_buffalo_l_0_analyse_s": {
+      "value": 10.453,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 10.453,
+      "p90": 10.453,
+      "p95": 10.453,
+      "min": 10.453,
+      "max": 10.453
+    },
+    "video_buffalo_l_0_embed_s": {
+      "value": 7.763,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 7.763,
+      "p90": 7.763,
+      "p95": 7.763,
+      "min": 7.763,
+      "max": 7.763
+    },
+    "video_buffalo_l_0_join_s": {
+      "value": 0.388,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.388,
+      "p90": 0.388,
+      "p95": 0.388,
+      "min": 0.388,
+      "max": 0.388
+    },
+    "video_buffalo_l_0_render_s": {
+      "value": 3.277,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 3.277,
+      "p90": 3.277,
+      "p95": 3.277,
+      "min": 3.277,
+      "max": 3.277
+    },
+    "video_buffalo_l_0_upload_s": {
+      "value": 1.777,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.777,
+      "p90": 1.777,
+      "p95": 1.777,
+      "min": 1.777,
+      "max": 1.777
+    },
+    "video_buffalo_l_0_total_s": {
+      "value": 26.979,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 26.979,
+      "p90": 26.979,
+      "p95": 26.979,
+      "min": 26.979,
+      "max": 26.979
+    },
+    "video_buffalo_l_1_download_s": {
+      "value": 1.637,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.637,
+      "p90": 1.637,
+      "p95": 1.637,
+      "min": 1.637,
+      "max": 1.637
+    },
+    "video_buffalo_l_1_analyse_s": {
+      "value": 10.93,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 10.93,
+      "p90": 10.93,
+      "p95": 10.93,
+      "min": 10.93,
+      "max": 10.93
+    },
+    "video_buffalo_l_1_embed_s": {
+      "value": 7.699,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 7.699,
+      "p90": 7.699,
+      "p95": 7.699,
+      "min": 7.699,
+      "max": 7.699
+    },
+    "video_buffalo_l_1_join_s": {
+      "value": 0.384,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.384,
+      "p90": 0.384,
+      "p95": 0.384,
+      "min": 0.384,
+      "max": 0.384
+    },
+    "video_buffalo_l_1_render_s": {
+      "value": 6.705,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 6.705,
+      "p90": 6.705,
+      "p95": 6.705,
+      "min": 6.705,
+      "max": 6.705
+    },
+    "video_buffalo_l_1_upload_s": {
+      "value": 3.792,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 3.792,
+      "p90": 3.792,
+      "p95": 3.792,
+      "min": 3.792,
+      "max": 3.792
+    },
+    "video_buffalo_l_1_total_s": {
+      "value": 31.153,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 31.153,
+      "p90": 31.153,
+      "p95": 31.153,
+      "min": 31.153,
+      "max": 31.153
+    },
+    "video_buffalo_l_2_download_s": {
+      "value": 0.732,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.732,
+      "p90": 0.732,
+      "p95": 0.732,
+      "min": 0.732,
+      "max": 0.732
+    },
+    "video_buffalo_l_2_analyse_s": {
+      "value": 10.382,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 10.382,
+      "p90": 10.382,
+      "p95": 10.382,
+      "min": 10.382,
+      "max": 10.382
+    },
+    "video_buffalo_l_2_embed_s": {
+      "value": 7.652,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 7.652,
+      "p90": 7.652,
+      "p95": 7.652,
+      "min": 7.652,
+      "max": 7.652
+    },
+    "video_buffalo_l_2_join_s": {
+      "value": 0.394,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.394,
+      "p90": 0.394,
+      "p95": 0.394,
+      "min": 0.394,
+      "max": 0.394
+    },
+    "video_buffalo_l_2_render_s": {
+      "value": 9.18,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 9.18,
+      "p90": 9.18,
+      "p95": 9.18,
+      "min": 9.18,
+      "max": 9.18
+    },
+    "video_buffalo_l_2_upload_s": {
+      "value": 2.057,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.057,
+      "p90": 2.057,
+      "p95": 2.057,
+      "min": 2.057,
+      "max": 2.057
+    },
+    "video_buffalo_l_2_total_s": {
+      "value": 30.405,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 30.405,
+      "p90": 30.405,
+      "p95": 30.405,
+      "min": 30.405,
+      "max": 30.405
+    }
+  },
+  "video": {
+    "clip": {
+      "name": "pexels-crowd",
+      "sha256": "7b4266270dcbb1c7c3937824065dd654c23bf251586f1bb6ac5134d1e8fec3d2",
+      "seconds": 60,
+      "bytes": 128093884
+    },
+    "scenarios": {
+      "warm_up": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 2.589,
+            "analyse_s": 13.17,
+            "embed_s": 3.357,
+            "join_s": 0.661,
+            "render_s": 6.416,
+            "upload_s": 2.274,
+            "total_s": 28.473
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3504,
+          "people": 544,
+          "faces": 29530,
+          "faces_embedded": 9325,
+          "bytes": {
+            "public.mp4": 44427753,
+            "public.webp": 22750,
+            "subject1.mp4": 44830715,
+            "subject1.webp": 25854,
+            "tracks.npz": 7246846
+          },
+          "peak_rss_mb": 2505,
+          "gpu_memory_mb": 945,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": true,
+          "enter_s": 4.05,
+          "request_s": 103
+        }
+      ],
+      "warm": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.78,
+            "analyse_s": 12.214,
+            "embed_s": 2.92,
+            "join_s": 0.641,
+            "render_s": 6.63,
+            "upload_s": 1.688,
+            "total_s": 24.879
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3504,
+          "people": 544,
+          "faces": 29530,
+          "faces_embedded": 9325,
+          "bytes": {
+            "public.mp4": 44427753,
+            "public.webp": 22750,
+            "subject1.mp4": 44830715,
+            "subject1.webp": 25854,
+            "tracks.npz": 7246846
+          },
+          "peak_rss_mb": 2557,
+          "gpu_memory_mb": 945,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 25.968
+        }
+      ],
+      "s86_0": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 0,
+          "files": 1,
+          "stages": {
+            "download_s": 1.623,
+            "analyse_s": 12.849,
+            "embed_s": 2.93,
+            "join_s": 0.619,
+            "render_s": 3.368,
+            "upload_s": 1.71,
+            "total_s": 23.105
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3504,
+          "people": 544,
+          "faces": 29530,
+          "faces_embedded": 9325,
+          "bytes": {
+            "public.mp4": 44830715,
+            "public.webp": 25854,
+            "tracks.npz": 7246846
+          },
+          "peak_rss_mb": 2570,
+          "gpu_memory_mb": 945,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 24.214
+        }
+      ],
+      "s86_1": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 2.468,
+            "analyse_s": 12.75,
+            "embed_s": 2.932,
+            "join_s": 0.619,
+            "render_s": 6.684,
+            "upload_s": 2.007,
+            "total_s": 27.467
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3504,
+          "people": 544,
+          "faces": 29530,
+          "faces_embedded": 9325,
+          "bytes": {
+            "public.mp4": 44427753,
+            "public.webp": 22750,
+            "subject1.mp4": 44830715,
+            "subject1.webp": 25854,
+            "tracks.npz": 7246846
+          },
+          "peak_rss_mb": 2575,
+          "gpu_memory_mb": 945,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 28.472
+        }
+      ],
+      "s86_2": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 2,
+          "files": 3,
+          "stages": {
+            "download_s": 0.68,
+            "analyse_s": 12.624,
+            "embed_s": 2.929,
+            "join_s": 0.639,
+            "render_s": 9.161,
+            "upload_s": 3.051,
+            "total_s": 29.092
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3504,
+          "people": 544,
+          "faces": 29530,
+          "faces_embedded": 9325,
+          "bytes": {
+            "public.mp4": 44369041,
+            "public.webp": 23020,
+            "subject1.mp4": 44833167,
+            "subject1.webp": 25786,
+            "subject2.mp4": 44427753,
+            "subject2.webp": 22750,
+            "tracks.npz": 7246846
+          },
+          "peak_rss_mb": 2576,
+          "gpu_memory_mb": 945,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 30.247
+        }
+      ],
+      "buffalo_l_0": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "buffalo_l",
+          "every": 1,
+          "subjects": 0,
+          "files": 1,
+          "stages": {
+            "download_s": 3.317,
+            "analyse_s": 10.453,
+            "embed_s": 7.763,
+            "join_s": 0.388,
+            "render_s": 3.277,
+            "upload_s": 1.777,
+            "total_s": 26.979
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3331,
+          "people": 357,
+          "faces": 28034,
+          "faces_embedded": 8803,
+          "bytes": {
+            "public.mp4": 44830715,
+            "public.webp": 25854,
+            "tracks.npz": 6872365
+          },
+          "peak_rss_mb": 2839,
+          "gpu_memory_mb": 1617,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 28.986
+        }
+      ],
+      "buffalo_l_1": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "buffalo_l",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.637,
+            "analyse_s": 10.93,
+            "embed_s": 7.699,
+            "join_s": 0.384,
+            "render_s": 6.705,
+            "upload_s": 3.792,
+            "total_s": 31.153
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3331,
+          "people": 357,
+          "faces": 28034,
+          "faces_embedded": 8803,
+          "bytes": {
+            "public.mp4": 44392283,
+            "public.webp": 22792,
+            "subject1.mp4": 44830715,
+            "subject1.webp": 25854,
+            "tracks.npz": 6872365
+          },
+          "peak_rss_mb": 2907,
+          "gpu_memory_mb": 1617,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 32.173
+        }
+      ],
+      "buffalo_l_2": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p1 -rc vbr -cq 30 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "buffalo_l",
+          "every": 1,
+          "subjects": 2,
+          "files": 3,
+          "stages": {
+            "download_s": 0.732,
+            "analyse_s": 10.382,
+            "embed_s": 7.652,
+            "join_s": 0.394,
+            "render_s": 9.18,
+            "upload_s": 2.057,
+            "total_s": 30.405
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3331,
+          "people": 357,
+          "faces": 28034,
+          "faces_embedded": 8803,
+          "bytes": {
+            "public.mp4": 44323270,
+            "public.webp": 22712,
+            "subject1.mp4": 44799438,
+            "subject1.webp": 25814,
+            "subject2.mp4": 44392283,
+            "subject2.webp": 22792,
+            "tracks.npz": 6872365
+          },
+          "peak_rss_mb": 2976,
+          "gpu_memory_mb": 1617,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_OCI",
+          "first": false,
+          "enter_s": 4.05,
+          "request_s": 31.468
+        }
+      ]
+    },
+    "encoder_sweep": null
+  },
+  "cost": null,
+  "notes": []
+}
