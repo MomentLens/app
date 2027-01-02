@@ -247,6 +247,14 @@ function checked(runs) {
 
 // --- Modal ---
 
+const { S68_REGION: REGION, S68_ROUTE: ROUTE } = process.env;
+// As modal_app.py names it.
+const MODAL_APP = [
+  `momentlens-s68-${GPU.toLowerCase()}`,
+  ...(REGION ? [`in-${REGION}`] : []),
+  ...(ROUTE ? [`via-${ROUTE}`] : []),
+].join('-');
+
 const modalPython = join(homedir(), '.local', 'share', 'uv', 'tools', 'modal', 'bin', 'python');
 const modal = (request) =>
   pipe(modalPython, [join(HERE, 'modal_app.py')], JSON.stringify(request)).then(lastJson);
@@ -255,7 +263,7 @@ function modalContainers() {
   const r = spawnSync('modal', ['container', 'list', '--json'], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error('modal container list failed');
   return JSON.parse(r.stdout).filter((c) =>
-    JSON.stringify(c).includes(`momentlens-s68-${GPU.toLowerCase()}`),
+    JSON.stringify(c).includes(`"${MODAL_APP}"`),
   ).length;
 }
 
@@ -515,6 +523,7 @@ async function colabScenarios({ store, clip, source, plan, repeat }) {
 // --- The dev server's CPU ---
 
 const IMAGE = 'momentlens-s68';
+const CPU_EVERY = [1, 2, 5, 10];
 const ssh = (command, input = '') => pipe('ssh', ['momentlens', command], input);
 
 // A container with ffmpeg and the pipeline. The server keeps neither after the step.
@@ -579,18 +588,11 @@ async function stepServer({ store, clip, source, plan }) {
       );
       keepRaw('server', 'sweep', extra.encoder_sweep);
     }
-    const cases = [
-      ...(plan.includes('every') ? [5, 10, 15].map((every) => ({ every, subjects: 0 })) : []),
-      // D-193 reopens if a clip with two subjects takes the CPU over 10 minutes.
-      ...[5, 10].filter((k) => plan.includes(`k${k}`)).map((every) => ({ every, subjects: 2 })),
-      ...(plan.includes('matrix')
-        ? [
-            { every: 10, subjects: 1 },
-            { every: 10, subjects: 2 },
-            { every: 10, subjects: 2, models: 'buffalo_l' },
-          ]
-        : []),
-    ];
+    // Two subjects, looking for faces on every Kth frame. D-193 reopens if it takes over 10 minutes.
+    const cases = CPU_EVERY.filter((k) => plan.includes(`k${k}`)).map((every) => ({
+      every,
+      subjects: 2,
+    }));
     for (const options of cases) {
       const task = await makeTask(store, source, {
         ...options,
@@ -617,6 +619,36 @@ async function stepServer({ store, clip, source, plan }) {
       cpu_credits_after_at: after.at,
     },
   };
+}
+
+// --- This Mac ---
+
+// From a file to files, with no network, so a home connection's speed is not in the time. The demo
+// laptop would fetch and store through R2 as the others do (D-194).
+async function stepMac({ clip, plan, repeat }) {
+  const folder = mkdtempSync(join(RUNS, 'mac-'));
+  const scenarios = {};
+  const metrics = {};
+  const python = join(ROOT, 'worker', '.venv', 'bin', 'python');
+  const run = async (name, subjects, models = 's86') => {
+    const outputs = Object.fromEntries(outputNames(subjects).map((n) => [n, join(folder, n)]));
+    const task = { source: clip.path, outputs, subjects, models, device: 'mac', every: 1 };
+    const input = JSON.stringify({ ...task, model_dir: join(RUNS, 'models') });
+    const args = ['-W', 'ignore', join(HERE, 'pipeline.py'), 'run'];
+    const result = lastJson(await pipe(python, args, input));
+    keepRaw('mac', name, [result]);
+    scenarios[name] = [...(scenarios[name] ?? []), result];
+  };
+  try {
+    if (plan.includes('warm')) for (let i = 0; i < repeat; i += 1) await run('warm', 1);
+    if (plan.includes('matrix'))
+      for (const subjects of [0, 2]) await run(`s86_${subjects}`, subjects);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  for (const [name, runs] of Object.entries(scenarios))
+    Object.assign(metrics, runMetrics(name, runs));
+  return { metrics, video: { clip: describe(clip), scenarios } };
 }
 
 // --- The phone's uploads ---
@@ -673,7 +705,8 @@ const STEPS = {
     device: `Colab ${GPU}`,
     plan: ['cold', 'warm', 'matrix', 'burst', 'burst_one_gpu'],
   },
-  server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'csrt', 'k5', 'k10'] },
+  server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'csrt', 'k1'] },
+  mac: { run: stepMac, device: 'M1 Air', plan: ['warm', 'matrix'] },
   track: { run: stepTrack, device: `Modal ${GPU} trackers`, plan: [] },
   put: { run: stepPut, device: 'Pixel 7 Pro uploads', plan: [] },
 };
@@ -711,7 +744,8 @@ async function main() {
   const repeat = Number(values.repeat ?? (name === 'put' ? 10 : 5));
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error('--repeat must be 1 or more');
   const plan = values.plan?.split(',') ?? step.plan;
-  const unknown = plan.filter((p) => !step.plan.includes(p));
+  const known = [...step.plan, ...(name === 'server' ? CPU_EVERY.map((k) => `k${k}`) : [])];
+  const unknown = plan.filter((p) => !known.includes(p));
   if (unknown.length) throw new Error(`${name} has no ${unknown.join(', ')} in its plan`);
   const clip = prepare(resolve(values.clip));
   const store = r2();
@@ -722,7 +756,7 @@ async function main() {
       conditions: { plan, repeat },
       measure: async () => {
         let source = null;
-        if (name !== 'put') {
+        if (name !== 'put' && name !== 'mac') {
           const key = spikeKey(randomBytes(6).toString('hex'), 'clip.mp4');
           await store.upload(key, clip.path);
           source = await store.get(key);

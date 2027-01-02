@@ -11,6 +11,8 @@ import json
 import subprocess
 import sys
 import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if "READY" not in globals():
@@ -20,26 +22,29 @@ if "READY" not in globals():
 def prepare(job: dict) -> dict:
     """Packages, models and the pipeline, once per VM. Returns the seconds each took."""
     begun = time.monotonic()
-    install = [sys.executable, "-m", "pip", "install", "-q", "--no-input"]
-    subprocess.run([*install, *job["packages"]], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(
-        [*install, "--no-deps", *job["packages_alone"]], check=True, stdout=subprocess.DEVNULL
-    )
-    installed = time.monotonic()
     folder = Path("/content/s68")
     folder.mkdir(exist_ok=True)
     (folder / "pipeline.py").write_text(PIPELINE)
+
+    def fetch(item: tuple[str, str]) -> float:
+        urllib.request.urlretrieve(item[1], folder / item[0])
+        return time.monotonic() - begun
+
+    # uv fetches packages side by side where pip takes them in turn, and the models come meanwhile.
+    with ThreadPoolExecutor(4) as pool:
+        models = [pool.submit(fetch, item) for item in job["models"].items()]
+        install = ["uv", "pip", "install", "--system", "-q"]
+        subprocess.run([*install, *job["packages"]], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(
+            [*install, "--no-deps", *job["packages_alone"]], check=True, stdout=subprocess.DEVNULL
+        )
+        installed = time.monotonic() - begun
+        fetched = max(m.result() for m in models)
     sys.path.insert(0, str(folder))
     import pipeline
 
-    for name, link in job["models"].items():
-        pipeline.fetch(link, folder / name)
-    fetched = time.monotonic()
     READY.update(pipeline=pipeline, folder=folder, loaded={})
-    return {
-        "install_s": round(installed - begun, 2),
-        "models_fetch_s": round(fetched - installed, 2),
-    }
+    return {"install_s": round(installed, 2), "models_fetch_s": round(fetched, 2)}
 
 
 def work(job: dict) -> list[dict]:

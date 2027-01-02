@@ -49,9 +49,17 @@ FACES_PER_TRACK = 5
 # worker/app/blur.py's strength and growth, so the work timed is the work S-73 does.
 CELLS = 4
 FACE_GROWTH = 0.4
+# What each machine does the work with: ONNX Runtime's provider, ffmpeg's decoder, and the encoder.
+PROVIDERS = {
+    "gpu": "CUDAExecutionProvider",
+    "mac": "CoreMLExecutionProvider",
+    "cpu": "CPUExecutionProvider",
+}
+DECODERS = {"gpu": ["-hwaccel", "cuda"], "mac": ["-hwaccel", "videotoolbox"], "cpu": []}
 ENCODERS = {
-    "gpu": ["-c:v", "hevc_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "28", "-b:v", "0"],
+    "gpu": ["-c:v", "hevc_nvenc", "-preset", "p1", "-rc", "vbr", "-cq", "30", "-b:v", "0"],
     "cpu": ["-c:v", "libx265", "-preset", "ultrafast", "-crf", "24", "-x265-params", "log-level=1"],
+    "mac": ["-c:v", "hevc_videotoolbox", "-prio_speed", "1", "-b:v", "7M"],
 }
 
 
@@ -118,9 +126,18 @@ def decode_command(path: Path, info: dict, device: str) -> list[str]:
             "tonemap=hable",
             "zscale=p=bt709:t=bt709:m=bt709:r=tv",
         ]
-    hardware = ["-hwaccel", "cuda"] if device == "gpu" else []
     chain = ",".join([*filters, "format=yuv420p"])
-    command = ["ffmpeg", "-v", "error", "-nostdin", *hardware, "-i", str(path), "-map", "0:v:0"]
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-nostdin",
+        *DECODERS[device],
+        "-i",
+        str(path),
+        "-map",
+        "0:v:0",
+    ]
     return [*command, "-vf", chain, "-f", "rawvideo", "-"]
 
 
@@ -161,12 +178,19 @@ def frames(path: Path, info: dict, device: str):
 @dataclass
 class Models:
     passes: list
+    edges: tuple[int, ...]
     recognizer: object
     name: str
+    frames: dict = field(default_factory=dict)  # the GPU's detector for each frame shape
+    build: object = None
+
+    def ready(self, height: int, width: int) -> None:
+        if not self.passes and (height, width) not in self.frames:
+            self.frames[height, width] = self.build((height, width))
 
     def providers(self) -> dict[str, str]:
         return {
-            "detector": self.passes[0].session.get_providers()[0],
+            "detector": [*self.passes, *self.frames.values()][0].session.get_providers()[0],
             "recognizer": self.recognizer.session.get_providers()[0],
         }
 
@@ -181,36 +205,53 @@ def load_models(name: str, folder: str, device: str) -> Models:
     if device == "gpu":
         ort.preload_dlls()
         one_at_a_time(ort)
-    wanted = "CUDAExecutionProvider" if device == "gpu" else "CPUExecutionProvider"
+    wanted = PROVIDERS[device]
     options = ort.SessionOptions()
-    if device == "cpu":
-        options.intra_op_num_threads = 2  # the worker's setting (D-165)
-
-    def detector(file: str, edge: int):
-        found = model_zoo.get_model(
-            str(Path(folder) / file), providers=[wanted], sess_options=options
-        )
-        found.prepare(0, input_size=(edge, edge))
-        found.detect(np.zeros((edge, edge, 3), np.uint8), max_num=0, metric="default")
-        return found
-
     if name == "buffalo_l":
-        passes, file = [detector("det_10g.onnx", 640)], "w600k_r50.onnx"
+        finder, edges, file = "det_10g.onnx", (640,), "w600k_r50.onnx"
     elif name == "s86":
-        passes = [detector("det_500m.onnx", 640), detector("det_500m.onnx", 1600)]
-        file = "edgeface_base.onnx"
+        finder, edges, file = "det_500m.onnx", (640, 1600), "edgeface_base.onnx"
     else:
         raise ValueError(f"No models called {name}")
+    finder = Path(folder) / finder
+    passes, shapes = [], {}
+
+    def build(shape: tuple[int, int]) -> FrameDetector:
+        # Trying every cuDNN kernel first adds a second to a cold start and wins nothing here.
+        search = {"cudnn_conv_algo_search": "HEURISTIC"}
+        return FrameDetector(finder, edges, *shape, ort, options, [(wanted, search)])
+
+    if device == "gpu":
+        for shape in ((1080, 1920), (1920, 1080)):
+            shapes[shape] = build(shape)
+    elif device == "mac":
+        # The Neural Engine runs the older NeuralNetwork format 3 to 4 times as fast as MLProgram.
+        engine = {"ModelFormat": "NeuralNetwork", "MLComputeUnits": "CPUAndNeuralEngine"}
+        for edge in edges:
+            one = model_zoo.get_model(str(finder), providers=[(wanted, engine)])
+            for shape in ((1080, 1920), (1920, 1080)):
+                size = fitted(edge, *shape)[2:]
+                one.detect(np.zeros((size[1], size[0], 3), np.uint8), input_size=size, max_num=0)
+            passes.append(one)
+        wanted = PROVIDERS["cpu"]  # the recognizer sees only a few hundred faces
+    else:
+        # Four frames at once on one core each: 21 frames a second on the server, and 18 as two
+        # frames on two cores each.
+        alone = ort.SessionOptions()
+        alone.intra_op_num_threads = 1
+        for _ in edges:
+            passes.append(model_zoo.get_model(str(finder), providers=[wanted], sess_options=alone))
     path = str(Path(folder) / file)
     session = ort.InferenceSession(path, options, providers=[wanted])
     recognizer = ArcFaceONNX(path, session=session)
     recognizer.prepare(0)
     recognizer.get_feat([np.zeros((112, 112, 3), np.uint8)])
-    models = Models(passes, recognizer, name)
+    models = Models(passes, edges, recognizer, name, shapes, build)
     # ONNX Runtime drops to the CPU with only a warning when CUDA does not load.
     for part, used in models.providers().items():
-        if used != wanted:
-            raise WrongDevice(f"The {part} ran on {used}, not {wanted}")
+        asked = PROVIDERS[device] if part == "detector" else wanted
+        if used != asked:
+            raise WrongDevice(f"The {part} ran on {used}, not {asked}")
     return models
 
 
@@ -243,19 +284,177 @@ def overlaps(one: np.ndarray, many: np.ndarray) -> np.ndarray:
     return shared / np.maximum((one[2] - one[0]) * (one[3] - one[1]) + areas - shared, 1e-9)
 
 
+def fitted(edge: int, height: int, width: int) -> tuple[int, int, int, int]:
+    """The picture's size with its long edge at `edge`, then the network's size around it.
+
+    InsightFace pads to a square, and 44% of a 16:9 frame's square is padding the network still
+    looks at. Sizes go up in steps of 32, the network's largest stride.
+    """
+    if width >= height:
+        w, h = edge, int(edge * (height / width))
+    else:
+        w, h = int(edge / (height / width)), edge
+    return w, h, -(-w // 32) * 32, -(-h // 32) * 32
+
+
+def frame_graph(path: Path, edges: tuple[int, ...], height: int, width: int, half=True) -> bytes:
+    """The detector at every size in one ONNX graph that takes the yuv420p frame as bytes.
+
+    The GPU then does the resizing and the colours, and 3 MB a frame goes to it in place of 23 MB.
+    """
+    import onnx
+    from onnx import TensorProto, compose, helper, numpy_helper
+    from onnxruntime.transformers.float16 import convert_float_to_float16
+    from onnxruntime.transformers.onnx_model import OnnxModel
+
+    number = TensorProto.FLOAT16 if half else TensorProto.FLOAT
+    net = onnx.load(str(path))
+    nodes, constants, pictures = [], [], []
+
+    def add(kind: str, inputs: list[str], output: str, **options) -> None:
+        nodes.append(helper.make_node(kind, inputs, [output], **options))
+
+    def constant(name: str, value, kind=np.int64) -> None:
+        constants.append(numpy_helper.from_array(np.array(value, kind), name))
+
+    # BT.601 in studio range, as OpenCV turns I420 into RGB.
+    colours = np.array([[1, 0, 1.370705], [1, -0.336455, -0.698196], [1, 1.732446, 0]]) * 1.164383
+    constant("matrix", colours.reshape(3, 3, 1, 1), np.float32)
+    constant("offset", colours @ np.array([-16, -128, -128]), np.float32)
+    for name, value in {"low": 0, "high": 255, "mid": 127.5, "scale": 1 / 128}.items():
+        constant(name, value, np.float32)
+    constant("empty", [], np.float32)
+    constant("black", -127.5 / 128, np.float32)
+    for name, value in {
+        "axis": [0],
+        "top": [0],
+        "split": [height],
+        "end": [height * 3 // 2],
+    }.items():
+        constant(name, value)
+    constant("y_shape", [1, 1, height, width])
+    constant("uv_shape", [1, 2, height // 2, width // 2])
+    for plane, ends in {"y": ("top", "split"), "uv": ("split", "end")}.items():
+        add("Slice", ["frame", *ends, "axis"], f"{plane}_bytes")
+        add("Cast", [f"{plane}_bytes"], f"{plane}_flat", to=TensorProto.FLOAT)
+        add("Reshape", [f"{plane}_flat", f"{plane}_shape"], plane)
+    dot = {"kernel_shape": [1, 1], "pads": [0, 0, 0, 0]}  # CoreML wants the zeros written
+    for edge in edges:
+        w, h, full_w, full_h = fitted(edge, height, width)
+        for plane, channels in {"y": 1, "uv": 2}.items():
+            constant(f"{plane}_{edge}_size", [1, channels, h, w])
+            how = {"mode": "linear", "coordinate_transformation_mode": "half_pixel"}
+            size = ["empty", "empty", f"{plane}_{edge}_size"]
+            add("Resize", [plane, *size], f"{plane}_{edge}", **how)
+        constant(f"pad_{edge}", [0, 0, 0, 0, 0, 0, full_h - h, full_w - w])
+        add("Concat", [f"y_{edge}", f"uv_{edge}"], f"yuv_{edge}", axis=1)
+        add("Conv", [f"yuv_{edge}", "matrix", "offset"], f"rgb_{edge}", **dot)
+        add("Clip", [f"rgb_{edge}", "low", "high"], f"clipped_{edge}")
+        add("Sub", [f"clipped_{edge}", "mid"], f"centred_{edge}")
+        add("Mul", [f"centred_{edge}", "scale"], f"scaled_{edge}")
+        add("Pad", [f"scaled_{edge}", f"pad_{edge}", "black"], f"full_{edge}")
+        add("Cast", [f"full_{edge}"], f"in_{edge}", to=number)
+        shape = [1, 3, full_h, full_w]
+        pictures.append(helper.make_tensor_value_info(f"in_{edge}", number, shape))
+    frame = helper.make_tensor_value_info("frame", TensorProto.UINT8, [height * 3 // 2, width])
+    graph = helper.make_graph(nodes, "frame", [frame], pictures, constants)
+    opset = [helper.make_opsetid("", net.opset_import[0].version)]
+    whole = helper.make_model(graph, opset_imports=opset, ir_version=net.ir_version)
+    for edge in edges:
+        part = onnx.load(str(path))
+        if half:
+            turned = OnnxModel(convert_float_to_float16(part))
+            turned.topological_sort()
+            part = turned.model
+        sides = part.graph.input[0].type.tensor_type.shape.dim
+        sides[2].dim_value, sides[3].dim_value = fitted(edge, height, width)[:1:-1]
+        for output in part.graph.output:
+            # The file says how many boxes a 640 square gives, which is wrong for this size.
+            for i, side in enumerate(output.type.tensor_type.shape.dim):
+                side.ClearField("dim_value")
+                side.dim_param = f"{output.name}_{i}"
+        part = compose.add_prefix(part, f"{edge}_")
+        kept = [o.name for o in whole.graph.output if o.name != f"in_{edge}"]
+        whole = compose.merge_models(
+            whole,
+            part,
+            io_map=[(f"in_{edge}", part.graph.input[0].name)],
+            outputs=[*kept, *(o.name for o in part.graph.output)],
+        )
+    return whole.SerializeToString()
+
+
+def without_repeats(boxes: np.ndarray) -> list[int]:
+    """Non-maximum suppression at SCRFD's own 0.4. `boxes` come best first."""
+    kept, left = [], np.arange(len(boxes))
+    while len(left):
+        kept.append(int(left[0]))
+        left = left[1:][overlaps(boxes[left[0]], boxes[left[1:]]) <= 0.4]
+    return kept
+
+
+class FrameDetector:
+    """SCRFD for one frame shape on the GPU: a yuv420p frame in, boxes and landmarks out."""
+
+    def __init__(self, path, edges, height, width, ort, options, providers) -> None:
+        graph = frame_graph(path, edges, height, width)
+        self.session = ort.InferenceSession(graph, options, providers=providers)
+        self.names = [o.name for o in self.session.get_outputs()]
+        self.sizes = []
+        for edge in edges:
+            _, h, full_w, full_h = fitted(edge, height, width)
+            centres = []
+            for stride in (8, 16, 32):
+                grid = np.meshgrid(np.arange(full_w // stride), np.arange(full_h // stride))
+                centres.append(np.repeat(np.stack(grid, -1).reshape(-1, 2) * stride, 2, axis=0))
+            self.sizes.append((f"{edge}_", h / height, centres))
+        self.find(np.zeros((height * 3 // 2, width), np.uint8))
+
+    def find(self, frame: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+        answers = list(zip(self.names, self.session.run(None, {"frame": frame}), strict=True))
+        found = []
+        for prefix, scale, centres in self.sizes:
+            mine = [value for name, value in answers if name.startswith(prefix)]
+            boxes, points = [], []
+            for i, stride in enumerate((8, 16, 32)):
+                scores = mine[i].reshape(-1)
+                at = np.flatnonzero(scores >= DETECTION_SCORE)
+                centre = centres[i][at]
+                sides = mine[i + 3].reshape(-1, 4)[at] * stride
+                low, high = centre - sides[:, :2], centre + sides[:, 2:]
+                boxes.append(np.hstack([low / scale, high / scale, scores[at, None]]))
+                marks = mine[i + 6].reshape(-1, 5, 2)[at] * stride
+                points.append((centre[:, None] + marks) / scale)
+            boxes, points = np.vstack(boxes).astype(np.float32), np.vstack(points)
+            order = np.argsort(-boxes[:, 4], kind="stable")
+            order = order[without_repeats(boxes[order])]
+            found.append((boxes[order], points[order].astype(np.float32)))
+        return found
+
+
 def find_faces(models: Models, frame: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
     """(x1, y1, x2, y2, score) in pixels, and the face cut out at 112 px for the recognizer."""
     from insightface.utils import face_align
 
-    image = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
-    boxes, points = models.passes[0].detect(image, max_num=0, metric="default")
-    for extra in models.passes[1:]:
-        more, more_points = extra.detect(image, max_num=0, metric="default")
+    height, width = frame.shape[0] * 2 // 3, frame.shape[1]
+    image = None
+    if models.passes:
+        image = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+        found = [
+            one.detect(image, input_size=fitted(edge, height, width)[2:], max_num=0)
+            for one, edge in zip(models.passes, models.edges, strict=True)
+        ]
+    else:
+        found = models.frames[height, width].find(frame)
+    boxes, points = found[0]
+    for more, more_points in found[1:]:
         # S-86: a later pass adds only a face no earlier pass has.
         keep = [i for i, b in enumerate(more) if not len(boxes) or overlaps(b, boxes).max() < 0.4]
         if keep:
             boxes = np.vstack([boxes, more[keep]])
             points = np.concatenate([points, more_points[keep]])
+    if image is None and len(boxes):
+        image = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
     return [
         (box, face_align.norm_crop(image, landmark=points[i], image_size=112))
         for i, box in enumerate(boxes)
@@ -359,7 +558,7 @@ def find_tracks(clip: Path, info: dict, models: Models, device: str, every: int)
 
     # Frames are prepared side by side, and run on the GPU one at a time.
     with (
-        ThreadPoolExecutor(6 if device == "gpu" else 2) as pool,
+        ThreadPoolExecutor(os.cpu_count() if device == "cpu" else 6) as pool,
         ThreadPoolExecutor(os.cpu_count()) as trackers,
     ):
         for index, frame in enumerate(frames(clip, info, device)):
@@ -559,8 +758,8 @@ def process(task: dict, models: Models | None = None) -> dict:
     device, every = task["device"], int(task.get("every", 1))
     encoder = task.get("encoder") or ENCODERS[device]
     used = encoder[encoder.index("-c:v") + 1]
-    if device == "gpu" and used != "hevc_nvenc":
-        raise WrongDevice(f"Encoding with {used} on a GPU run")
+    if device != "cpu" and used != ENCODERS[device][1]:
+        raise WrongDevice(f"Encoding with {used} on a {device} run")
     stages: dict[str, float] = {}
     begun = last = time.monotonic()
 
@@ -579,6 +778,7 @@ def process(task: dict, models: Models | None = None) -> dict:
             models = load_models(task["models"], task["model_dir"], device)
             lap("models_s")
         info = probe(clip)
+        models.ready(info["height"], info["width"])
         found = find_tracks(clip, info, models, device, every)
         lap("analyse_s")
         tracks = found["tracks"]
@@ -600,7 +800,8 @@ def process(task: dict, models: Models | None = None) -> dict:
         save_tracks(work / "tracks.npz", tracks)
         names = [n for m in hide for n in (m, m.replace(".mp4", ".webp"))] + ["tracks.npz"]
         sizes = {name: (work / name).stat().st_size for name in names}
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(8) as pool:
+            memory = pool.submit(gpu_memory_mb) if device == "gpu" else None
             list(pool.map(lambda n: store(work / n, task["outputs"][n]), names))
         lap("upload_s")
         source_bytes = clip.stat().st_size
@@ -626,7 +827,7 @@ def process(task: dict, models: Models | None = None) -> dict:
         "faces_embedded": embedded,
         "bytes": sizes,
         "peak_rss_mb": round(peak / (1 << 20 if sys.platform == "darwin" else 1 << 10)),
-        "gpu_memory_mb": gpu_memory_mb() if device == "gpu" else None,
+        "gpu_memory_mb": memory.result() if memory else None,
         "cpus": os.cpu_count(),
     }
 

@@ -23,7 +23,12 @@ import modal
 
 # One app per GPU type, so two types can be measured side by side.
 GPU = os.environ.get("S68_GPU", "L4")
-APP = f"momentlens-s68-{GPU.lower()}"
+# Where the GPU is, such as `ap`, and which Modal entry point its requests go through, such as
+# `ap-south`. Empty is Modal's choice, which is any region and Virginia. Modal charges 1.15 times as
+# much for a broad region and 1.75 times for a narrow one.
+REGION, ROUTE = os.environ.get("S68_REGION"), os.environ.get("S68_ROUTE")
+APP = f"momentlens-s68-{GPU.lower()}" + (f"-in-{REGION}" if REGION else "")
+APP += f"-via-{ROUTE}" if ROUTE else ""
 SCALEDOWN = 30
 HERE = Path(__file__).resolve().parent
 MODELS = HERE.parent / ".runs" / "video" / "models"
@@ -50,6 +55,8 @@ shape = {
     "memory": 8192,
     "timeout": 600,
     "scaledown_window": SCALEDOWN,
+    **({"region": REGION} if REGION else {}),
+    **({"routing_region": ROUTE} if ROUTE else {}),
 }
 
 
@@ -95,6 +102,8 @@ def drive(request: dict) -> list[dict]:
     which comes after the last file is in R2."""
     worker = modal.Cls.from_name(APP, request.get("cls", "Five"))()
     method = getattr(worker, request.get("method", "clip"))
+    # The server's worker keeps its connection to Modal open, so making one is not on the clock.
+    worker.hydrate()
     begun = time.monotonic()
 
     def one(task: dict) -> dict:
