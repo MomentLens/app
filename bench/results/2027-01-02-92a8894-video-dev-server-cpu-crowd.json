@@ -1,0 +1,185 @@
+{
+  "format": 1,
+  "kind": "video",
+  "commit": "92a8894c110f7ad853ca470a3dea1a1baa48ba8d",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2027-01-02T21:08:33.041Z",
+  "finished_at": "2027-01-02T21:17:41.566Z",
+  "device": {
+    "name": "dev server CPU crowd"
+  },
+  "conditions": {
+    "plan": ["k1"],
+    "repeat": 5,
+    "cpu_credits_before": 82.36,
+    "cpu_credits_before_at": "2027-01-02T21:06:00Z",
+    "cpu_credits_after": 65.54,
+    "cpu_credits_after_at": "2027-01-02T21:15:00Z"
+  },
+  "tools": {
+    "node": "v26.13.1"
+  },
+  "metrics": {
+    "video_cpu_s86_2_every_1_download_s": {
+      "value": 4.729,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 4.729,
+      "p90": 4.729,
+      "p95": 4.729,
+      "min": 4.729,
+      "max": 4.729
+    },
+    "video_cpu_s86_2_every_1_models_s": {
+      "value": 1.546,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.546,
+      "p90": 1.546,
+      "p95": 1.546,
+      "min": 1.546,
+      "max": 1.546
+    },
+    "video_cpu_s86_2_every_1_analyse_s": {
+      "value": 108.198,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 108.198,
+      "p90": 108.198,
+      "p95": 108.198,
+      "min": 108.198,
+      "max": 108.198
+    },
+    "video_cpu_s86_2_every_1_embed_s": {
+      "value": 96.203,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 96.203,
+      "p90": 96.203,
+      "p95": 96.203,
+      "min": 96.203,
+      "max": 96.203
+    },
+    "video_cpu_s86_2_every_1_join_s": {
+      "value": 0.421,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.421,
+      "p90": 0.421,
+      "p95": 0.421,
+      "min": 0.421,
+      "max": 0.421
+    },
+    "video_cpu_s86_2_every_1_render_s": {
+      "value": 217.488,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 217.488,
+      "p90": 217.488,
+      "p95": 217.488,
+      "min": 217.488,
+      "max": 217.488
+    },
+    "video_cpu_s86_2_every_1_upload_s": {
+      "value": 4.014,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 4.014,
+      "p90": 4.014,
+      "p95": 4.014,
+      "min": 4.014,
+      "max": 4.014
+    },
+    "video_cpu_s86_2_every_1_total_s": {
+      "value": 432.615,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 432.615,
+      "p90": 432.615,
+      "p95": 432.615,
+      "min": 432.615,
+      "max": 432.615
+    }
+  },
+  "video": {
+    "clip": {
+      "name": "pexels-crowd",
+      "sha256": "7b4266270dcbb1c7c3937824065dd654c23bf251586f1bb6ac5134d1e8fec3d2",
+      "seconds": 60,
+      "bytes": 128093884
+    },
+    "scenarios": {
+      "cpu_s86_2_every_1": [
+        {
+          "asked": "cpu",
+          "encoder": "libx265",
+          "encoder_settings": "-c:v libx265 -preset ultrafast -crf 24 -x265-params log-level=1",
+          "providers": {
+            "detector": "CPUExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 2,
+          "files": 3,
+          "stages": {
+            "download_s": 4.729,
+            "models_s": 1.546,
+            "analyse_s": 108.198,
+            "embed_s": 96.203,
+            "join_s": 0.421,
+            "render_s": 217.488,
+            "upload_s": 4.014,
+            "total_s": 432.615
+          },
+          "clip": {
+            "width": 1920,
+            "height": 1080,
+            "seconds": 60,
+            "hdr": false,
+            "bytes": 128093884,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 5,
+          "csrt_s": 0,
+          "tracks": 3491,
+          "people": 557,
+          "faces": 29500,
+          "faces_embedded": 9289,
+          "bytes": {
+            "public.mp4": 36240938,
+            "public.webp": 22702,
+            "subject1.mp4": 36834236,
+            "subject1.webp": 25802,
+            "subject2.mp4": 36239331,
+            "subject2.webp": 22736,
+            "tracks.npz": 7291760
+          },
+          "peak_rss_mb": 1262,
+          "gpu_memory_mb": null,
+          "cpus": 4
+        }
+      ]
+    }
+  },
+  "cost": null,
+  "notes": []
+}

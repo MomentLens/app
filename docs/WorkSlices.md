@@ -432,6 +432,10 @@ From about 1 April 2027 (tentative), with the Phase III document week (8 to 15 A
 
 **S-68's Modal run needs a payment card on Ukasha's own account**, with the spend limit set to $0 before the first run (D-194). Ukasha creates the account; an agent never does.
 
+**S-68 picks the cloud GPU on the whole job** (D-228). It times from the server's request to the last blurred file in R2, three ways: one clip with no GPU running, one clip on a warm GPU, and five clips together with no GPU running. The provider with the lowest total of the three medians wins. Within 10% of each other, the lower cost per clip wins. A provider is out if a GPU takes over 5 minutes to start, its login does not last on the server, or it costs money beyond Modal's monthly credit or Colab's units.
+
+**S-68 tests Colab's login on the dev server**, in a file only one user can read, deleted when the test ends (D-228). It keeps nothing in a Modal Volume.
+
 ---
 
 # Phase 14: distributed compute

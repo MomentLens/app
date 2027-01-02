@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "kind": "video",
+  "commit": "9075319410710a9764846d30568840d3a1532dfe",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2027-01-02T19:37:17.460Z",
+  "finished_at": "2027-01-02T19:40:11.941Z",
+  "device": {
+    "name": "Modal A10 trackers"
+  },
+  "conditions": {
+    "plan": [],
+    "repeat": 5
+  },
+  "tools": {
+    "node": "v26.13.1"
+  },
+  "metrics": {
+    "video_sam2_1_tiny_fps": {
+      "value": 28.3,
+      "stat": "single",
+      "unit": "frames/s",
+      "better": "higher",
+      "samples": 1
+    },
+    "video_sam2_1_tiny_total_s": {
+      "value": 133.29,
+      "stat": "single",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1
+    },
+    "video_sam2_1_small_fps": {
+      "value": 25.9,
+      "stat": "single",
+      "unit": "frames/s",
+      "better": "higher",
+      "samples": 1
+    },
+    "video_sam2_1_small_total_s": {
+      "value": 140.44,
+      "stat": "single",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1
+    }
+  },
+  "video": {
+    "clip": {
+      "name": "pixel-doorway",
+      "sha256": "1b77f171686293da87dd9f2c317a8eed5f4db29dd347d7a384897d5d6134ab1c",
+      "seconds": 60,
+      "bytes": 129115555
+    },
+    "trackers": [
+      {
+        "model": "sam2.1_tiny",
+        "gpu": "NVIDIA A10",
+        "torch": "2.16.0+cu132",
+        "frames": 1800,
+        "frames_with_mask": 516,
+        "stages": {
+          "frames_s": 3.97,
+          "load_s": 65.7,
+          "track_s": 63.62,
+          "total_s": 133.29
+        },
+        "fps": 28.3,
+        "gpu_memory_mb": 1920,
+        "peak_rss_mb": 23333
+      },
+      {
+        "model": "sam2.1_small",
+        "gpu": "NVIDIA A10",
+        "torch": "2.16.0+cu132",
+        "frames": 1800,
+        "frames_with_mask": 712,
+        "stages": {
+          "frames_s": 3.9,
+          "load_s": 67.04,
+          "track_s": 69.5,
+          "total_s": 140.44
+        },
+        "fps": 25.9,
+        "gpu_memory_mb": 1946,
+        "peak_rss_mb": 23297
+      }
+    ]
+  },
+  "cost": null,
+  "notes": []
+}

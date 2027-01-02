@@ -1,0 +1,254 @@
+{
+  "format": 1,
+  "kind": "video",
+  "commit": "92a8894c110f7ad853ca470a3dea1a1baa48ba8d",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2027-01-02T20:55:27.957Z",
+  "finished_at": "2027-01-02T21:08:28.181Z",
+  "device": {
+    "name": "dev server CPU"
+  },
+  "conditions": {
+    "plan": ["sweep", "csrt", "k1"],
+    "repeat": 5,
+    "cpu_credits_before": 97.14,
+    "cpu_credits_before_at": "2027-01-02T20:54:00Z",
+    "cpu_credits_after": 85.15,
+    "cpu_credits_after_at": "2027-01-02T21:05:00Z"
+  },
+  "tools": {
+    "node": "v26.13.1"
+  },
+  "metrics": {
+    "video_csrt_fps": {
+      "value": 54.2,
+      "stat": "single",
+      "unit": "frames/s",
+      "better": "higher",
+      "samples": 1
+    },
+    "video_cpu_s86_2_every_1_download_s": {
+      "value": 1.733,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.733,
+      "p90": 1.733,
+      "p95": 1.733,
+      "min": 1.733,
+      "max": 1.733
+    },
+    "video_cpu_s86_2_every_1_models_s": {
+      "value": 0.759,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.759,
+      "p90": 0.759,
+      "p95": 0.759,
+      "min": 0.759,
+      "max": 0.759
+    },
+    "video_cpu_s86_2_every_1_analyse_s": {
+      "value": 101.508,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 101.508,
+      "p90": 101.508,
+      "p95": 101.508,
+      "min": 101.508,
+      "max": 101.508
+    },
+    "video_cpu_s86_2_every_1_embed_s": {
+      "value": 2.139,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 2.139,
+      "p90": 2.139,
+      "p95": 2.139,
+      "min": 2.139,
+      "max": 2.139
+    },
+    "video_cpu_s86_2_every_1_join_s": {
+      "value": 0.002,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.002,
+      "p90": 0.002,
+      "p95": 0.002,
+      "min": 0.002,
+      "max": 0.002
+    },
+    "video_cpu_s86_2_every_1_render_s": {
+      "value": 215.38,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 215.38,
+      "p90": 215.38,
+      "p95": 215.38,
+      "min": 215.38,
+      "max": 215.38
+    },
+    "video_cpu_s86_2_every_1_upload_s": {
+      "value": 5.01,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 5.01,
+      "p90": 5.01,
+      "p95": 5.01,
+      "min": 5.01,
+      "max": 5.01
+    },
+    "video_cpu_s86_2_every_1_total_s": {
+      "value": 326.558,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 326.558,
+      "p90": 326.558,
+      "p95": 326.558,
+      "min": 326.558,
+      "max": 326.558
+    }
+  },
+  "video": {
+    "clip": {
+      "name": "pixel-doorway",
+      "sha256": "1b77f171686293da87dd9f2c317a8eed5f4db29dd347d7a384897d5d6134ab1c",
+      "seconds": 60,
+      "bytes": 129115555
+    },
+    "scenarios": {
+      "cpu_s86_2_every_1": [
+        {
+          "asked": "cpu",
+          "encoder": "libx265",
+          "encoder_settings": "-c:v libx265 -preset ultrafast -crf 24 -x265-params log-level=1",
+          "providers": {
+            "detector": "CPUExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 2,
+          "files": 3,
+          "stages": {
+            "download_s": 1.733,
+            "models_s": 0.759,
+            "analyse_s": 101.508,
+            "embed_s": 2.139,
+            "join_s": 0.002,
+            "render_s": 215.38,
+            "upload_s": 5.01,
+            "total_s": 326.558
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 43,
+          "people": 3,
+          "faces": 1429,
+          "faces_embedded": 204,
+          "bytes": {
+            "public.mp4": 47393571,
+            "public.webp": 29590,
+            "subject1.mp4": 47528145,
+            "subject1.webp": 30106,
+            "subject2.mp4": 47480927,
+            "subject2.webp": 29898,
+            "tracks.npz": 64924
+          },
+          "peak_rss_mb": 974,
+          "gpu_memory_mb": null,
+          "cpus": 4
+        }
+      ]
+    },
+    "trackers": [
+      {
+        "model": "csrt",
+        "frames": 1800,
+        "frames_found": 1424,
+        "fps": 54.2,
+        "stages": {
+          "track_s": 33.2,
+          "total_s": 36.68
+        }
+      }
+    ],
+    "encoder_sweep": [
+      {
+        "setting": "-c:v libx265 -preset ultrafast -crf 24 -x265-params log-level=1",
+        "fps": 27.7,
+        "mbps": 6.43,
+        "ssim": 0.972133
+      },
+      {
+        "setting": "-c:v libx265 -preset ultrafast -crf 28 -x265-params log-level=1",
+        "fps": 32.5,
+        "mbps": 3.65,
+        "ssim": 0.962299
+      },
+      {
+        "setting": "-c:v libx265 -preset superfast -crf 24 -x265-params log-level=1",
+        "fps": 17.3,
+        "mbps": 6.81,
+        "ssim": 0.974501
+      },
+      {
+        "setting": "-c:v libx265 -preset superfast -crf 28 -x265-params log-level=1",
+        "fps": 21.9,
+        "mbps": 3.91,
+        "ssim": 0.965501
+      },
+      {
+        "setting": "-c:v libx265 -preset veryfast -crf 24 -x265-params log-level=1",
+        "fps": 13.1,
+        "mbps": 6.99,
+        "ssim": 0.977332
+      },
+      {
+        "setting": "-c:v libx265 -preset veryfast -crf 28 -x265-params log-level=1",
+        "fps": 15.9,
+        "mbps": 3.91,
+        "ssim": 0.968678
+      },
+      {
+        "setting": "-c:v libx265 -preset fast -crf 24 -x265-params log-level=1",
+        "fps": 11.3,
+        "mbps": 6.99,
+        "ssim": 0.977558
+      },
+      {
+        "setting": "-c:v libx265 -preset fast -crf 28 -x265-params log-level=1",
+        "fps": 13,
+        "mbps": 3.92,
+        "ssim": 0.969252
+      }
+    ]
+  },
+  "cost": null,
+  "notes": []
+}

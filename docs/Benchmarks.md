@@ -471,6 +471,120 @@ Median for one request, 2026-11-12, bucket `momentlens-dev-apac`.
 
 Requests that Cloudflare answered in Dubai were 1.6 to 5.8 times slower than those it answered in Mumbai.
 
+### 5.6 One 60 s video, on each machine at its best, 2027-01-03 (S-68, D-228)
+
+One clip of 60 s, 1080p, 30 frames a second, 129 MB: find the faces on every frame, join them into people, blur, and encode N+1 HEVC files. Each machine has its own settings (section 5.7), because the question is what each can do and not how they compare on equal terms. The doorway clip is a 7 s Pixel clip repeated, with at most 2 faces in a frame. The crowd clip is a wedding dance from Pexels with 14 to 19. S-86's face models.
+
+| | Modal A10 | M1 Air, 8 GB | Colab T4, 2 CPU cores | Dev server, 4 CPU cores |
+|---|---:|---:|---:|---:|
+| Doorway, 1 subject | 20.4 s | 35.5 s | 66 s | not run |
+| Doorway, 2 subjects | 22.8 s | 41.4 s | not run | 326.6 s |
+| Crowd, 2 subjects | 30.2 s | 141.9 s | not run | 432.6 s |
+
+Modal and Colab are timed from the request on a Mac in Pakistan to the last file in R2, with the GPU already running. The server's time has R2 in it too. The Mac works from a file to files, so a home connection's speed is not in its time.
+
+**Modal's A10 is the cloud GPU.** D-228 scores three medians:
+
+| | Modal A10 | Colab T4 |
+|---|---:|---:|
+| Cold, no GPU running | 29.6 s (29.0 to 29.7, 5 runs) | 101.0 and 106.1 s |
+| The part of it before work starts | 9.1 s | 34.0 and 36.5 s |
+| Warm | 20.4 s (19.3 to 20.6, 5 runs) | 62.8 and 70.0 s |
+| 5 clips at once, no GPU running | 29.3 s (28.7 to 68.4, 3 runs) | not run |
+| Total | 79.3 s | over 79.3 s with the cold run alone |
+| Cost of a clip | $0.022, idle time included | about $0.004, at $0.10 a unit |
+
+- **One cold clip takes Colab longer than all three of the A10's scores added up**, so no later Colab run could change the winner. For that reason its burst was not run, and its login was not tested on the server. Colab is cheaper, but D-228 looks at cost only within 10%.
+- **The slow burst** is the one where Modal started 2 GPUs for the 5 clips, and 3 clips waited for a second turn.
+- **Starting a GPU is not certain.** Modal held a request for an L4 for about 26 minutes that night and never started it, and one for an A10 in Asia for about 4 minutes, until it was stopped. An A10 in any region started each time, once after 75 s. The server's CPU has to stay ready to take a clip.
+- **Cost.** The $0.022 is the bill for the hour of these runs divided by its 39 clips. All of S-68 cost $4.03 of Modal's $30 a month.
+- **The server meets D-193's limit.** A clip with two subjects takes 5.4 minutes, and 7.2 in the crowd, against the 10 that would reopen the decision.
+
+**An M1 Pro with 10 cores, estimated and not measured:** about 34 s for the doorway with 1 subject, and about 100 s for the crowd with 2. It has the same Neural Engine and one video encoder, as the M1 has, and those set 33 of the Air's 35.5 s. Only recognizing faces gains from its 8 fast cores. A run on the machine itself has to confirm it.
+
+### 5.7 Where a video's seconds go, and what made each machine faster, 2027-01-03 (S-68, for S-73)
+
+Doorway clip. 1 subject on the A10 and the Air, 2 on the server.
+
+| Stage | A10 cold, first version | A10 cold, tuned | M1 Air | Server |
+|---|---:|---:|---:|---:|
+| Waiting for the GPU, the container, the models | 7.9 s | 9.1 s | 0.8 s | 0.8 s |
+| Download from R2 | 1.7 s | 2.0 s | none | 1.7 s |
+| Find faces, 1,800 frames | 21.5 s | 9.8 s | 20.2 s | 101.5 s |
+| Recognize and join | 0.5 s | 0.5 s | 1.9 s | 2.1 s |
+| Blur and encode | 11.8 s (2 files) | 6.2 s (2 files) | 12.4 s (2 files) | 215.4 s (3 files) |
+| Upload to R2 | 2.1 s | 2.1 s | none | 5.0 s |
+| Whole clip | 45.9 s | 29.6 s | 35.5 s | 326.6 s |
+
+What changed. Each new way to find faces was checked against the first version on frames from both clips:
+
+- **Every machine: the detector no longer looks at black bars.** InsightFace pads a frame to a square, and 44% of a 16:9 frame's square is padding. Using the frame's own shape found the same 552 of 552 faces on the 60 frames compared, in 40% less time. The worker pads photos the same way.
+- **A10 and T4: the frame goes to the GPU as it was decoded**, and the GPU resizes it. That is 3 MB a frame in place of 23 MB. It also takes the work off Colab's 2 cores, where finding faces fell from 124 s to 37 s. The same 552 faces.
+- **A10 and T4: half precision**, 25% faster, with the same 466 of 466 faces.
+- **A10: `hevc_nvenc` preset p1 at quality 30, in place of p4 at 28.** The encoder chip is the limit, at about 3 s a file, and p1 is twice as fast.
+- **M1: the Neural Engine, in CoreML's older NeuralNetwork format.** It finds faces at 95 frames a second. The CPU reaches 29 and the GPU 21. It found 2,766 of 2,769 faces. The encoder's `-prio_speed` takes one file from 133 to 215 frames a second. Recognizing a crowd takes the CPU 95 s, and the Neural Engine did it about 1.7 times as fast in a short test, which is not in the pipeline yet.
+- **Server: four frames at once on one core each**, 21 frames a second against 10 for two frames on two cores each with the padding. That is fast enough to look at every frame.
+- **Server: `libx265` ultrafast at CRF 24.** Encoding is two thirds of the server's time, and six other sets of x265 options were between 2% faster and 10% slower.
+
+What did not help:
+
+- **Asking Modal for a region near R2 or the server.** R2 takes about 4 s of a cold clip wherever the GPU is. An A10 in `ap` had not started after about 4 minutes, and Modal charges 1.15 times as much for it.
+- **Sending requests through Modal's Mumbai entry point** in place of Virginia: 1.8 to 2.3 s on top of the work from a Mac in Pakistan, either way.
+- **Larger batches on the GPU**: 5.3 ms a frame at 8 together, 6.1 at 1.
+
+TensorRT should be faster on NVIDIA GPUs, and was not tried because it is a new package. Before the last run the script opened its connection to Modal and read the GPU's memory inside the time it measured. That added about 1 s, and it is out of the tuned numbers only.
+
+**One model at a time on the GPU.** Running ONNX Runtime from several threads stopped with a cuDNN error on Colab's T4. Modal never showed it. S-73 has to hold a lock around the model.
+
+Encoder settings. SSIM compares the picture with the source, and 1 is identical.
+
+| Encoder | Setting | Frames a second | Mbit/s | SSIM |
+|---|---|---:|---:|---:|
+| `hevc_nvenc`, A10 | p1, quality 24 | 429 | 10.1 | 0.982 |
+| | p1, quality 28 | 434 | 9.0 | 0.980 |
+| | p1, quality 32 | 446 | 5.6 | 0.971 |
+| | p4, quality 28 | 255 | 6.9 | 0.978 |
+| | p6, quality 28 | 130 | 6.8 | 0.978 |
+| `libx265`, server | ultrafast, CRF 24 | 27.7 | 6.4 | 0.972 |
+| | ultrafast, CRF 28 | 32.5 | 3.7 | 0.962 |
+| | superfast, CRF 24 | 17.3 | 6.8 | 0.975 |
+| | veryfast, CRF 24 | 13.1 | 7.0 | 0.977 |
+| | veryfast, CRF 28 | 15.9 | 3.9 | 0.969 |
+| | fast, CRF 24 | 11.3 | 7.0 | 0.978 |
+
+`buffalo_l` at 640 finds the doorway's faces in 6.0 s on the A10 against 9.8 s, and misses more of them (section 5.4).
+
+The profiles, the batches, the region trials and the face checks are not in `bench/results/`. The runs in both tables of section 5.6 are.
+
+### 5.8 Looking at every Kth frame, and following a box, 2027-01-03 (S-68, for S-73 and S-74)
+
+Of the faces found when looking at every frame, how many were inside the blur when looking at every Kth frame. Mac, 5 s of each clip, 152 and 2,617 faces. CSRT follows each new face back to the frame where it entered. The other way moves the face in a straight line, which costs nothing. Not in `bench/results/`.
+
+| K | Doorway, CSRT | Doorway, straight line | Crowd, CSRT | Crowd, straight line |
+|---:|---:|---:|---:|---:|
+| 1 | 100% | 100% | 100% | 100% |
+| 2 | 100% | 100% | 98.4% | 97.7% |
+| 3 | 97.4% | 97.4% | 96.0% | 94.3% |
+| 5 | 97.4% | 97.4% | 92.9% | 85.8% |
+| 10 | 95.4% | 88.2% | 89.4% | 73.3% |
+
+**The server should look at every frame, K = 1.** It leaves no gap for a face to show in, and it is faster in a crowd: 108 s. K = 5 took 255 s before the detector was tuned, and 241 s of that was following new faces back. D-193 has the CPU look at every Kth frame, so S-73 has that to settle.
+
+Following one box for S-74:
+
+| Tracker | Machine | Frames a second | Whole clip | Memory |
+|---|---|---:|---:|---|
+| SAM 2.1 tiny | Modal A10 | 28.3 | 133 s for 60 s | 1.9 GB on the GPU, 23 GB in main memory |
+| SAM 2.1 small | Modal A10 | 25.9 | 140 s for 60 s | 1.9 GB on the GPU, 23 GB in main memory |
+| CSRT at half size | Dev server | 54.2 | 36.7 s for 60 s | not measured |
+| CSRT at half size | M1 Air | 71.0 | 2.4 s for 5 s | not measured |
+
+Half of SAM 2's time, 66 s, is loading the frames before it starts. All 1,800 frames fit in main memory, so the clip was not split.
+
+### 5.9 A 60 s clip over mobile data, 2027-01-03 (S-68, for S-70)
+
+No upload finished. A Redmi Note 10 Pro on Jazz LTE sent a 3 MB file at 1.5 Mbit/s. The full 128 MB clip had sent about 55 MB after 8 min 20 s, its speed was falling, and Ukasha stopped it. So nobody knows how often one PUT fails. At those speeds the clip needs 11 to 20 minutes in one request, and a drop at the end starts it again from zero. **Multipart is the recommendation for S-70**, as a judgement and not as a measurement.
+
 ## 6. The server's CPU credits
 
 The VM may use 1.2 of its 4 vCPUs all the time. Anything above that spends credits.
@@ -545,6 +659,6 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | 25,000 phones | S-82, on the machines S-61 rents from 5 May 2027 (D-218) |
 | Faces found on photos a person has labelled | No slice owns it |
 | Cold start and frames on a real iPhone | The team has no iPhone |
-| Video encoding time | S-68 (D-193) |
+| How often a 60 s clip's upload fails over mobile data, a real 60 s Pixel clip's size, and video on Modal's L4 and on an M1 Pro | No slice owns it. S-70 picks the upload method |
 
 **The November audit** is `report-2026-11.md` with one report per topic. It is on Ukasha's Mac and not in git, so this page holds the only copy the team can read of its numbers.

@@ -1,0 +1,567 @@
+{
+  "format": 1,
+  "kind": "video",
+  "commit": "2fb722490a07ddba907f5e72594679848c2e7bc1",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2027-01-02T21:12:12.797Z",
+  "finished_at": "2027-01-02T21:15:13.359Z",
+  "device": {
+    "name": "M1 Air"
+  },
+  "conditions": {
+    "plan": ["warm", "matrix"],
+    "repeat": 3
+  },
+  "tools": {
+    "node": "v26.13.1"
+  },
+  "metrics": {
+    "video_warm_download_s": {
+      "value": 0.092,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.092,
+      "p90": 0.097,
+      "p95": 0.097,
+      "min": 0.076,
+      "max": 0.097
+    },
+    "video_warm_models_s": {
+      "value": 0.844,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.844,
+      "p90": 2.027,
+      "p95": 2.027,
+      "min": 0.839,
+      "max": 2.027
+    },
+    "video_warm_analyse_s": {
+      "value": 20.203,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 20.203,
+      "p90": 20.415,
+      "p95": 20.415,
+      "min": 20.04,
+      "max": 20.415
+    },
+    "video_warm_embed_s": {
+      "value": 1.861,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 1.861,
+      "p90": 1.926,
+      "p95": 1.926,
+      "min": 1.616,
+      "max": 1.926
+    },
+    "video_warm_join_s": {
+      "value": 0.001,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.001,
+      "p90": 0.001,
+      "p95": 0.001,
+      "min": 0.001,
+      "max": 0.001
+    },
+    "video_warm_render_s": {
+      "value": 12.413,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 12.413,
+      "p90": 12.69,
+      "p95": 12.69,
+      "min": 12.407,
+      "max": 12.69
+    },
+    "video_warm_upload_s": {
+      "value": 0.058,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.058,
+      "p90": 0.074,
+      "p95": 0.074,
+      "min": 0.049,
+      "max": 0.074
+    },
+    "video_warm_total_s": {
+      "value": 35.47,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 35.47,
+      "p90": 36.916,
+      "p95": 36.916,
+      "min": 35.407,
+      "max": 36.916
+    },
+    "video_s86_0_download_s": {
+      "value": 0.072,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.072,
+      "p90": 0.072,
+      "p95": 0.072,
+      "min": 0.072,
+      "max": 0.072
+    },
+    "video_s86_0_models_s": {
+      "value": 0.804,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.804,
+      "p90": 0.804,
+      "p95": 0.804,
+      "min": 0.804,
+      "max": 0.804
+    },
+    "video_s86_0_analyse_s": {
+      "value": 20.311,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 20.311,
+      "p90": 20.311,
+      "p95": 20.311,
+      "min": 20.311,
+      "max": 20.311
+    },
+    "video_s86_0_embed_s": {
+      "value": 1.905,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.905,
+      "p90": 1.905,
+      "p95": 1.905,
+      "min": 1.905,
+      "max": 1.905
+    },
+    "video_s86_0_join_s": {
+      "value": 0.001,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.001,
+      "p90": 0.001,
+      "p95": 0.001,
+      "min": 0.001,
+      "max": 0.001
+    },
+    "video_s86_0_render_s": {
+      "value": 6.626,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 6.626,
+      "p90": 6.626,
+      "p95": 6.626,
+      "min": 6.626,
+      "max": 6.626
+    },
+    "video_s86_0_upload_s": {
+      "value": 0.028,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.028,
+      "p90": 0.028,
+      "p95": 0.028,
+      "min": 0.028,
+      "max": 0.028
+    },
+    "video_s86_0_total_s": {
+      "value": 29.751,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 29.751,
+      "p90": 29.751,
+      "p95": 29.751,
+      "min": 29.751,
+      "max": 29.751
+    },
+    "video_s86_2_download_s": {
+      "value": 0.068,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.068,
+      "p90": 0.068,
+      "p95": 0.068,
+      "min": 0.068,
+      "max": 0.068
+    },
+    "video_s86_2_models_s": {
+      "value": 0.809,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.809,
+      "p90": 0.809,
+      "p95": 0.809,
+      "min": 0.809,
+      "max": 0.809
+    },
+    "video_s86_2_analyse_s": {
+      "value": 20.092,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 20.092,
+      "p90": 20.092,
+      "p95": 20.092,
+      "min": 20.092,
+      "max": 20.092
+    },
+    "video_s86_2_embed_s": {
+      "value": 1.771,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 1.771,
+      "p90": 1.771,
+      "p95": 1.771,
+      "min": 1.771,
+      "max": 1.771
+    },
+    "video_s86_2_join_s": {
+      "value": 0.001,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.001,
+      "p90": 0.001,
+      "p95": 0.001,
+      "min": 0.001,
+      "max": 0.001
+    },
+    "video_s86_2_render_s": {
+      "value": 18.516,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 18.516,
+      "p90": 18.516,
+      "p95": 18.516,
+      "min": 18.516,
+      "max": 18.516
+    },
+    "video_s86_2_upload_s": {
+      "value": 0.086,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 0.086,
+      "p90": 0.086,
+      "p95": 0.086,
+      "min": 0.086,
+      "max": 0.086
+    },
+    "video_s86_2_total_s": {
+      "value": 41.376,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 1,
+      "p50": 41.376,
+      "p90": 41.376,
+      "p95": 41.376,
+      "min": 41.376,
+      "max": 41.376
+    }
+  },
+  "video": {
+    "clip": {
+      "name": "pixel-doorway",
+      "sha256": "1b77f171686293da87dd9f2c317a8eed5f4db29dd347d7a384897d5d6134ab1c",
+      "seconds": 60,
+      "bytes": 129115555
+    },
+    "scenarios": {
+      "warm": [
+        {
+          "asked": "mac",
+          "encoder": "hevc_videotoolbox",
+          "encoder_settings": "-c:v hevc_videotoolbox -prio_speed 1 -b:v 7M",
+          "providers": {
+            "detector": "CoreMLExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.092,
+            "models_s": 2.027,
+            "analyse_s": 20.415,
+            "embed_s": 1.616,
+            "join_s": 0.001,
+            "render_s": 12.69,
+            "upload_s": 0.049,
+            "total_s": 36.916
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 44,
+          "people": 3,
+          "faces": 1416,
+          "faces_embedded": 201,
+          "bytes": {
+            "public.mp4": 53871155,
+            "public.webp": 29880,
+            "subject1.mp4": 53879035,
+            "subject1.webp": 30346,
+            "tracks.npz": 64923
+          },
+          "peak_rss_mb": 771,
+          "gpu_memory_mb": null,
+          "cpus": 8
+        },
+        {
+          "asked": "mac",
+          "encoder": "hevc_videotoolbox",
+          "encoder_settings": "-c:v hevc_videotoolbox -prio_speed 1 -b:v 7M",
+          "providers": {
+            "detector": "CoreMLExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.076,
+            "models_s": 0.844,
+            "analyse_s": 20.04,
+            "embed_s": 1.926,
+            "join_s": 0.001,
+            "render_s": 12.413,
+            "upload_s": 0.074,
+            "total_s": 35.407
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 44,
+          "people": 3,
+          "faces": 1416,
+          "faces_embedded": 201,
+          "bytes": {
+            "public.mp4": 53871155,
+            "public.webp": 29880,
+            "subject1.mp4": 53879035,
+            "subject1.webp": 30346,
+            "tracks.npz": 64923
+          },
+          "peak_rss_mb": 765,
+          "gpu_memory_mb": null,
+          "cpus": 8
+        },
+        {
+          "asked": "mac",
+          "encoder": "hevc_videotoolbox",
+          "encoder_settings": "-c:v hevc_videotoolbox -prio_speed 1 -b:v 7M",
+          "providers": {
+            "detector": "CoreMLExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.097,
+            "models_s": 0.839,
+            "analyse_s": 20.203,
+            "embed_s": 1.861,
+            "join_s": 0.001,
+            "render_s": 12.407,
+            "upload_s": 0.058,
+            "total_s": 35.47
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 44,
+          "people": 3,
+          "faces": 1416,
+          "faces_embedded": 201,
+          "bytes": {
+            "public.mp4": 53871155,
+            "public.webp": 29880,
+            "subject1.mp4": 53879035,
+            "subject1.webp": 30346,
+            "tracks.npz": 64923
+          },
+          "peak_rss_mb": 789,
+          "gpu_memory_mb": null,
+          "cpus": 8
+        }
+      ],
+      "s86_0": [
+        {
+          "asked": "mac",
+          "encoder": "hevc_videotoolbox",
+          "encoder_settings": "-c:v hevc_videotoolbox -prio_speed 1 -b:v 7M",
+          "providers": {
+            "detector": "CoreMLExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 0,
+          "files": 1,
+          "stages": {
+            "download_s": 0.072,
+            "models_s": 0.804,
+            "analyse_s": 20.311,
+            "embed_s": 1.905,
+            "join_s": 0.001,
+            "render_s": 6.626,
+            "upload_s": 0.028,
+            "total_s": 29.751
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 44,
+          "people": 3,
+          "faces": 1416,
+          "faces_embedded": 201,
+          "bytes": {
+            "public.mp4": 53879035,
+            "public.webp": 30346,
+            "tracks.npz": 64923
+          },
+          "peak_rss_mb": 791,
+          "gpu_memory_mb": null,
+          "cpus": 8
+        }
+      ],
+      "s86_2": [
+        {
+          "asked": "mac",
+          "encoder": "hevc_videotoolbox",
+          "encoder_settings": "-c:v hevc_videotoolbox -prio_speed 1 -b:v 7M",
+          "providers": {
+            "detector": "CoreMLExecutionProvider",
+            "recognizer": "CPUExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 2,
+          "files": 3,
+          "stages": {
+            "download_s": 0.068,
+            "models_s": 0.809,
+            "analyse_s": 20.092,
+            "embed_s": 1.771,
+            "join_s": 0.001,
+            "render_s": 18.516,
+            "upload_s": 0.086,
+            "total_s": 41.376
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 44,
+          "people": 3,
+          "faces": 1416,
+          "faces_embedded": 201,
+          "bytes": {
+            "public.mp4": 53873449,
+            "public.webp": 29614,
+            "subject1.mp4": 53873776,
+            "subject1.webp": 30038,
+            "subject2.mp4": 53871155,
+            "subject2.webp": 29880,
+            "tracks.npz": 64923
+          },
+          "peak_rss_mb": 680,
+          "gpu_memory_mb": null,
+          "cpus": 8
+        }
+      ]
+    }
+  },
+  "cost": null,
+  "notes": []
+}

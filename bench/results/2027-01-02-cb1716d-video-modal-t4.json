@@ -1,0 +1,1429 @@
+{
+  "format": 1,
+  "kind": "video",
+  "commit": "cb1716d7a117386df6cd12d0f6f6cd981f243e6e",
+  "dirty": false,
+  "dirty_files": [],
+  "started_at": "2027-01-02T19:04:35.736Z",
+  "finished_at": "2027-01-02T19:25:52.465Z",
+  "device": {
+    "name": "Modal T4"
+  },
+  "conditions": {
+    "plan": ["cold", "warm", "burst"],
+    "repeat": 3
+  },
+  "tools": {
+    "node": "v26.13.1",
+    "modal": "modal client version: 1.7.1"
+  },
+  "metrics": {
+    "video_cold_s": {
+      "value": 69.794,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 69.794,
+      "p90": 134.331,
+      "p95": 134.331,
+      "min": 62.429,
+      "max": 134.331
+    },
+    "video_cold_ready_s": {
+      "value": 14.902999999999999,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 14.902999999999999,
+      "p90": 79.92999999999998,
+      "p95": 79.92999999999998,
+      "min": 9.317,
+      "max": 79.92999999999998
+    },
+    "video_warm_s": {
+      "value": 53.892,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 53.892,
+      "p90": 53.955,
+      "p95": 53.955,
+      "min": 53.837,
+      "max": 53.955
+    },
+    "video_burst_s": {
+      "value": 155.707,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 155.707,
+      "p90": 159.8,
+      "p95": 159.8,
+      "min": 84.065,
+      "max": 159.8
+    },
+    "video_cold_download_s": {
+      "value": 1.705,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 1.705,
+      "p90": 2.328,
+      "p95": 2.328,
+      "min": 1.217,
+      "max": 2.328
+    },
+    "video_cold_analyse_s": {
+      "value": 38.349,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 38.349,
+      "p90": 38.361,
+      "p95": 38.361,
+      "min": 36.851,
+      "max": 38.361
+    },
+    "video_cold_match_s": {
+      "value": 0.472,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.472,
+      "p90": 0.485,
+      "p95": 0.485,
+      "min": 0.451,
+      "max": 0.485
+    },
+    "video_cold_render_s": {
+      "value": 12.171,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 12.171,
+      "p90": 12.19,
+      "p95": 12.19,
+      "min": 12.081,
+      "max": 12.19
+    },
+    "video_cold_upload_s": {
+      "value": 1.652,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 1.652,
+      "p90": 2.504,
+      "p95": 2.504,
+      "min": 1.563,
+      "max": 2.504
+    },
+    "video_cold_total_s": {
+      "value": 54.401,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 54.401,
+      "p90": 54.891,
+      "p95": 54.891,
+      "min": 53.112,
+      "max": 54.891
+    },
+    "video_warm_download_s": {
+      "value": 0.902,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.902,
+      "p90": 1.249,
+      "p95": 1.249,
+      "min": 0.722,
+      "max": 1.249
+    },
+    "video_warm_analyse_s": {
+      "value": 36.12,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 36.12,
+      "p90": 36.306,
+      "p95": 36.306,
+      "min": 36.059,
+      "max": 36.306
+    },
+    "video_warm_match_s": {
+      "value": 0.414,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 0.414,
+      "p90": 0.417,
+      "p95": 0.417,
+      "min": 0.409,
+      "max": 0.417
+    },
+    "video_warm_render_s": {
+      "value": 12.031,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 12.031,
+      "p90": 12.044,
+      "p95": 12.044,
+      "min": 12.026,
+      "max": 12.044
+    },
+    "video_warm_upload_s": {
+      "value": 2.275,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 2.275,
+      "p90": 2.431,
+      "p95": 2.431,
+      "min": 2.012,
+      "max": 2.431
+    },
+    "video_warm_total_s": {
+      "value": 51.772,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 3,
+      "p50": 51.772,
+      "p90": 51.906,
+      "p95": 51.906,
+      "min": 51.763,
+      "max": 51.906
+    },
+    "video_burst_download_s": {
+      "value": 0.993,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 15,
+      "p50": 0.993,
+      "p90": 2.105,
+      "p95": 2.465,
+      "min": 0.752,
+      "max": 2.465
+    },
+    "video_burst_analyse_s": {
+      "value": 37.281,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 15,
+      "p50": 37.281,
+      "p90": 40.012,
+      "p95": 40.8,
+      "min": 36.1,
+      "max": 40.8
+    },
+    "video_burst_match_s": {
+      "value": 0.48,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 15,
+      "p50": 0.48,
+      "p90": 0.552,
+      "p95": 0.555,
+      "min": 0.413,
+      "max": 0.555
+    },
+    "video_burst_render_s": {
+      "value": 12.103,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 15,
+      "p50": 12.103,
+      "p90": 12.369,
+      "p95": 13.038,
+      "min": 12.027,
+      "max": 13.038
+    },
+    "video_burst_upload_s": {
+      "value": 1.896,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 15,
+      "p50": 1.896,
+      "p90": 3.493,
+      "p95": 3.837,
+      "min": 1.545,
+      "max": 3.837
+    },
+    "video_burst_total_s": {
+      "value": 53.219,
+      "stat": "p50",
+      "unit": "s",
+      "better": "lower",
+      "samples": 15,
+      "p50": 53.219,
+      "p90": 58.045,
+      "p95": 59.247,
+      "min": 51.605,
+      "max": 59.247
+    }
+  },
+  "video": {
+    "clip": {
+      "name": "pixel-doorway",
+      "sha256": "1b77f171686293da87dd9f2c317a8eed5f4db29dd347d7a384897d5d6134ab1c",
+      "seconds": 60,
+      "bytes": 129115555
+    },
+    "scenarios": {
+      "cold": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.705,
+            "analyse_s": 38.361,
+            "match_s": 0.485,
+            "render_s": 12.19,
+            "upload_s": 1.652,
+            "total_s": 54.401
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2053,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.35,
+          "request_s": 134.331
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 2.328,
+            "analyse_s": 38.349,
+            "match_s": 0.472,
+            "render_s": 12.171,
+            "upload_s": 1.563,
+            "total_s": 54.891
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2084,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.42,
+          "request_s": 69.794
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.217,
+            "analyse_s": 36.851,
+            "match_s": 0.451,
+            "render_s": 12.081,
+            "upload_s": 2.504,
+            "total_s": 53.112
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2077,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 2.95,
+          "request_s": 62.429
+        }
+      ],
+      "warm_up": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.925,
+            "analyse_s": 36.895,
+            "match_s": 0.416,
+            "render_s": 12.064,
+            "upload_s": 2.775,
+            "total_s": 53.084
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2131,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": false,
+          "enter_s": 2.95,
+          "request_s": 55.247
+        }
+      ],
+      "warm": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.722,
+            "analyse_s": 36.306,
+            "match_s": 0.417,
+            "render_s": 12.044,
+            "upload_s": 2.275,
+            "total_s": 51.772
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2131,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": false,
+          "enter_s": 2.95,
+          "request_s": 53.837
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.902,
+            "analyse_s": 36.12,
+            "match_s": 0.414,
+            "render_s": 12.031,
+            "upload_s": 2.431,
+            "total_s": 51.906
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2131,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": false,
+          "enter_s": 2.95,
+          "request_s": 53.892
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.249,
+            "analyse_s": 36.059,
+            "match_s": 0.409,
+            "render_s": 12.026,
+            "upload_s": 2.012,
+            "total_s": 51.763
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2131,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": false,
+          "enter_s": 2.95,
+          "request_s": 53.955
+        }
+      ],
+      "burst": [
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.564,
+            "analyse_s": 36.1,
+            "match_s": 0.413,
+            "render_s": 12.027,
+            "upload_s": 1.687,
+            "total_s": 51.799
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2105,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": false,
+          "enter_s": 3.1,
+          "request_s": 144.965
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 2.105,
+            "analyse_s": 40.8,
+            "match_s": 0.541,
+            "render_s": 13.038,
+            "upload_s": 1.551,
+            "total_s": 58.045
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2043,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.82,
+          "request_s": 158.704
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.781,
+            "analyse_s": 38.091,
+            "match_s": 0.489,
+            "render_s": 12.122,
+            "upload_s": 1.663,
+            "total_s": 53.154
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2078,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 6.41,
+          "request_s": 155.707
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 2.465,
+            "analyse_s": 40.012,
+            "match_s": 0.555,
+            "render_s": 12.369,
+            "upload_s": 3.837,
+            "total_s": 59.247
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2081,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.71,
+          "request_s": 159.8
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.823,
+            "analyse_s": 37.096,
+            "match_s": 0.454,
+            "render_s": 12.083,
+            "upload_s": 1.896,
+            "total_s": 53.36
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2078,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.1,
+          "request_s": 93.138
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.854,
+            "analyse_s": 37.281,
+            "match_s": 0.552,
+            "render_s": 12.101,
+            "upload_s": 2.143,
+            "total_s": 52.94
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2129,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 2.98,
+          "request_s": 155.231
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.985,
+            "analyse_s": 36.628,
+            "match_s": 0.415,
+            "render_s": 12.044,
+            "upload_s": 3.493,
+            "total_s": 53.573
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2095,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": false,
+          "enter_s": 3.18,
+          "request_s": 138.619
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.993,
+            "analyse_s": 37.757,
+            "match_s": 0.548,
+            "render_s": 12.103,
+            "upload_s": 2.091,
+            "total_s": 53.501
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2079,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.18,
+          "request_s": 85.044
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.113,
+            "analyse_s": 37.04,
+            "match_s": 0.457,
+            "render_s": 12.115,
+            "upload_s": 1.962,
+            "total_s": 52.694
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2098,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 2.96,
+          "request_s": 113.098
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.855,
+            "analyse_s": 37.038,
+            "match_s": 0.463,
+            "render_s": 12.089,
+            "upload_s": 2.866,
+            "total_s": 53.319
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2054,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 2.97,
+          "request_s": 155.707
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.859,
+            "analyse_s": 38.093,
+            "match_s": 0.515,
+            "render_s": 12.131,
+            "upload_s": 1.613,
+            "total_s": 53.219
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2136,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.15,
+          "request_s": 84.065
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.752,
+            "analyse_s": 36.648,
+            "match_s": 0.457,
+            "render_s": 12.103,
+            "upload_s": 1.637,
+            "total_s": 51.605
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2055,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 2.97,
+          "request_s": 76.913
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.17,
+            "analyse_s": 37.312,
+            "match_s": 0.461,
+            "render_s": 12.075,
+            "upload_s": 1.545,
+            "total_s": 52.571
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2063,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.11,
+          "request_s": 81.486
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 0.934,
+            "analyse_s": 37.71,
+            "match_s": 0.48,
+            "render_s": 12.139,
+            "upload_s": 1.65,
+            "total_s": 52.923
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2055,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "eu-west",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.22,
+          "request_s": 81.254
+        },
+        {
+          "asked": "gpu",
+          "encoder": "hevc_nvenc",
+          "encoder_settings": "-c:v hevc_nvenc -preset p4 -rc vbr -cq 28 -b:v 0",
+          "providers": {
+            "detector": "CUDAExecutionProvider",
+            "recognizer": "CUDAExecutionProvider"
+          },
+          "models": "s86",
+          "every": 1,
+          "subjects": 1,
+          "files": 2,
+          "stages": {
+            "download_s": 1.8,
+            "analyse_s": 37.152,
+            "match_s": 0.538,
+            "render_s": 12.228,
+            "upload_s": 2.228,
+            "total_s": 53.956
+          },
+          "clip": {
+            "width": 1080,
+            "height": 1920,
+            "seconds": 60.017396,
+            "hdr": false,
+            "bytes": 129115555,
+            "frames": 1800
+          },
+          "frames_detected": 1800,
+          "scene_cuts": 8,
+          "csrt_s": 0,
+          "tracks": 47,
+          "people": 3,
+          "faces": 1432,
+          "faces_embedded": 205,
+          "bytes": {
+            "public.mp4": 51019020,
+            "public.webp": 29910,
+            "subject1.mp4": 51000738,
+            "subject1.webp": 30346,
+            "tracks.npz": 72194
+          },
+          "peak_rss_mb": 2081,
+          "gpu_memory_mb": 1837,
+          "cpus": 20,
+          "region": "us-east",
+          "cloud_provider": "CLOUD_PROVIDER_AWS",
+          "first": true,
+          "enter_s": 3.01,
+          "request_s": 82.727
+        }
+      ]
+    },
+    "encoder_sweep": null
+  },
+  "cost": null,
+  "notes": []
+}
