@@ -581,6 +581,8 @@ async function stepServer({ store, clip, source, plan }) {
     }
     const cases = [
       ...(plan.includes('every') ? [5, 10, 15].map((every) => ({ every, subjects: 0 })) : []),
+      // D-193 reopens if a clip with two subjects takes the CPU over 10 minutes.
+      ...[5, 10].filter((k) => plan.includes(`k${k}`)).map((every) => ({ every, subjects: 2 })),
       ...(plan.includes('matrix')
         ? [
             { every: 10, subjects: 1 },
@@ -671,7 +673,7 @@ const STEPS = {
     device: `Colab ${GPU}`,
     plan: ['cold', 'warm', 'matrix', 'burst', 'burst_one_gpu'],
   },
-  server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'every', 'matrix', 'csrt'] },
+  server: { run: stepServer, device: 'dev server CPU', plan: ['sweep', 'csrt', 'k5', 'k10'] },
   track: { run: stepTrack, device: `Modal ${GPU} trackers`, plan: [] },
   put: { run: stepPut, device: 'Pixel 7 Pro uploads', plan: [] },
 };

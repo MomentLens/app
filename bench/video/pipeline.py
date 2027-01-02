@@ -51,7 +51,7 @@ CELLS = 4
 FACE_GROWTH = 0.4
 ENCODERS = {
     "gpu": ["-c:v", "hevc_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "28", "-b:v", "0"],
-    "cpu": ["-c:v", "libx265", "-preset", "veryfast", "-crf", "26", "-x265-params", "log-level=1"],
+    "cpu": ["-c:v", "libx265", "-preset", "ultrafast", "-crf", "24", "-x265-params", "log-level=1"],
 }
 
 
