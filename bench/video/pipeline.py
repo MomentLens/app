@@ -374,23 +374,31 @@ def embed(models: Models, tracks: list[Track]) -> int:
     return len(crops)
 
 
-def join(tracks: list[Track]) -> list[list[Track]]:
-    """Tracks of one person split by an occlusion, most frames first (D-193)."""
+def join(tracks: list[Track], count: int) -> list[list[Track]]:
+    """Tracks of one person split by an occlusion, most frames first (D-193).
+
+    A crowd gives thousands of short tracks, so the people's embeddings and the frames each was
+    seen in are kept as two matrices, and a track is compared with everybody in one step.
+    """
     people: list[list[Track]] = []
+    size = len(tracks[0].embedding) if tracks else 0
+    sums = np.zeros((len(tracks), size), np.float32)
+    seen = np.zeros((len(tracks), count), bool)
     for track in sorted(tracks, key=lambda t: min(t.boxes)):
-        best, home = JOIN_THRESHOLD, None
-        for person in people:
+        n, when = len(people), np.fromiter(track.detected, int)
+        home = n
+        if n:
+            scores = sums[:n] @ track.embedding / np.linalg.norm(sums[:n], axis=1)
             # Two faces in one frame are two people.
-            if any(track.detected & other.detected for other in person):
-                continue
-            mean = np.sum([t.embedding for t in person], axis=0)
-            score = float(track.embedding @ mean / np.linalg.norm(mean))
-            if score >= best:
-                best, home = score, person
-        if home is None:
-            people.append([track])
-        else:
-            home.append(track)
+            scores[seen[:n][:, when].any(axis=1)] = -1
+            best = int(np.argmax(scores))
+            if scores[best] >= JOIN_THRESHOLD:
+                home = best
+        if home == n:
+            people.append([])
+        people[home].append(track)
+        sums[home] += track.embedding
+        seen[home, when] = True
     return sorted(people, key=lambda p: -sum(len(t.boxes) for t in p))
 
 
@@ -544,8 +552,9 @@ def process(task: dict, models: Models | None = None) -> dict:
         lap("analyse_s")
         tracks = found["tracks"]
         embedded = embed(models, tracks)
-        people = join(tracks)
-        lap("match_s")
+        lap("embed_s")
+        people = join(tracks, found["frames"])
+        lap("join_s")
         subjects = int(task["subjects"])
         if len(people) < subjects:
             raise ValueError(f"The clip shows {len(people)} people, and {subjects} were asked for")
