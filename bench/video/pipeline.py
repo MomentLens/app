@@ -180,6 +180,7 @@ def load_models(name: str, folder: str, device: str) -> Models:
     ort.set_default_logger_severity(3)
     if device == "gpu":
         ort.preload_dlls()
+        one_at_a_time(ort)
     wanted = "CUDAExecutionProvider" if device == "gpu" else "CPUExecutionProvider"
     options = ort.SessionOptions()
     if device == "cpu":
@@ -210,26 +211,27 @@ def load_models(name: str, folder: str, device: str) -> Models:
     for part, used in models.providers().items():
         if used != wanted:
             raise WrongDevice(f"The {part} ran on {used}, not {wanted}")
-    if device == "gpu":
-        for model in [*models.passes, models.recognizer]:
-            one_at_a_time(model.session)
     return models
 
 
-def one_at_a_time(session) -> None:
-    """Lets one thread at a time run a model on the GPU.
+def one_at_a_time(ort) -> None:
+    """Lets one thread at a time run any model on the GPU.
 
     With two sessions or two input sizes at once, cuDNN 9 stops with CUDNN_BACKEND_API_FAILED
     (seen on Colab's T4, 2027-01-03). The GPU works on one frame at a time anyway, so the threads
-    still prepare the next frames side by side.
+    still prepare the next frames side by side. InsightFace makes a session of its own for each
+    picture size, so the lock goes on the class and covers those too.
     """
-    run = session.run
+    run = ort.InferenceSession.run
+    if getattr(run, "alone", False):
+        return
 
     def alone(*args, **kwargs):
         with GPU_LOCK:
             return run(*args, **kwargs)
 
-    session.run = alone
+    alone.alone = True
+    ort.InferenceSession.run = alone
 
 
 def overlaps(one: np.ndarray, many: np.ndarray) -> np.ndarray:
