@@ -69,7 +69,7 @@ def follow(source: str, box: list[float], size: str) -> dict:
     return {
         "model": f"sam2.1_{size}",
         "gpu": torch.cuda.get_device_name(0),
-        "torch": torch.__version__,
+        "torch": str(torch.__version__),
         "frames": count,
         "frames_with_mask": kept,
         "stages": {
