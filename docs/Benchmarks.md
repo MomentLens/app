@@ -471,6 +471,74 @@ Median for one request, 2026-11-12, bucket `momentlens-dev-apac`.
 
 Requests that Cloudflare answered in Dubai were 1.6 to 5.8 times slower than those it answered in Mumbai.
 
+### 5.6 Video on a cloud GPU, 2027-01-03 (S-68, D-228)
+
+One clip of 60 s, 1080p, 30 frames a second, with one Do Not Publish subject: find the faces on every frame, join them into people, blur, encode 2 HEVC files, and store them in R2. It is a 7 s Pixel clip of a doorway repeated to 60 s, with at most 2 faces in a frame, so a crowd will take longer. Modal, S-86's face models, `hevc_nvenc` p4 at quality 28. Times run from the request on a Mac in Pakistan to the answer, which comes after the last file is stored. Medians, with the lowest and highest in brackets.
+
+| | A10 | T4 |
+|---|---:|---:|
+| Cold, no GPU running | 45.9 s (42.9 to 50.8, 5 runs) | 69.8 s (62.4 to 134.3, 3 runs) |
+| The part of it before work starts | 7.9 s (7.1 to 11.2) | 14.9 s (9.3 to 79.9) |
+| Warm | 37.6 s (36.9 to 40.6, 5 runs) | 53.9 s (53.8 to 54.0, 3 runs) |
+| 5 clips at once, no GPU running, up to 5 GPUs | 74.9 s (51.2 to 81.5, 3 runs) | 155.7 s (84.1 to 159.8, 3 runs) |
+| 5 clips at once on one GPU | 221.2 s (1 run) | not run |
+| Total of the three medians D-228 scores | 158.4 s | 279.4 s |
+| Modal's bill divided by the clips, idle time included | $0.031 | $0.031 |
+
+- **The L4 never started.** Modal held the first request for an L4 for about 26 minutes that night, then it was cancelled. Ukasha skipped the L4 for now.
+- **The A10 costs the same per clip as the T4 and is faster**, because it is billed for less time. The A10's bill covers 37 clips and the encoder settings below, and the T4's covers 22 clips.
+
+Where a warm A10 clip's time goes, one run each:
+
+| Face models | Subjects | Files | Find faces | Blur and encode | Whole clip, without the request |
+|---|---:|---:|---:|---:|---:|
+| S-86's: SCRFD-500M at 640 and 1600, EdgeFace | 0 | 1 | 19.9 s | 6.0 s | 28.6 s |
+| S-86's | 1 | 2 | 20.1 s | 11.8 s | 35.3 s |
+| S-86's | 2 | 3 | 20.5 s | 17.5 s | 47.2 s |
+| `buffalo_l` at 640 | 0 | 1 | 8.6 s | 6.0 s | 17.3 s |
+| `buffalo_l` at 640 | 1 | 2 | 8.4 s | 11.8 s | 22.9 s |
+| `buffalo_l` at 640 | 2 | 3 | 8.6 s | 17.5 s | 29.4 s |
+
+S-86 picked its models for the server's CPU. On a GPU they take over twice as long as `buffalo_l` to find faces, and they look at 1600 pixels as well as 640, which finds more faces (section 5.4).
+
+`hevc_nvenc` on the A10, 10 s of the same clip. SSIM compares the picture with the source, and 1 is identical.
+
+| Preset | Quality | Frames a second | Mbit/s | SSIM |
+|---|---:|---:|---:|---:|
+| p1 | 24 | 429 | 10.1 | 0.982 |
+| p1 | 28 | 434 | 9.0 | 0.980 |
+| p1 | 32 | 446 | 5.6 | 0.971 |
+| p4 | 24 | 251 | 10.0 | 0.983 |
+| p4 | 28 | 255 | 6.9 | 0.978 |
+| p4 | 32 | 256 | 4.2 | 0.971 |
+| p6 | 24 | 130 | 10.0 | 0.983 |
+| p6 | 28 | 130 | 6.8 | 0.978 |
+| p6 | 32 | 130 | 4.2 | 0.971 |
+
+p6 takes twice as long as p4 and gains almost nothing.
+
+### 5.7 Following one box through a clip, 2027-01-03 (S-68, for S-74)
+
+| Tracker | Machine | Frames a second | Whole clip | Memory |
+|---|---|---:|---:|---|
+| SAM 2.1 tiny | Modal A10 | 28.3 | 133 s for 60 s | 1.9 GB on the GPU, 23 GB in main memory |
+| SAM 2.1 small | Modal A10 | 25.9 | 140 s for 60 s | 1.9 GB on the GPU, 23 GB in main memory |
+| CSRT at half size | M1 Air | 71.0 | 2.4 s for 5 s | not measured |
+
+Half of SAM 2's time, 66 s, is loading the frames before it starts. All 1,800 frames fit in main memory, so the clip was not split. The Modal run is in `bench/results/`. The CSRT run is not.
+
+### 5.8 Detecting on every Kth frame, 2027-01-03 (S-68, for S-73)
+
+Of the faces found when looking at every frame, how many were still inside the blur when looking at every Kth frame, with each new face followed back by CSRT. M1 Air, 5 s of the doorway clip, about 150 faces. One short clip is a hint and not a setting, and this run is not in `bench/results/`.
+
+| K | S-86's models | `buffalo_l` |
+|---:|---:|---:|
+| 5 | 97.4% | 98.6% |
+| 10 | 95.4% | 93.8% |
+| 15 | 90.2% | 89.7% |
+
+Every K left some faces showing.
+
 ## 6. The server's CPU credits
 
 The VM may use 1.2 of its 4 vCPUs all the time. Anything above that spends credits.
@@ -545,6 +613,6 @@ The token counts for the slice auditor and verifier, two agents D-205 removed, a
 | 25,000 phones | S-82, on the machines S-61 rents from 5 May 2027 (D-218) |
 | Faces found on photos a person has labelled | No slice owns it |
 | Cold start and frames on a real iPhone | The team has no iPhone |
-| Video encoding time | S-68 (D-193) |
+| Video on Colab, on an L4 and on the server's CPU, with a crowd in the clip, and a 60 s clip's upload over mobile data | S-68 (D-193, D-228) |
 
 **The November audit** is `report-2026-11.md` with one report per topic. It is on Ukasha's Mac and not in git, so this page holds the only copy the team can read of its numbers.
