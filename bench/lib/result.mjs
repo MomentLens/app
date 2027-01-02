@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const RESULTS_DIR = join(ROOT, 'bench', 'results');
 export const FORMAT = 1;
-export const KINDS = ['app-android', 'app-ios-sim', 'server', 'worker', 'ci', 'ab'];
+export const KINDS = ['app-android', 'app-ios-sim', 'server', 'worker', 'ci', 'ab', 'video'];
 
 const SHAPES = [
   // Any scheme: https, wss, postgres. A metric never needs an address.
@@ -25,6 +25,11 @@ const SHAPES = [
   // A JWT is three base64url parts, and its header is JSON, so it starts with eyJ.
   { what: 'a JWT', test: (s) => /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/.test(s) },
   { what: 'an R2 signature', test: (s) => /x-amz-signature/i.test(s) },
+  // S-68 runs on two clouds: Google's access and refresh tokens, and Modal's token id and secret.
+  {
+    what: 'a cloud token',
+    test: (s) => /\bya29\.|\b1\/\/0[\w-]{6}|\ba[ks]-[A-Za-z0-9]{16}/.test(s),
+  },
 ];
 
 // The first string in `value`, key or value, that looks like something that opens a photo.
@@ -106,6 +111,8 @@ export function buildResult({
   startedAt,
   finishedAt,
   notes,
+  video,
+  cost,
 }) {
   if (!KINDS.includes(kind)) throw new Error(`Unknown result kind ${kind}`);
   if (!device?.name) throw new Error('A result needs a device name');
@@ -122,9 +129,9 @@ export function buildResult({
     conditions: conditions ?? {},
     tools: tools ?? {},
     metrics,
-    // Filled in by S-68, which adds video processing and test-day costs (D-188).
-    video: null,
-    cost: null,
+    // Each clip's stages and settings, and what the run cost. Only kind `video` fills them (S-68).
+    video: video ?? null,
+    cost: cost ?? null,
     notes: notes ?? [],
   };
   const secret = findSecret(result);
@@ -140,7 +147,7 @@ export function resultName(result) {
 }
 
 // Runs `measure` and writes its result, or nothing. `measure` returns { metrics, device?,
-// conditions?, tools?, notes? }; whatever it returns is merged over what was passed here.
+// conditions?, tools?, notes?, video?, cost? }; whatever it returns is merged over what was passed here.
 export async function recordRun({
   kind,
   device,
@@ -182,6 +189,8 @@ export async function recordRun({
       tools: { node: process.version, ...tools, ...measured.tools },
       metrics: measured.metrics,
       notes: measured.notes,
+      video: measured.video,
+      cost: measured.cost,
       startedAt,
       finishedAt: new Date(),
     });
